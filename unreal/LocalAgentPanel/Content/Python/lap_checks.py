@@ -395,6 +395,55 @@ def first_open_stage(progress):
     return None
 
 
-def unfinished_nudge(progress):
+def unfinished_nudge(progress, request=""):
+    """The one reply to an early end. With a request, only for a stage the user asked for: one whose name shares a
+    word of 4+ letters with the request (run 8: the reminder pushed a stage the model invented, 'Final polish', and
+    the model spent its last 48 rounds on it)."""
     s = first_open_stage(progress)
-    return "Stage %d (%s) isn't done: finish it or say why you can't." % s if s else ""
+    if not s:
+        return ""
+    if request:
+        words = lambda t: {w for w in re.findall(r"[a-z]{4,}", t.lower())}
+        if not words(s[1]) & words(request):
+            return ""
+    return "Stage %d (%s) isn't done: finish it or say why you can't." % s
+
+
+# ---- look check: the model judges its own final picture (from the Blender panel's look check, 12-20) ------------
+SCENE_LOOK_PROMPT = (
+    "The user asked for: \"{req}\". The image is the finished scene in Unreal Engine, rendered from a camera. "
+    "Judge it against the request: are the things that were asked for there and visible, do they sit on the ground "
+    "or the water (not floating or sunk), is the lighting what was asked (time of day, mood), and does the scene "
+    "read clearly (subject large enough, not cut off, not black or washed out)? Small style differences are fine; "
+    "name only problems a viewer would notice, at most 3, each short and specific. Reply with only JSON: "
+    "{{\"looks_like\": true or false, \"wrong\": [\"short, specific problem\", ...]}}")
+
+
+def parse_look(text, limit=3):
+    """(looks_like or None, [problems]) from the model's reply; tolerant of thinking text and code fences."""
+    import json as _json
+    text = re.sub(r"<think>.*?</think>", "", text or "", flags=re.S)
+    for m in reversed(list(re.finditer(r"\{[^{}]*\"looks_like\"[^{}]*\}", text, re.S))):
+        try:
+            d = _json.loads(m.group(0))
+        except Exception:
+            continue
+        wrong = [str(w)[:160] for w in (d.get("wrong") or []) if str(w).strip()]
+        return bool(d.get("looks_like")), wrong[:limit]
+    low = text.lower()
+    if '"looks_like": false' in low or "looks_like: false" in low:
+        return False, []
+    return None, []
+
+
+def look_check_message(wrong):
+    items = "\n".join("- " + w for w in wrong) or "- it does not look like what was asked yet"
+    return ("Look check before you finish (one time): your final picture does not match the request yet:\n" + items +
+            "\nFix these, look once more, then finish. If one cannot be fixed, say why.")
+
+
+def orbit(cam, target, deg):
+    """The camera position turned `deg` degrees around the target's vertical axis (a second angle)."""
+    a = math.radians(deg)
+    dx, dy = cam[0] - target[0], cam[1] - target[1]
+    return [target[0] + dx * math.cos(a) - dy * math.sin(a), target[1] + dx * math.sin(a) + dy * math.cos(a), cam[2]]

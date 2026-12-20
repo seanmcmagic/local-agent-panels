@@ -1,0 +1,143 @@
+{
+ "_about": "The model servers every panel knows without setup, the order the first-run check tries them in, and the 'Connect a model' screen's recommendations. Shared by the three.js, Blender, Unity and Unreal panels; the words are in prompts.json (keys firstrun_*). Your own extra servers go in providers.local.json beside this file (never committed, never shipped), in the same 'presets' shape; they are tried first.",
+ "detect_order": [
+  "lmstudio",
+  "ollama",
+  "local8080"
+ ],
+ "presets": [
+  {
+   "id": "lmstudio",
+   "name": "LM Studio",
+   "base": "http://127.0.0.1:1234/v1",
+   "note": ":1234 · LM Studio's local server"
+  },
+  {
+   "id": "ollama",
+   "name": "Ollama",
+   "base": "http://127.0.0.1:11434/v1",
+   "note": ":11434 · Ollama"
+  },
+  {
+   "id": "local8080",
+   "name": "llama.cpp :8080",
+   "base": "http://127.0.0.1:8080/v1",
+   "note": ":8080 · llama.cpp server (or any OpenAI-compatible /v1)"
+  }
+ ],
+ "apps": [
+  {
+   "id": "lmstudio",
+   "name": "LM Studio",
+   "url": "https://lmstudio.ai/download",
+   "recommended": true,
+   "start": "In LM Studio: download a model, open the Developer tab and switch on Start server (port 1234). Or in a terminal: lms server start --port 1234",
+   "context": "When you load the model, raise its context length to 32768 or more (in the model's load settings)."
+  },
+  {
+   "id": "ollama",
+   "name": "Ollama",
+   "url": "https://ollama.com/download",
+   "recommended": false,
+   "start": "Ollama runs its server by itself after install (port 11434). Download a model with: ollama pull <name>",
+   "context": "Ollama starts models with a 4K context on cards under 24 GB, too small for the panels. In Ollama's settings move Context length to 32K or more, or start it with OLLAMA_CONTEXT_LENGTH=32768."
+  }
+ ],
+ "test_pc": "RTX 5080 16 GB, 64 GB RAM, Windows 11",
+ "tiers": [
+  {
+   "min_gb": 6,
+   "max_gb": 9,
+   "label": "6 to 8 GB",
+   "model": "Qwen3.5 9B",
+   "lmstudio": "Qwen3.5 (9B)",
+   "ollama": "qwen3.5:9b",
+   "tested": "untested",
+   "why": "Ollama's download is 6.6 to 7.6 GB, tight on 8 GB. On 6 GB use Qwen3.5 4B."
+  },
+  {
+   "min_gb": 10,
+   "max_gb": 13,
+   "label": "10 to 12 GB",
+   "model": "Gemma 4 12B",
+   "lmstudio": "Gemma 4 (12B)",
+   "ollama": "gemma4:12b",
+   "tested": "untested",
+   "why": "Ollama's download is 7.7 to 8.0 GB, so a 12 GB card has room left for the context."
+  },
+  {
+   "min_gb": 14,
+   "max_gb": 20,
+   "label": "16 GB",
+   "model": "Qwen3.8 27B, 3-bit",
+   "lmstudio": "Qwen3.8 27B, the IQ3_XXS file",
+   "ollama": "gemma4:12b",
+   "tested": "measured",
+   "why": "Ollama's Qwen3.8 27B (18 to 19 GB) is too big for 16 GB, so with Ollama use Gemma 4 12B. On our test PC the 3-bit file ran at about 73 tokens a second.",
+   "also": "Also worth a try: Qwen4 35B-A3B, the model behind our best runs (measured on a llama.cpp-based server, not in LM Studio or Ollama). LM Studio lists it as a 21.5 GB download that needs at least 22 GB of system memory; Ollama's qwen4:35b-a3b is 37 GB. Unsloth's guide suggests its 3-bit UD-Q3_K_XL file for 16 GB cards."
+  },
+  {
+   "min_gb": 21,
+   "max_gb": 999,
+   "label": "24 GB or more",
+   "model": "Qwen3.8 27B",
+   "lmstudio": "Qwen3.8 27B",
+   "ollama": "qwen3.8:27b",
+   "tested": "same_model",
+   "why": "Ollama's download is 18 to 19 GB."
+  }
+ ],
+ "cloud_presets": [
+  {
+   "id": "anthropic",
+   "name": "Claude (Anthropic)",
+   "base": "https://api.anthropic.com/v1",
+   "cloud": true,
+   "tested": false,
+   "models": [
+    "claude-opus-5-5",
+    "claude-fable-5-2"
+   ],
+   "key_url": "https://platform.claude.com/settings/keys",
+   "key_hint": "A Developer API key from the Claude Console (starts with sk-ant-)",
+   "omit": [
+    "temperature",
+    "top_p",
+    "n",
+    "reasoning_effort",
+    "chat_template_kwargs"
+   ],
+   "tool_choice_auto": true,
+   "note": "Anthropic's OpenAI-compatible endpoint. Recent models refuse a temperature below 1, so the panel leaves temperature out."
+  },
+  {
+   "id": "openai",
+   "name": "OpenAI",
+   "base": "https://api.openai.com/v1",
+   "cloud": true,
+   "tested": false,
+   "models": [],
+   "key_url": "https://platform.openai.com/api-keys",
+   "key_hint": "An OpenAI API key (starts with sk-)",
+   "omit": [
+    "chat_template_kwargs"
+   ],
+   "note": "OpenAI's API."
+  },
+  {
+   "id": "openrouter",
+   "name": "OpenRouter",
+   "base": "https://openrouter.ai/api/v1",
+   "cloud": true,
+   "tested": false,
+   "models": [],
+   "key_url": "https://openrouter.ai/keys",
+   "key_hint": "An OpenRouter API key (starts with sk-or-)",
+   "omit": [
+    "chat_template_kwargs"
+   ],
+   "note": "Many providers behind one key."
+  }
+ ],
+ "_about_cloud": "Cloud providers for the model picker. Each needs your own API key, typed in the picker and kept by the panel's server on this PC (never in the page, an export, a share card or a log). tested=false means we have not run a build through it yet."
+}

@@ -85,6 +85,10 @@ try {
 	const profiles = await fetch( `http://127.0.0.1:${ listening.port }/api/profiles` ).then( ( r ) => r.json() );
 	const core = await fetch( `http://127.0.0.1:${ listening.port }/shared/agent-core/prompts.json` ).then( ( r ) => r.status );
 	check( 'model profiles and shared agent-core served', ( profiles.models?.length || 0 ) > 0 && core === 200, { profiles: profiles.models?.length, ids: ( profiles.models || [] ).map( ( m ) => m.id || m.name ).slice( 0, 8 ), promptsJson: core } );
+	// First-run setup: the server list and the scripted demo model (shared/agent-core/providers.json, demo-scripts.json).
+	const fr = await fetch( `http://127.0.0.1:${ listening.port }/api/firstrun` ).then( ( r ) => r.json() ).catch( () => ( {} ) );
+	const demo = await fetch( `http://127.0.0.1:${ listening.port }/demo/v1/models` ).then( ( r ) => r.json() ).catch( () => ( {} ) );
+	check( 'first-run server list and demo model served', ( fr.presets || [] ).some( ( p ) => p.id === 'lmstudio' ) && ( fr.tiers || [] ).length > 0 && demo.data?.[ 0 ]?.id === 'demo-scripted', { presets: ( fr.presets || [] ).map( ( p ) => p.id ), detect: fr.detect, tiers: ( fr.tiers || [] ).length, demo: demo.data?.[ 0 ]?.id } );
 	const tests = await fetch( `http://127.0.0.1:${ listening.port }/api/tests` ).then( ( r ) => r.json() ).catch( ( e ) => ( { error: String( e ) } ) );
 	const ds = await fetch( `http://127.0.0.1:${ listening.port }/api/dataset?n=3` ).then( ( r ) => r.json() ).catch( ( e ) => ( { error: String( e ) } ) );
 	const thumbUrl = ds.rows?.[ 0 ]?.thumb_url || ( ds.rows?.[ 0 ]?.sid && `/dataset/thumb/${ ds.rows[ 0 ].sid }.jpg` ); // older datasets had no thumb_url

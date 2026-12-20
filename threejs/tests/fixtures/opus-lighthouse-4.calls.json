@@ -1,0 +1,96 @@
+[
+ {
+  "round": 1,
+  "name": "get_scene",
+  "args": {},
+  "s": 0.007,
+  "error": false,
+  "image": false,
+  "result": "{\"count\":0,\"listed\":0,\"units\":\"metres, Y up, rotation in degrees\",\"objects\":[]}"
+ },
+ {
+  "round": 1,
+  "name": "skill",
+  "args": {
+   "name": "recipes"
+  },
+  "s": 0.116,
+  "error": false,
+  "image": false,
+  "result": "# skill: recipes\n# Recipes (sizes in metres; make each a `group`, then add the parts with `parent`)\r\n\r\nThese are quick block-outs. For a character, vehicle or hero prop that should look good up close, read the `modeling` guide first.\r\n\r\n**Tree** at group position [x, 0, z]: trunk cylinder [0.2, 2] at [0, 1, 0] #6b4423; crown cone [1.2, 3] at [0, 3.3, 0] #3f7a35\r\n(or a sphere [1.3] at [0, 3, 0] for a round tree). Vary the height ±20%.\r\n\r\n**Rock:** sphere [0.6] scaled [1.3, 0.7, 1], rotation [0, random, 0], #8a8a85, roughness 0.95, on_ground.\r\n\r\n**House** (group): walls box [6, 3, 5] at [0, 1.5,"
+ },
+ {
+  "round": 2,
+  "name": "run_js",
+  "args": {
+   "code": "\nconst M=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:o.r??0.7,metalness:o.m??0,...o.x});\nfunction add(name,geo,mat,pos,parent=scene,rot){const m=new THREE.Mesh(geo,mat);m.name=name;m.position.set(...pos);if(rot)m.rotation.set(...rot.map(d=>d*Math.PI/180));m.castShadow=m.receiveShadow=true;parent.add(m);return m;}\n// water\nconst water=add('sea',new THREE.PlaneGeometry(400,400),new THREE.MeshStandardMaterial({color:'#2a4f7a',roughness:0.12,metalness:0.3,transparent:true,opacity:0.92}),[0,0,0],scene,[-90,0,0]);water.castShadow=false;\n// island\nconst isl=new THREE.Group();isl.name='island';scene.add(isl);\nadd('island_sand',new THREE.CylinderGeometry(14,16,1,40),M('#dcc392',{r:0.95}),[0,0.3,0],isl);\nadd('island_grass',new THREE.CylinderGeometry(9,11,1,36),M('#5a8a3c',{r:0.9}),[0,0.8,0],isl);\nadd('island_hill',new THREE.SphereGeometry(6,32,16,0,Math.PI*2,0,Math.PI/2),M('#55833a',{r:0.9}),[-1.5,1.2,-1],isl).scale.set(1,0.35,1);\n// lighthouse\nconst lh=new THREE.Group();lh.name='lighthouse';lh.position.set(-1.5,3.2,-1);scene.add(lh);\nadd('lh_base',new THREE.CylinderGeometry(2.2,2.6,1,32),M('#8f8c86',{r:0.95}),[0,0.5,0],lh);\nadd('lh_tower',new THREE.CylinderGeometry(1.2,1.8,12,32),M('#f4f1ea',{r:0.6}),[0,7,0],lh);\n[[3.5],[7.5],[11.2]].forEach(([y],i)=>{const r=1.8-(y-1)/12*0.6+0.03;add('lh_band_'+i,new THREE.CylinderGeometry(r-0.05,r+0.05,1.2,32),M('#c0392b'),[0,y,0],lh);});\nadd('lh_gallery',new THREE.CylinderGeometry(1.8,1.8,0.3,32),M('#2d2d2d',{m:0.6,r:0.4}),[0,13.15,0],lh);\nadd('lh_rail',new THREE.TorusGeometry(1.75,0.04,8,40),M('#2d2d2d',{m:0.6}),[0,13.9,0],lh,[90,0,0]);\nadd('lh_lamp',new THREE.CylinderGeometry(1.05,1.05,1.6,24),new THREE.MeshStandardMaterial({color:'#fff2c0',emissive:'#ffd98a',emissiveIntensity:2.5,transparent:true,opacity:0.85}),[0,14.1,0],lh);\nadd('lh_roof',new THREE.ConeGeometry(1.4,1.4,24),M('#c0392b'),[0,15.6,0],lh);\nadd('lh_tip',new THREE.SphereGeometry(0.15,12,8),M('#2d2d2d',{m:0.7}),[0,16.4,0],lh);\nadd('lh_door',new THREE.BoxGeometry(0.9,1.8,0.2),M('#5a3a22'),[0,1.9,1.68],lh,[-3,0,0]);\nconst pl=new THREE.PointLight('#ffd98a',60,40);pl.name='lh_light';pl.position.set(0,14.1,0);lh.add(pl);\n// beam\nconst beamG=new THREE.ConeGeometry(2.2,26,24,1,true);beamG.translate(0,-13,0);beamG.rotateZ(Math.PI/2);\nconst beam=new THREE.Mesh(beamG,new THREE.MeshBasicMaterial({color:'#fff0b0',transparent:true,opacity:0.18,side:THREE.DoubleSide,depthWrite:false,blending:THREE.AdditiveBlending}));\nbeam.name='lh_beam';const pivot=new THREE.Group();pivot.name='lh_beam_pivot';pivot.position.set(0,14.1,0);pivot.add(beam);lh.add(pivot);\n// keeper's cottage\nconst hs=new THREE.Group();hs.name='cottage';hs.position.set(4,1.3,2.5);hs.rotation.y=-0.5;scene.add(hs);\nadd('cottage_walls',new THREE.BoxGeometry(3,2,2.4),M('#efe3c8'),[0,1,0],hs);\nadd('cottage_roof',new THREE.ConeGeometry(2.4,1.3,4),M('#8e3a2a'),[0,2.65,0],hs,[0,45,0]).scale.set(1,1,0.85);\nadd('cottage_door',new THREE.BoxGeometry(0.7,1.3,0.08),M('#5a3a22'),[0,0.65,1.22],hs);\nadd('cottage_window',new THREE.BoxGeometry(0.6,0.6,0.08),new THREE.MeshStandardMaterial({color:'#ffd27a',emissive:'#ffb347',emissiveIntensity:1.5}),[0.95,1.2,1.22],hs);\n// rocks\nfor(let i=0;i<16;i++){const a=i/16*Math.PI*2+Math.random()*0.3,r=13+Math.random()*2.5,s=0.5+Math.random()*0.9;\n const k=add('shore_rock_'+i,new THREE.DodecahedronGeometry(s,0),M('#6f6b66',{r:0.95}),[Math.cos(a)*r,s*0.3,Math.sin(a)*r],scene,[Math.random()*360,Math.random()*360,0]);k.scale.y=0.7;}\n// palm trees\n[[6,-4],[7.5,1],[-6,4],[2,6.5],[-7,-3]].forEach(([x,z],i)=>{const g=new THREE.Group();g.name='palm_'+i;g.position.set(x,1.3,z);g.rotation.y=Math.random()*6;scene.add(g);\n const h=3+Math.random()*1.2;add('palm_trunk_'+i,new THREE.CylinderGeometry(0.12,0.2,h,8),M('#8b6a45'),[0.2,h/2,0],g,[0,0,-6]);\n for(let j=0;j<6;j++){const leaf=add(`palm_leaf_${i}_${j}`,new THREE.BoxGeometry(1.8,0.04,0.45),M('#3f7a35'),[0,0,0],g);\n  leaf.geometry.translate(0.9,0,0);leaf.position.set(0.45,h,0);leaf.rotation.set(0,j/6*Math.PI*2,-0.35);}\n});\n// sunset lighting\nrenderer.shadowMap.enabled=true;\nscene.background=new THREE.Color('#f2905a');scene.fog=new THREE.Fog('#f0956a',40,180);\nconst sun=new THREE.DirectionalLight('#ff9a4a',3);sun.name='sunset_sun';sun.position.set(-60,12,-40);sun.castShadow=true;\nsun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-25,right:25,top:25,bottom:-25,far:200});scene.add(sun);\nconst hemi=new THREE.HemisphereLight('#ff9e7a','#2a2550',0.7);hemi.name='sky_fill';scene.add(hemi);\nconst sunDisc=new THREE.Mesh(new THREE.SphereGeometry(8,32,16),new THREE.MeshBasicMaterial({color:'#ffd27a',fog:false}));sunDisc.name='sun_disc';sunDisc.position.set(-150,14,-100);scene.add(sunDisc);\n// sky gradient dome\nconst sky=new THREE.Mesh(new THREE.SphereGeometry(190,32,16),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,\n vertexShader:'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',\n fragmentShader:'varying vec3 p;void main(){float h=clamp(p.y,0.,1.);vec3 c=mix(vec3(1.,.62,.32),vec3(.85,.35,.45),smoothstep(0.,.25,h));c=mix(c,vec3(.22,.18,.42),smoothstep(.25,.7,h));gl_FragColor=vec4(c,1.);}'}));\nsky.name='sky_dome';scene.add(sky);\nprint('built');\n"
+  },
+  "s": 0.013,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"built\",\"object_count\":85,\"scripts\":[]}"
+ },
+ {
+  "round": 3,
+  "name": "run_js",
+  "args": {
+   "script": "animate_lighthouse",
+   "code": "\nonFrame((t)=>{const p=byName('lh_beam_pivot');if(p)p.rotation.y=t*0.8;\nconst l=byName('lh_lamp');if(l)l.material.emissiveIntensity=2.2+Math.sin(t*3)*0.4;\nconst s=byName('sea');if(s)s.position.y=Math.sin(t*0.6)*0.05;});\n"
+  },
+  "s": 0.003,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"\",\"object_count\":85,\"saved_as\":\"animate_lighthouse\",\"scripts\":[\"animate_lighthouse\"]}"
+ },
+ {
+  "round": 3,
+  "name": "look",
+  "args": {
+   "camera_position": [
+    28,
+    12,
+    30
+   ],
+   "camera_target": [
+    0,
+    6,
+    0
+   ]
+  },
+  "s": 0.193,
+  "error": false,
+  "image": true,
+  "result": "{\"camera\":{\"position\":[28,12,30],\"target\":[0,6,0],\"fov\":50},\"objects\":[{\"name\":\"sea\",\"world_box\":{\"min\":[-200,-0.013,-200],\"max\":[200,-0.013,200]},\"color\":\"#2a4f7a\"},{\"name\":\"island\",\"world_box\":{\"min\":[-16,-0.2,-16],\"max\":[16,3.3,16]}},{\"name\":\"island_sand\",\"world_box\":{\"min\":[-16,-0.2,-16],\"max\":[16,0.8,16]},\"color\":\"#dcc392\"},{\"name\":\"island_grass\",\"world_box\":{\"min\":[-11,0.3,-11],\"max\":[11,1.3,11]},\"color\":\"#5a8a3c\"},{\"name\":\"island_hill\",\"world_box\":{\"min\":[-7.5,1.2,-7],\"max\":[4.5,3.3,5]},\"color\":\"#55833a\"},{\"name\":\"lighthouse\",\"world_box\":{\"min\":[-4.1,3.2,-3.6],\"max\":[23.648,19.75,10.087"
+ },
+ {
+  "round": 4,
+  "name": "run_js",
+  "args": {
+   "code": "\nconst b=byName('lh_beam');\nb.material=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending,\nvertexShader:'varying float d;void main(){d=position.x/26.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',\nfragmentShader:'varying float d;void main(){gl_FragColor=vec4(vec3(1.,.93,.7)*0.22*(1.-clamp(d,0.,1.)),1.);}'});\nprint('ok');\n"
+  },
+  "s": 0.002,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"ok\",\"object_count\":85,\"scripts\":[\"animate_lighthouse\"]}"
+ },
+ {
+  "round": 4,
+  "name": "look",
+  "args": {
+   "camera_position": [
+    28,
+    12,
+    30
+   ],
+   "camera_target": [
+    0,
+    6,
+    0
+   ]
+  },
+  "s": 0.4,
+  "error": false,
+  "image": true,
+  "result": "{\"camera\":{\"position\":[28,12,30],\"target\":[0,6,0],\"fov\":50},\"objects\":[{\"name\":\"sea\",\"world_box\":{\"min\":[-200,-0.005,-200],\"max\":[200,-0.005,200]},\"color\":\"#2a4f7a\"},{\"name\":\"island\",\"world_box\":{\"min\":[-16,-0.2,-16],\"max\":[16,3.3,16]}},{\"name\":\"island_sand\",\"world_box\":{\"min\":[-16,-0.2,-16],\"max\":[16,0.8,16]},\"color\":\"#dcc392\"},{\"name\":\"island_grass\",\"world_box\":{\"min\":[-11,0.3,-11],\"max\":[11,1.3,11]},\"color\":\"#5a8a3c\"},{\"name\":\"island_hill\",\"world_box\":{\"min\":[-7.5,1.2,-7],\"max\":[4.5,3.3,5]},\"color\":\"#55833a\"},{\"name\":\"lighthouse\",\"world_box\":{\"min\":[-13.385,3.2,-3.6],\"max\":[1.1,19.75,23.896"
+ }
+]

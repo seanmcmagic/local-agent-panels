@@ -14,6 +14,8 @@
 
 #include "AssetCompilingManager.h"
 #include "ShaderCompiler.h"
+#include "WorldPartition/WorldPartitionHelpers.h"
+#include "HAL/PlatformProcess.h"
 #include "RenderingThread.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Docking/TabManager.h"
@@ -47,6 +49,16 @@ void ULocalAgentPanelLibrary::SetBusy(bool bBusy)
 {
 	FPanelState::Get().bBusy = bBusy;
 	FPanelState::Get().Touch();
+}
+
+void ULocalAgentPanelLibrary::SetSetup(const FString& Json)
+{
+	FPanelState& S = FPanelState::Get();
+	if (S.SetupJson != Json)
+	{
+		S.SetupJson = Json;
+		S.Touch();
+	}
 }
 
 void ULocalAgentPanelLibrary::SetStatus(const FString& Status, const FString& Model)
@@ -165,6 +177,24 @@ void ULocalAgentPanelLibrary::PushCommand(const FString& Command)
 bool ULocalAgentPanelLibrary::IsInteractive()
 {
 	return !IsRunningCommandlet() && FSlateApplication::IsInitialized();
+}
+
+int32 ULocalAgentPanelLibrary::PumpEngine(float Seconds)
+{
+	UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+	if (!World)
+	{
+		return 0;
+	}
+	const double End = FPlatformTime::Seconds() + FMath::Clamp(Seconds, 0.0f, 120.0f);
+	int32 Ticks = 0;
+	do
+	{
+		FWorldPartitionHelpers::FakeEngineTick(World);
+		++Ticks;
+		FPlatformProcess::Sleep(0.005f);
+	} while (FPlatformTime::Seconds() < End && Ticks < 600);
+	return Ticks;
 }
 
 void ULocalAgentPanelLibrary::FinishCompilation()

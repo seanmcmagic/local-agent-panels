@@ -39,16 +39,21 @@ for i in range(5):
     bpy.ops.object.transform_apply(scale=True)
     p.data.materials.append(mat)
     col = p.data.color_attributes.new("Col", "BYTE_COLOR", "CORNER")
-    k = random.uniform(0.85, 1.15)                # +-12-15% brightness per plank
+    k = random.uniform(0.72, 1.0)                 # +-16% around 0.86; never above 1 (see below)
+    warm = random.uniform(0.95, 1.0)
     for c in col.data:
-        c.color = (min(k, 1), min(k * random.uniform(0.95, 1.0), 1), min(k * 0.95, 1), 1)
+        c.color = (k, k * warm, k * 0.95, 1)
     planks.append(p)
-print("planks with colour attribute:", sum(1 for p in planks if p.data.color_attributes.get("Col")))
+ks = [p.data.color_attributes["Col"].data[0].color[0] for p in planks]
+print("planks with colour attribute:", len(ks), "spread", "ok" if max(ks) - min(ks) > 0.1 else "too flat")
 # expect: planks with colour attribute: 5
 ```
 
-Spread the tints about +-12-15% (k from 0.85 to 1.15). Under +-10% the parts read as one flat colour
+Spread the tints about +-12-16% around their middle. Under +-10% the parts read as one flat colour
 (the 12-19 crate's planks differed too little); past +-25% it reads as a toy.
+**Keep every tint at 1.0 or below.** A colour attribute stores 0-1, so `min(k, 1)` on k from 0.85 to
+1.15 makes half the parts exactly 1.0, the same shade (the 12-20 Qwen crate came out one flat colour
+this way). Use k from 0.72 to 1.0 and make the material's base colour about 15% brighter instead.
 Colours here are linear (what the shader uses); sRGB picker values look brighter.
 
 ## 2. Darker corners (ambient occlusion) baked into the vertex colours

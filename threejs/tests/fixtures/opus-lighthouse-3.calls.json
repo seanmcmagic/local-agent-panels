@@ -1,0 +1,107 @@
+[
+ {
+  "round": 1,
+  "name": "get_scene",
+  "args": {},
+  "s": 0.013,
+  "error": false,
+  "image": false,
+  "result": "{\"count\":0,\"listed\":0,\"units\":\"metres, Y up, rotation in degrees\",\"objects\":[]}"
+ },
+ {
+  "round": 2,
+  "name": "run_js",
+  "args": {
+   "code": "\nscene.background = new THREE.Color('#f2a36b');\nscene.fog = new THREE.Fog('#f0a070', 40, 140);\nrenderer.shadowMap.enabled = true;\nconst add = (m, name) => { m.name = name; m.castShadow = true; m.receiveShadow = true; scene.add(m); return m; };\nconst mat = (c, o={}) => new THREE.MeshStandardMaterial({color: c, roughness: 0.8, ...o});\n// sea\nconst sea = add(new THREE.Mesh(new THREE.CircleGeometry(200, 64), mat('#2a4f7a', {roughness: 0.15, metalness: 0.3})), 'sea');\nsea.rotation.x = -Math.PI/2; sea.position.y = 0; sea.castShadow = false;\n// island layers\nconst sand = add(new THREE.Mesh(new THREE.CylinderGeometry(9, 11, 1.2, 40), mat('#e8c98f')), 'island_sand');\nsand.position.y = 0.2;\nconst grass = add(new THREE.Mesh(new THREE.CylinderGeometry(6.5, 8, 0.8, 36), mat('#6f8f3e')), 'island_grass');\ngrass.position.y = 1.0;\nconst hill = add(new THREE.Mesh(new THREE.SphereGeometry(4.5, 32, 16, 0, Math.PI*2, 0, Math.PI/2), mat('#7a9a45')), 'island_hill');\nhill.scale.y = 0.35; hill.position.set(1, 1.4, -1);\n// rocks\nconst rockPos = [[8.5,0.4,3],[9.5,0.3,-2],[-8,0.5,5],[-9.6,0.3,-1],[3,0.4,9],[-4,0.3,-9.5],[6,0.3,-8]];\nrockPos.forEach((p,i) => {\n  const r = add(new THREE.Mesh(new THREE.DodecahedronGeometry(0.6 + (i%3)*0.35), mat('#6b6560', {flatShading: true})), 'rock_'+i);\n  r.position.set(...p); r.rotation.set(i, i*2, i*0.5);\n});\nprint('ok');\n"
+  },
+  "s": 0.03,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"ok\",\"object_count\":11,\"scripts\":[]}"
+ },
+ {
+  "round": 3,
+  "name": "run_js",
+  "args": {
+   "code": "\nconst g = new THREE.Group(); g.name = 'lighthouse'; g.position.set(1, 1.9, -1); scene.add(g);\nconst mat = (c, o={}) => new THREE.MeshStandardMaterial({color: c, roughness: 0.6, ...o});\nconst add = (geo, m, name, y) => { const o = new THREE.Mesh(geo, m); o.name = name; o.position.y = y; o.castShadow = o.receiveShadow = true; g.add(o); return o; };\nadd(new THREE.CylinderGeometry(1.6, 1.8, 0.6, 24), mat('#9a948c'), 'lh_base', 0.3);\n// tower stripes: 5 segments tapering\nconst H = 7.5, segs = 5, rB = 1.3, rT = 0.85;\nfor (let i = 0; i < segs; i++) {\n  const y0 = 0.6 + i*H/segs, y1 = y0 + H/segs;\n  const r0 = rB + (rT-rB)*(i/segs), r1 = rB + (rT-rB)*((i+1)/segs);\n  add(new THREE.CylinderGeometry(r1, r0, H/segs, 28), mat(i%2 ? '#c0392b' : '#f4f1ea'), 'lh_band_'+i, (y0+y1)/2);\n}\nconst top = 0.6 + H;\nadd(new THREE.CylinderGeometry(1.3, 1.1, 0.25, 28), mat('#2b2b2b', {metalness: 0.6}), 'lh_gallery', top + 0.12);\n// railing\nconst rail = add(new THREE.TorusGeometry(1.25, 0.04, 6, 32), mat('#2b2b2b', {metalness: 0.6}), 'lh_rail', top + 0.8);\nrail.rotation.x = Math.PI/2;\nfor (let i = 0; i < 16; i++) {\n  const a = i/16*Math.PI*2;\n  const p = add(new THREE.CylinderGeometry(0.03, 0.03, 0.6, 6), mat('#2b2b2b'), 'lh_post_'+i, top + 0.53);\n  p.position.x = Math.cos(a)*1.25; p.position.z = Math.sin(a)*1.25;\n}\nadd(new THREE.CylinderGeometry(0.7, 0.7, 1.1, 20), mat('#ffe9a8', {emissive: '#ffd36b', emissiveIntensity: 2.5, transparent: true, opacity: 0.85}), 'lh_lamp_room', top + 0.8);\nadd(new THREE.CylinderGeometry(0.78, 0.78, 0.12, 20), mat('#2b2b2b'), 'lh_lamp_ring', top + 1.4);\nadd(new THREE.ConeGeometry(0.95, 0.9, 20), mat('#a52a22'), 'lh_roof', top + 1.9);\nadd(new THREE.SphereGeometry(0.12, 12, 8), mat('#2b2b2b', {metalness: 0.7}), 'lh_finial', top + 2.4);\n// door + windows\nconst door = add(new THREE.BoxGeometry(0.6, 1.0, 0.2), mat('#5a3a22'), 'lh_door', 1.1); door.position.z = 1.25;\n[3.2, 5.6].forEach((y, i) => { const w = add(new THREE.BoxGeometry(0.3, 0.45, 0.15), mat('#ffd98a', {emissive: '#ffb84d', emissiveIntensity: 1.5}), 'lh_window_'+i, y); w.position.z = rB + (rT-rB)*((y-0.6)/H) - 0.02; });\n// lamp light\nconst pl = new THREE.PointLight('#ffd27a', 30, 25); pl.name = 'lh_lamp_light'; pl.position.y = top + 0.8; g.add(pl);\nconst beam = new THREE.Mesh(new THREE.ConeGeometry(1.6, 14, 24, 1, true), new THREE.MeshBasicMaterial({color: '#fff0b0', transparent: true, opacity: 0.12, depthWrite: false, side: THREE.DoubleSide}));\nbeam.name = 'lh_beam'; beam.rotation.z = Math.PI/2; beam.position.set(7, top + 0.8, 0);\nconst pivot = new THREE.Group(); pivot.name = 'lh_beam_pivot'; pivot.add(beam); g.add(pivot);\nprint(top);\n"
+  },
+  "s": 0.009,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"8.1\",\"object_count\":46,\"scripts\":[]}"
+ },
+ {
+  "round": 4,
+  "name": "run_js",
+  "args": {
+   "code": "\nconst sunLight = new THREE.DirectionalLight('#ff9a55', 2.2); sunLight.name = 'sun_light';\nsunLight.position.set(-40, 12, -50); sunLight.castShadow = true;\nsunLight.shadow.mapSize.set(2048, 2048); Object.assign(sunLight.shadow.camera, {left:-20,right:20,top:20,bottom:-20,far:150});\nscene.add(sunLight);\nconst hemi = new THREE.HemisphereLight('#ffb38a', '#3a2a50', 0.6); hemi.name = 'sky_fill'; scene.add(hemi);\nconst sun = new THREE.Mesh(new THREE.SphereGeometry(6, 32, 16), new THREE.MeshBasicMaterial({color: '#ffcf70', fog: false}));\nsun.name = 'sun_disc'; sun.position.set(-80, 6, -100); scene.add(sun);\nconst glow = new THREE.Mesh(new THREE.SphereGeometry(11, 32, 16), new THREE.MeshBasicMaterial({color: '#ff8a4a', transparent: true, opacity: 0.35, fog: false}));\nglow.name = 'sun_glow'; glow.position.copy(sun.position); scene.add(glow);\n// palm trees\nconst mat = (c) => new THREE.MeshStandardMaterial({color: c, roughness: 0.8});\n[[-4, 1.4, 2.5, 0.2], [-3, 1.4, -3.5, -0.25], [4.5, 1.4, 3.5, 0.3]].forEach(([x,y,z,lean], i) => {\n  const p = new THREE.Group(); p.name = 'palm_'+i; p.position.set(x,y,z); p.rotation.z = lean; p.rotation.y = i*2; scene.add(p);\n  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.25, 4, 8), mat('#7a5a3a')); trunk.name = 'palm_trunk_'+i; trunk.position.y = 2; trunk.castShadow = true; p.add(trunk);\n  for (let k = 0; k < 6; k++) {\n    const leaf = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.05, 0.5), mat('#3f7a2e')); leaf.name = `palm_leaf_${i}_${k}`;\n    const a = k/6*Math.PI*2; leaf.position.set(Math.cos(a)*1, 3.9, Math.sin(a)*1);\n    leaf.rotation.set(0, -a, -0.35); leaf.castShadow = true; p.add(leaf);\n  }\n});\n// sea material warm tint\nbyName('sea').material.color.set('#3a4f80');\nprint('ok');\n"
+  },
+  "s": 0.007,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"ok\",\"object_count\":74,\"scripts\":[]}"
+ },
+ {
+  "round": 4,
+  "name": "run_js",
+  "args": {
+   "script": "lighthouse_anim",
+   "code": "\nonFrame((t) => {\n  const piv = byName('lh_beam_pivot'); if (piv) piv.rotation.y = t * 0.8;\n  const lamp = byName('lh_lamp_room'); if (lamp) lamp.material.emissiveIntensity = 2.2 + Math.sin(t*3)*0.3;\n  const sea = byName('sea'); if (sea) sea.position.y = Math.sin(t*0.8)*0.05;\n});\n"
+  },
+  "s": 0.002,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"\",\"object_count\":74,\"saved_as\":\"lighthouse_anim\",\"scripts\":[\"lighthouse_anim\"]}"
+ },
+ {
+  "round": 5,
+  "name": "look",
+  "args": {
+   "camera_position": [
+    22,
+    9,
+    22
+   ],
+   "camera_target": [
+    0,
+    4,
+    -2
+   ]
+  },
+  "s": 0.499,
+  "error": false,
+  "image": true,
+  "result": "{\"camera\":{\"position\":[22,9,22],\"target\":[0,4,-2],\"fov\":50},\"objects\":[{\"name\":\"sea\",\"world_box\":{\"min\":[-200,-0.023,-200],\"max\":[200,-0.023,200]},\"color\":\"#3a4f80\"},{\"name\":\"island_sand\",\"world_box\":{\"min\":[-11,-0.4,-11],\"max\":[11,0.8,11]},\"color\":\"#e8c98f\"},{\"name\":\"island_grass\",\"world_box\":{\"min\":[-8,0.6,-8],\"max\":[8,1.4,8]},\"color\":\"#6f8f3e\"},{\"name\":\"island_hill\",\"world_box\":{\"min\":[-3.5,1.4,-5.5],\"max\":[5.5,2.975,3.5]},\"color\":\"#7a9a45\"},{\"name\":\"rock_0\",\"world_box\":{\"min\":[7.939,-0.161,2.439],\"max\":[9.061,0.961,3.561]},\"color\":\"#6b6560\"},{\"name\":\"rock_1\",\"world_box\":{\"min\":[8.192,-0.93"
+ },
+ {
+  "round": 6,
+  "name": "run_js",
+  "args": {
+   "code": "\nbyName('lighthouse').position.y = 2.8;\nbyName('lh_beam').material.opacity = 0.08;\n// gradient sky dome\nconst c = document.createElement('canvas'); c.width = 2; c.height = 256;\nconst ctx = c.getContext('2d'); const gr = ctx.createLinearGradient(0,0,0,256);\ngr.addColorStop(0, '#2b2050'); gr.addColorStop(0.35, '#8a3f6e'); gr.addColorStop(0.6, '#e8705a'); gr.addColorStop(0.8, '#ffb36b'); gr.addColorStop(1, '#ffd59a');\nctx.fillStyle = gr; ctx.fillRect(0,0,2,256);\nconst tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace;\nlet sky = byName('sky_dome');\nif (!sky) { sky = new THREE.Mesh(new THREE.SphereGeometry(180, 32, 16, 0, Math.PI*2, 0, Math.PI/2), new THREE.MeshBasicMaterial({map: tex, side: THREE.BackSide, fog: false})); sky.name = 'sky_dome'; scene.add(sky); }\nscene.background = new THREE.Color('#ffd59a');\nscene.fog.color.set('#e89a78'); scene.fog.near = 50; scene.fog.far = 170;\nbyName('sea').material.color.set('#4a3f78');\nbyName('sun_disc').position.set(-80, 4, -100); byName('sun_glow').position.set(-80, 4, -100);\nprint('ok');\n"
+  },
+  "s": 0.534,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"ok\",\"object_count\":75,\"scripts\":[\"lighthouse_anim\"]}"
+ },
+ {
+  "round": 7,
+  "name": "look",
+  "args": {
+   "camera_position": [
+    22,
+    7,
+    22
+   ],
+   "camera_target": [
+    -2,
+    5,
+    -4
+   ]
+  },
+  "s": 0.387,
+  "error": false,
+  "image": true,
+  "result": "{\"camera\":{\"position\":[22,7,22],\"target\":[-2,5,-4],\"fov\":50},\"objects\":[{\"name\":\"sea\",\"world_box\":{\"min\":[-200,-0.014,-200],\"max\":[200,-0.014,200]},\"color\":\"#4a3f78\"},{\"name\":\"island_sand\",\"world_box\":{\"min\":[-11,-0.4,-11],\"max\":[11,0.8,11]},\"color\":\"#e8c98f\"},{\"name\":\"island_grass\",\"world_box\":{\"min\":[-8,0.6,-8],\"max\":[8,1.4,8]},\"color\":\"#6f8f3e\"},{\"name\":\"island_hill\",\"world_box\":{\"min\":[-3.5,1.4,-5.5],\"max\":[5.5,2.975,3.5]},\"color\":\"#7a9a45\"},{\"name\":\"rock_0\",\"world_box\":{\"min\":[7.939,-0.161,2.439],\"max\":[9.061,0.961,3.561]},\"color\":\"#6b6560\"},{\"name\":\"rock_1\",\"world_box\":{\"min\":[8.192,-0.9"
+ }
+]

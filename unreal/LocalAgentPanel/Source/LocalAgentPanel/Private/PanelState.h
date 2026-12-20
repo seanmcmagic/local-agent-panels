@@ -20,6 +20,9 @@ struct FPanelState
 	int32 ContextUsed = 0;
 	int32 ContextSize = 0;
 	int32 Revision = 0;
+	/** First-run "Connect a model" content from Python (JSON, every sentence filled in): {} normal, {"looking"},
+	 *  {"found"} or the full setup screen. Drawn by SLocalAgentPanel::MakeSetupState. */
+	FString SetupJson;
 
 	static FPanelState& Get()
 	{

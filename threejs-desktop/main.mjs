@@ -68,6 +68,8 @@ if ( ! app.requestSingleInstanceLock() ) {
 		const home = path.join( app.getPath( 'documents' ), TITLE );
 		process.env.THREEJS_PANEL_EXPORTS ||= path.join( home, 'exports' );
 		process.env.THREEJS_PANEL_MODELS ||= path.join( home, 'models' );
+		process.env.THREEJS_PANEL_SHARES ||= path.join( home, 'shares' );
+		process.env.THREEJS_PANEL_KEYS ||= path.join( app.getPath( 'userData' ), 'cloud-keys.json' ); // cloud API keys: the app's own data folder
 		// Test prompts: results are written under DATA, so it must be writable. The dataset is read from
 		// DATA/ccore when present (a local copy or a link to one), else from a copy bundled with the app.
 		process.env.THREEJS_PANEL_DATA ||= path.join( home, 'data' );

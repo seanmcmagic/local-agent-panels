@@ -51,7 +51,8 @@ Then: `look camera=ShotCamera`.
 - **Sunset**: frame(subject, yaw_deg=sun_yaw + 120, height_ratio=0.12): the sun is to one side and a little
   behind, the warm sky stays in frame and the subject is side-lit (measured: 57 of 255 on the tower, against 0
   looking straight into the sun). Keep the horizon in the upper third and the ground or sea reaching it.
-- Leave space: the subject should fill about half the frame height, not touch the edges.
+- Fill the frame: the subject should fill about 70-85% of the frame height, with a little space above it and
+  nothing cut off. (The Unity panel's renders found about 85% read best; in Unreal this is not yet measured.)
 - Check what is in front of the camera: if `look` warns the camera is inside a mesh, move it.
 
 ## Move the editor viewport too (live editor only)

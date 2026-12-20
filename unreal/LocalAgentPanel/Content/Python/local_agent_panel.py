@@ -37,13 +37,25 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import unreal
 
 from agent_core import compact as core
+try:   # first-run "Connect a model" (synced copy of shared/agent-core/first_run.py, providers.json, demo-scripts.json)
+    from agent_core import first_run as FR
+except Exception:   # an older copy without it: no setup screen, the panel still works
+    FR = None
+try:   # Critique (synced copy of shared/agent-core/critique.py + lessons-seed.json; docs/CRITIQUE.md)
+    from agent_core import critique as CR
+except Exception:
+    CR = None
 import lap_checks   # synced copy of shared/agent-core (unreal/tools/sync_agent_core.py)
 
 L = unreal.LocalAgentPanelLibrary
 CORE = core.load_text()   # every sentence of the loop fixes comes from shared prompts.json
 
 STATE = {"busy": False, "stop": False, "model": "", "online": None, "checked": 0.0,
-         "msgs": [], "sync": False, "timings": [], "transcript": [], "looks": 0}
+         "msgs": [], "sync": False, "timings": [], "transcript": [], "looks": 0,
+         # first-run setup, same flow as the other panels: "setup" = no model answers ("Connect a model"),
+         # "demo" = the scripted demo model's /v1 base while "Try it without a model" runs
+         "setup": False, "demo": None, "found": "", "gpu": None, "tier": None, "detecting": False,
+         "detected_once": False, "setup_retry": False, "retry_failed": False}
 MAIN_Q = queue.Queue()   # (fn, args, box, event) run on the game thread
 UI_Q = queue.Queue()     # (fn, args) chat/status updates for the Slate tab
 _TICK = None
@@ -231,7 +243,17 @@ def handle_command(cmd):
     if cmd == "stop":
         STATE["stop"] = True
         log("info", "stopping after this step...")
+    elif cmd == "firstrun:check":
+        STATE["setup_retry"] = True
+        check_online()
+    elif cmd == "firstrun:demo":
+        start_demo()
     elif cmd == "new":
+        if not STATE["busy"] and STATE["demo"]:
+            STATE["demo"] = None
+            end_demo_later = True
+        else:
+            end_demo_later = False
         if not STATE["busy"]:
             STATE["msgs"].clear()
             STATE["transcript"].clear()
@@ -239,6 +261,8 @@ def handle_command(cmd):
             STATE.update(progress="", request="", recent=[], used=0)
             L.clear_messages()
             L.set_context(0, 0)
+            if end_demo_later:   # New chat after the demo: back to the real server (or the setup screen)
+                end_demo()
     elif cmd.startswith("send:"):
         send(cmd[5:])
 
@@ -246,6 +270,14 @@ def handle_command(cmd):
 def send(text):
     text = text.strip()
     if not text or STATE["busy"]:
+        return
+    if text.lower() in ("/critique", "/lesson"):   # Critique: chat commands, so the C++ tab needs no rebuild
+        log("you", text)
+        if text.lower() == "/lesson":
+            r = add_lesson()
+            log("info" if r.get("ok") else "error", "Added to proposed lessons (untested until a rerun with it looks better): " + r["lesson"]["text"] if r.get("ok") else r["error"])
+        else:
+            start_critique()
         return
     log("you", text)
     STATE.update(busy=True, stop=False)
@@ -255,6 +287,102 @@ def send(text):
         run(text)
     else:
         threading.Thread(target=run, args=(text,), daemon=True).start()
+
+
+# ----------------------------------------------------------------- critique ----
+# The same Critique step as the other panels (docs/CRITIQUE.md): the panel's local model writes a friendly peer review of
+# the last run (What worked / Try next / Guide idea, no scores) from its prompt, measured numbers, tool steps, final reply
+# and a fresh look at the level. Saved with the run and in Saved/LocalAgentPanel/critiques.jsonl; /lesson keeps the guide
+# idea as a proposed lesson (lessons.local.json). Nothing changes the guides by itself.
+
+def _main_info():
+    """Engine version and the Saved folder, read on the game thread (unreal.* refuses other threads; the critique
+    runs on one in the editor, found by the windowed run, not by the commandlet test where everything is on main)."""
+    return {"engine": "Unreal Engine " + unreal.SystemLibrary.get_engine_version().split("-")[0],
+            "home": os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "LocalAgentPanel")}
+
+
+def panel_home():
+    return on_main(_main_info)["home"]
+
+
+def lesson_store():
+    return CR.LessonStore(os.path.join(panel_home(), "lessons.local.json"),
+                          os.path.join(os.path.dirname(core.__file__), "lessons-seed.json"))
+
+
+def _run_steps(run):
+    return [{"name": t.get("name"), "bad": _is_tool_error(str(t.get("result") or ""))}
+            for r in run.get("rounds") or [] for t in r.get("tools") or []]
+
+
+def critique_last(picture=None):
+    """Review the last run. picture: a data URL (a test gives one); by default a new look at the level, taken on the
+    game thread. Returns {"ok", "critique"} or {"ok": False, "error"}."""
+    if CR is None or not STATE["timings"]:
+        return {"ok": False, "error": "No finished run to review yet."}
+    run = STATE["timings"][-1]
+    steps = _run_steps(run)
+    info = on_main(_main_info)
+    if picture is None:
+        try:
+            picture = on_main(t_look, 640)[0]
+        except Exception:
+            picture = None
+    reply = next((m["text"] for m in reversed(STATE["transcript"]) if m["kind"] == "agent"), "")
+    nums = {"rounds": len(run.get("rounds") or []), "seconds": round(run["total_s"]) if run.get("total_s") else None,
+            "tool_calls": len(steps), "errors": sum(1 for x in steps if x["bad"])}
+    P = {k: CORE[k] for k in ("critique_system", "critique_missing", "critique_pictures") if k in CORE}
+    msgs = CR.build_messages({"prompt": run.get("request"), "numbers": nums, "steps": steps, "reply": reply,
+                              "finished": bool(run.get("ok")), "images": [picture] if picture else [],
+                              "model": STATE.get("model") or "", "engine": info["engine"]}, P)
+    r = api("/chat/completions", {"model": STATE["model"] or "local", "messages": msgs, "temperature": 0.4, "max_tokens": 900,
+                                  "chat_template_kwargs": {"enable_thinking": False}}, timeout=300)
+    text = r["choices"][0]["message"].get("content") or ""
+    rec = CR.critique_record(CR.parse_critique(text), reviewer=r.get("model") or STATE.get("model") or "local model", where="local",
+                             sent={"pictures": 1 if picture else 0, "steps": len(steps), "prompt": bool(run.get("request"))})
+    if not rec.get("ok"):
+        rec["raw"] = text
+    run["critique"] = rec
+    os.makedirs(info["home"], exist_ok=True)
+    with open(os.path.join(info["home"], "critiques.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"key": "unreal:" + str(len(STATE["timings"])) + ":" + str(run.get("request") or "")[:60], "critique": rec},
+                           ensure_ascii=False) + "\n")
+    return {"ok": True, "critique": rec}
+
+
+def critique_text(rec):
+    """The critique as one chat message, with the same headings as the other panels."""
+    if not rec.get("ok"):
+        return T("critique_unshaped") + "\n\n" + (rec.get("raw") or "")
+    out = [T("critique_reviewer") + ": " + str((rec.get("reviewer") or {}).get("model")) + " (local)", "", T("critique_worked")]
+    out += ["- " + x for x in rec["worked"]] + ["", T("critique_next")] + ["- " + x for x in rec["next"]]
+    out += ["", T("critique_guide"), rec["guide"], "", T("critique_note"), "Type /lesson to add the guide idea to the proposed lessons."]
+    return "\n".join(out)
+
+
+def start_critique(picture=None):
+    """The /critique command: runs off the game thread (the look hops back to it) and posts the result in the chat."""
+    log("info", T("critique_working", model=STATE.get("model") or "The local model"))
+    def go():
+        try:
+            r = critique_last(picture)
+            log("agent" if r.get("ok") else "error", critique_text(r["critique"]) if r.get("ok") else r["error"])
+        except Exception as e:
+            log("error", "The critique failed: " + str(e)[:300])
+    if STATE["sync"]:
+        go()
+    else:
+        threading.Thread(target=go, daemon=True).start()
+
+
+def add_lesson():
+    run = STATE["timings"][-1] if STATE["timings"] else {}
+    c = run.get("critique") or {}
+    if CR is None or not c.get("guide"):
+        return {"ok": False, "error": "No guide idea yet: type /critique after a run first."}
+    src = "critique by %s, %s" % ((c.get("reviewer") or {}).get("model") or "local model", time.strftime("%Y-%m-%d"))
+    return {"ok": True, "lesson": lesson_store().add(c["guide"], "unreal", src)}
 
 
 def startup():
@@ -324,6 +452,16 @@ def t_spawn_actor(kind, label="", location=None, rotation=None, scale=None, colo
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     k = str(kind).strip()
     loc, rot = _vec(location), _rot(rotation)
+    # Unreal's Water plugin ocean (queue 1). Off unless STATE["water_ocean"]: it rendered near-black headless and took
+    # 402 s of first-use setup, and in run 10 the model spawned it 800 m wide then spent 83 run_python calls trying to
+    # recolour the "black sea" (MEASURED 12-20). The plane + M_AgentWater from the materials guide stays the water.
+    if k.lower() == "ocean" and not STATE.get("water_ocean"):
+        raise ToolError("ocean is not available: make the sea a large plane with the water material (read materials)")
+    if k.lower() == "ocean":
+        a = _make_ocean(loc, (scale or [6])[0] * 100.0)
+        if label:
+            a.set_actor_label(label)
+        return "spawned " + _fmt(a)[2:] + "; water fills outward from a coastline ring of radius %.0f cm, 2 km across" % ((scale or [6])[0] * 100.0)
     if k.lower() in SHAPES:
         a = eas.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
         a.static_mesh_component.set_static_mesh(unreal.load_asset(SHAPES[k.lower()]))
@@ -338,6 +476,8 @@ def t_spawn_actor(kind, label="", location=None, rotation=None, scale=None, colo
         if isinstance(asset, unreal.StaticMesh):
             a = eas.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
             a.static_mesh_component.set_static_mesh(asset)
+        elif isinstance(asset, unreal.Blueprint):   # a MetaHuman or any Blueprint: spawn_actor_from_object gives None (MEASURED)
+            a = eas.spawn_actor_from_class(asset.generated_class(), loc, rot)
         else:
             a = eas.spawn_actor_from_object(asset, loc, rot)
     else:
@@ -346,12 +486,116 @@ def t_spawn_actor(kind, label="", location=None, rotation=None, scale=None, colo
         raise RuntimeError("spawn failed")
     if scale is not None:
         a.set_actor_scale3d(_vec(scale, (1, 1, 1)))
+    if k.startswith("/") and isinstance(a, unreal.StaticMeshActor):
+        o, e = a.get_actor_bounds(False)
+        a.set_actor_location(unreal.Vector(loc.x, loc.y, loc.z + (loc.z - (o.z - e.z))), False, False)
     if label:
         a.set_actor_label(label)
     if isinstance(a, unreal.StaticMeshActor) and (color is not None or k.lower() in SHAPES):
         # The engine's default shape material is a dark grid that captures almost black; use light grey.
         t_set_material(a.get_actor_label(), color=color if color is not None else [0.7, 0.7, 0.7])
     return "spawned " + _fmt(a)[2:]
+
+
+def _make_ocean(center, coast_radius_cm, extent_cm=200000.0):
+    """A WaterBodyOcean whose coastline is a ring around `center` (the water fills outward from the spline to the
+    ocean extents), and a WaterZone big enough to hold it. Needs the Water plugin (Edit > Plugins > Water)."""
+    if not hasattr(unreal, "WaterBodyOcean"):
+        raise ToolError("the Water plugin is off: enable Edit > Plugins > Water and restart the editor, "
+                        "or use a plane with the water material (skill materials)")
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    o = eas.spawn_actor_from_class(unreal.WaterBodyOcean, center)
+    sp = o.get_water_spline()
+    sp.clear_spline_points(False)
+    for i in range(8):
+        a = i * math.pi / 4
+        sp.add_spline_point(unreal.Vector(center.x + coast_radius_cm * math.cos(a), center.y + coast_radius_cm * math.sin(a),
+                                          center.z), unreal.SplineCoordinateSpace.WORLD, False)
+    sp.set_closed_loop(True, True)
+    o.get_water_body_component().set_editor_property("ocean_extents", unreal.Vector2D(extent_cm, extent_cm))
+    try:
+        o.on_water_body_changed(True, True)
+    except Exception:
+        pass
+    for z in [a for a in eas.get_all_level_actors() if a.get_class().get_name() == "WaterZone"]:
+        z.set_editor_property("zone_extent", unreal.Vector2D(extent_cm, extent_cm))
+    return o
+
+
+SCATTER_MAX = 2000   # instances per scatter call: the budget that keeps the editor fast
+
+
+def t_scatter(label, meshes, center, radius_m, count, min_z=None, scale=None, seed=1):
+    """Scatter up to `count` copies of `meshes` (shape kinds or asset paths) on whatever ground is under a circle of
+    radius_m metres (a square 2 x radius_m across) around center, with Unreal's PCG (one tested graph, built here): points on a grid sized to the
+    count, projected down onto the ground, culled below min_z (cm, e.g. above the sea), random yaw and scale, then
+    instanced static meshes. Returns at once; PCG generates on the next editor ticks, so look after it."""
+    count = max(1, min(int(count), SCATTER_MAX))
+    r_cm = max(100.0, float(radius_m) * 100.0)
+    c = _vec(center)
+    ms = []
+    for m in (meshes if isinstance(meshes, (list, tuple)) else [meshes]):
+        m = str(m).strip()
+        asset = unreal.load_asset(SHAPES[m.lower()]) if m.lower() in SHAPES else unreal.load_asset(m) if m.startswith("/") else None
+        if not isinstance(asset, unreal.StaticMesh):
+            raise ToolError(f"scatter: '{m}' is not a shape kind or a static mesh path")
+        ms.append(asset)
+    if not ms:
+        raise ToolError("scatter: give at least one mesh")
+    lo, hi = (scale or [0.6, 1.4])[:2] if scale else (0.6, 1.4)
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    folder, name = "/Game/LocalAgent/PCG", "PCG_Scatter_" + re.sub(r"\W", "", label or "Scatter")
+    if unreal.EditorAssetLibrary.does_asset_exist(folder + "/" + name):
+        unreal.EditorAssetLibrary.delete_asset(folder + "/" + name)
+    g = tools.create_asset(name, folder, unreal.PCGGraph, unreal.PCGGraphFactory())
+    cell = max(30.0, 2.0 * r_cm / math.sqrt(count))   # the volume is a square 2r across: about `count` grid points at most
+    vs_n, vs = g.add_node_of_type(unreal.PCGVolumeSamplerSettings)
+    vs.set_editor_property("voxel_size", unreal.Vector(cell, cell, 100000.0))
+    rh_n, _ = g.add_node_of_type(unreal.PCGWorldRayHitSettings)
+    pj_n, _ = g.add_node_of_type(unreal.PCGProjectionSettings)
+    pr_n, _ = g.add_node_of_type(unreal.PCGSelfPruningSettings)
+    tp_n, tp = g.add_node_of_type(unreal.PCGTransformPointsSettings)
+    tp.set_editor_property("rotation_max", unreal.Rotator(roll=0, pitch=0, yaw=360))
+    tp.set_editor_property("scale_min", unreal.Vector(lo, lo, lo)); tp.set_editor_property("scale_max", unreal.Vector(hi, hi, hi))
+    tp.set_editor_property("uniform_scale", True)
+    sm_n, sm = g.add_node_of_type(unreal.PCGStaticMeshSpawnerSettings)
+    entries = []
+    for asset in ms:
+        e = unreal.PCGMeshSelectorWeightedEntry(); d = e.get_editor_property("descriptor")
+        d.set_editor_property("static_mesh", asset); e.set_editor_property("descriptor", d); e.set_editor_property("weight", 1)
+        entries.append(e)
+    sm.get_editor_property("mesh_selector_parameters").set_editor_property("mesh_entries", entries)
+    g.add_edge(g.get_input_node(), "In", vs_n, "Volume")
+    g.add_edge(vs_n, "Out", pj_n, "In")
+    g.add_edge(rh_n, "Out", pj_n, "Projection Target")
+    last = pj_n
+    if min_z is not None:   # keep hits above min_z: the volume's own bounds cull the rest
+        cu_n, _ = g.add_node_of_type(unreal.PCGCullPointsOutsideActorBoundsSettings)
+        g.add_edge(last, "Out", cu_n, "In"); last = cu_n
+    g.add_edge(last, "Out", pr_n, "In")
+    g.add_edge(pr_n, "Out", tp_n, "In")
+    g.add_edge(tp_n, "Out", sm_n, "In")
+    g.add_edge(sm_n, "Out", g.get_output_node(), "Out")
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    # The sampler's grid is world-aligned in z at multiples of its voxel height (100000 cm), so a volume exactly one
+    # voxel tall always holds one grid level (a taller or offset one can hold none: 0 points, MEASURED 12-20).
+    bottom = float(min_z) if min_z is not None else c.z - 50000.0
+    top = bottom + 100000.0
+    vol = eas.spawn_actor_from_class(unreal.PCGVolume, unreal.Vector(c.x, c.y, (bottom + top) / 2))
+    vol.set_actor_scale3d(unreal.Vector(r_cm / 100.0, r_cm / 100.0, (top - bottom) / 200.0))   # the brush is 200 cm
+    vol.set_actor_label(label or "Scatter")
+    comp = vol.get_component_by_class(unreal.PCGComponent)
+    comp.set_graph(g)
+    comp.call_method("GenerateLocal", (True,))
+    STATE.setdefault("scatters", {})[vol.get_actor_label()] = {"count": count, "cell": round(cell)}
+    return (f"scatter {vol.get_actor_label()}: up to {count} of {len(ms)} mesh(es) within {radius_m} m"
+            + (f", only above z={min_z}" if min_z is not None else "") + "; PCG is generating them now, look in a moment")
+
+
+def scatter_count(label):
+    """How many instances a scatter volume placed (for tests and the look note)."""
+    vol = _find(label)
+    return sum(c.get_instance_count() for c in vol.get_components_by_class(unreal.InstancedStaticMeshComponent))
 
 
 def t_set_transform(label, location=None, rotation=None, scale=None):
@@ -463,6 +707,11 @@ def _camera_pose(camera=""):
                 return loc, rot, "viewport"
     except Exception:
         pass
+    return _framed_pose()
+
+
+def _framed_pose():
+    """A 3/4 view framing every mesh (backdrops and a big ground left out), toward a low sun when there is one."""
     boxes = _mesh_boxes()
     kept, backdrops = lap_checks.framing_boxes(boxes)   # a sky sphere / dome around the scene is not framed
     suns = [a for a in _actors() if isinstance(a, unreal.DirectionalLight)]
@@ -501,7 +750,8 @@ def _props_in_view(loc, rot, boxes):
             ok_block = label and label != name and label not in skip and label in box_of and \
                 not lap_checks.touching(box_of[name], box_of[label])
             blockers.append(label if ok_block else None)
-        if all(blockers) and by_label.get(name) is not None:
+        small = max(e[0], e[1], e[2]) * 2 < 100   # under 1 m across: scatter (shore rocks), not a named prop (run 8)
+        if all(blockers) and by_label.get(name) is not None and not small:
             hidden.append((name, blockers[0]))
     return lap_checks.props_note(outside, hidden)
 
@@ -510,7 +760,7 @@ def t_look(size=640, camera=""):
     """Render the level from a named camera, the viewport camera or a framing camera to a PNG. Returns (data_uri, path, note)."""
     world = _world()
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    loc, rot, src = _camera_pose(camera)
+    loc, rot, src = STATE["look_pose"] + ("second angle",) if STATE.get("look_pose") else _camera_pose(camera)
     findings = []   # (kind, text): kind 'frame' > 'composition' > 'props'; look shows one warning (lap_checks.compose_warnings)
     L.finish_compilation()
     rt = unreal.RenderingLibrary.create_render_target2d(world, size, int(size * 9 / 16), unreal.TextureRenderTargetFormat.RTF_RGBA8)
@@ -584,6 +834,66 @@ def t_look(size=640, camera=""):
     return uri, path, note
 
 
+def _shoot_look(turn_deg=0):
+    """(data_uri, note) of the final picture: through the model's own camera if it placed one, else the framing
+    camera; turn_deg > 0 orbits the framing camera for a second angle."""
+    cams = [a.get_actor_label() for a in _actors() if isinstance(a, unreal.CameraActor)]
+    if cams and not turn_deg:
+        uri, path, note = t_look(camera=cams[0])
+        return uri, note
+    loc, rot, _ = _framed_pose()
+    kept, _ = lap_checks.framing_boxes(_mesh_boxes())
+    lo = [min(b[1][i] - b[2][i] for b in kept) for i in range(3)] if kept else [0, 0, 0]
+    hi = [max(b[1][i] + b[2][i] for b in kept) for i in range(3)] if kept else [0, 0, 0]
+    target = [(a + b) / 2 for a, b in zip(lo, hi)]
+    cam = lap_checks.orbit([loc.x, loc.y, loc.z], target, turn_deg)
+    STATE["look_pose"] = (unreal.Vector(*cam), unreal.MathLibrary.find_look_at_rotation(unreal.Vector(*cam), unreal.Vector(*target)))
+    try:
+        uri, path, note = t_look()
+    finally:
+        STATE.pop("look_pose", None)
+    return uri, note
+
+
+LOOK_SHOOT = _shoot_look   # tests swap this for a stand-in (a commandlet with -NullRHI cannot render)
+
+
+def _look_once(request, turn_deg):
+    uri, _ = on_main(lambda: LOOK_SHOOT(turn_deg))
+    body = {"model": STATE["model"] or "local", "temperature": 0.1, "max_tokens": 400,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": lap_checks.SCENE_LOOK_PROMPT.format(req=request[:400])},
+                {"type": "image_url", "image_url": {"url": uri}}]}]}
+    raw = api("/chat/completions", body, timeout=180)["choices"][0]["message"].get("content") or ""
+    ok, wrong = lap_checks.parse_look(raw)
+    return {"looks_like": ok, "wrong": wrong, "raw": raw[-400:], "turn": turn_deg}
+
+
+def _look_verdict(request, run):
+    """The end-of-turn look check (Blender panel's two-look rule): a "no" counts only if a second angle agrees.
+    Never blocks the finish: a model without vision or a busy server just skips it."""
+    t0 = time.time()
+    try:
+        first = _look_once(request, 0)
+        looks = [first]
+        verdict = {"looks_like": first["looks_like"], "wrong": []}
+        if first["looks_like"] is False:
+            second = _look_once(request, 120)
+            looks.append(second)
+            if second["looks_like"] is False:
+                wrong = second["wrong"] + [w for w in first["wrong"] if w not in second["wrong"]]
+                verdict = {"looks_like": False, "wrong": wrong[:3]}
+            else:
+                verdict = {"looks_like": second["looks_like"], "wrong": [], "disagreement": True}
+    except Exception as e:
+        looks, verdict = [], {"looks_like": None, "wrong": [], "error": f"{type(e).__name__}: {e}"[:200]}
+    run["look_check"] = dict(verdict, looks=[{k: v for k, v in l.items()} for l in looks], s=round(time.time() - t0, 1))
+    log("tool:look", "Looked at the finished scene: " + ("looks right" if verdict["looks_like"] else
+        "something looks wrong" if verdict["looks_like"] is False else "no clear answer"))
+    return verdict
+
+
 def _log_path():
     d = unreal.Paths.project_log_dir()
     logs = [os.path.join(d, f) for f in os.listdir(d) if f.endswith(".log")] if os.path.isdir(d) else []
@@ -614,10 +924,16 @@ TOOLS = [
         {"filter": {"type": "string", "description": "optional substring of label or class"}}),
     _fn("spawn_actor", "Spawn one actor. kind: cube, sphere, cylinder, cone, plane (floor), point_light, spot_light, "
         "directional_light, sky_light, sky_atmosphere, exponential_height_fog, camera, or an asset path like "
-        "/Game/Props/SM_Chair. Location in cm [x,y,z], rotation [pitch,yaw,roll] degrees, scale [x,y,z], "
+        "/Game/Props/SM_Chair (a mesh path's bottom goes at z). Location in cm [x,y,z], rotation [pitch,yaw,roll] degrees, scale [x,y,z], "
         "color [r,g,b] 0-1 for meshes.",
         {"kind": {"type": "string"}, "label": {"type": "string"}, "location": V3, "rotation": V3, "scale": V3,
          "color": V3}, ["kind"]),
+    _fn("scatter", "Scatter many copies of meshes on the ground in one call (Unreal's PCG, instanced so it stays fast): "
+        "rocks, trees, grass, crates. meshes: shape kinds or static mesh paths; center [x,y,z] cm; radius_m; count (the "
+        "budget, at most 2000); min_z cm to keep them above the sea or a floor; scale [min,max] (default 0.6-1.4).",
+        {"label": {"type": "string"}, "meshes": {"type": "array", "items": {"type": "string"}}, "center": V3,
+         "radius_m": {"type": "number"}, "count": {"type": "integer"}, "min_z": {"type": "number"},
+         "scale": {"type": "array", "items": {"type": "number"}}}, ["label", "meshes", "center", "radius_m", "count"]),
     _fn("set_transform", "Move, rotate or scale an actor by its label. Only the fields you give change.",
         {"label": {"type": "string"}, "location": V3, "rotation": V3, "scale": V3}, ["label"]),
     _fn("set_material", "Paint an actor's meshes: color [r,g,b] 0-1 (makes a material instance), or a material asset path.",
@@ -646,6 +962,95 @@ def _short(s, n=80):
     return s if len(s) <= n else s[:n - 1] + "…"
 
 
+# ---- watching it build (Stefan 3D AI's UE videos, 12-20: the live feel is the editor changing beside the chat) ----
+# The viewport stays paused while the local model thinks (LESSONS #7: continuous GPU rendering slowed the model), so
+# each step that changes the level redraws it once instead, selects what changed (the editor's outline) and, when that
+# is out of view, moves the viewport camera to frame the whole build. Tests can also save one small frame per step
+# (STATE["step_frames"] = folder) to make a video of the build.
+CHANGES = {"spawn_actor", "set_transform", "set_material", "delete_actors", "run_python", "scatter"}
+STATE.setdefault("follow", True)
+
+
+def _labels():
+    return {a.get_actor_label() for a in _actors()}
+
+
+def _show_step(name, args, before):
+    after = _labels()
+    named = [] if name == "delete_actors" else ([args.get("label")] if args.get("label") else [])
+    changed = list(dict.fromkeys(sorted(after - before) + [l for l in named if l in after]))
+    actors = [a for a in (_find_or_none(l) for l in changed[:20]) if a is not None]
+    if actors:
+        _select(actors)
+    moved = False
+    if STATE.get("follow") and actors and _interactive():
+        loc, rot = _viewport_get()
+        c = actors[0].get_actor_location()
+        if loc is None or rot is None or not lap_checks.in_frame((loc.x, loc.y, loc.z), rot.pitch, rot.yaw, (c.x, c.y, c.z)):
+            floc, frot, _ = _framed_pose()
+            _viewport_set(floc, frot)
+            moved = True
+    unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).editor_invalidate_viewports()
+    STATE.setdefault("steps", []).append({"t": round(time.time(), 2), "tool": name, "changed": changed[:8], "moved": moved})
+    if STATE.get("step_frames"):
+        _step_frame(name, changed)
+
+
+# Editor-only effects, kept behind small functions: a headless commandlet has no selection and no level viewport
+# (MEASURED 12-20: both calls do nothing there), so tests swap these for stand-ins.
+def _select(actors):
+    unreal.get_editor_subsystem(unreal.EditorActorSubsystem).set_selected_level_actors(actors)
+
+
+def _viewport_get():
+    info = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_level_viewport_camera_info()
+    vals = info if isinstance(info, (tuple, list)) else (info,)
+    return (next((v for v in vals if isinstance(v, unreal.Vector)), None),
+            next((v for v in vals if isinstance(v, unreal.Rotator)), None))
+
+
+def _viewport_set(loc, rot):
+    unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).set_level_viewport_camera_info(loc, rot)
+
+
+def _interactive():
+    return bool(L.is_interactive())
+
+
+def _find_or_none(label):
+    try:
+        return _find(label)
+    except Exception:
+        return None
+
+
+def _step_frame(name, changed, w=640):
+    """One small frame of the build from the viewport camera (or the framing camera headless), for a build video."""
+    world = _world()
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    loc, rot, _ = _camera_pose("")
+    rt = unreal.RenderingLibrary.create_render_target2d(world, w, int(w * 9 / 16), unreal.TextureRenderTargetFormat.RTF_RGBA8)
+    cap = eas.spawn_actor_from_class(unreal.SceneCapture2D, loc, rot)
+    try:
+        comp = cap.capture_component2d
+        comp.set_editor_property("capture_every_frame", False)
+        comp.set_editor_property("capture_on_movement", False)
+        comp.set_editor_property("texture_target", rt)
+        comp.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR)
+        comp.set_editor_property("fov_angle", 70.0)
+        comp.capture_scene()
+        comp.capture_scene()
+        folder = STATE["step_frames"]
+        os.makedirs(folder, exist_ok=True)
+        n = len([f for f in os.listdir(folder) if f.endswith(".png")])
+        fname = "step_%04d.png" % n
+        unreal.RenderingLibrary.export_render_target(world, rt, folder, fname)
+        with open(os.path.join(folder, "steps.jsonl"), "a", encoding="utf-8") as fh:
+            fh.write(json.dumps({"file": fname, "t": round(time.time(), 2), "tool": name, "changed": changed[:6]}) + "\n")
+    finally:
+        eas.destroy_actor(cap)
+
+
 def run_tool(name, args):
     """Returns (text_for_model, image_uri_or_None)."""
     if name == "progress":
@@ -659,10 +1064,17 @@ def run_tool(name, args):
         return f"Image attached in the next message. {note}", uri
     fns = {"list_actors": t_list_actors, "spawn_actor": t_spawn_actor, "set_transform": t_set_transform,
            "set_material": t_set_material, "delete_actors": t_delete_actors, "run_python": t_run_python,
-           "read_log": t_read_log, "skill": t_skill}
+           "read_log": t_read_log, "skill": t_skill, "scatter": t_scatter}
     if name not in fns:
         return f"Unknown tool {name}", None
+    changes = name in CHANGES
+    before = on_main(_labels) if changes else set()
     out = on_main(lambda: fns[name](**args))
+    if changes:
+        try:   # show the step in the editor: select what changed, bring it into view, redraw once
+            on_main(lambda: _show_step(name, args, before))
+        except Exception as e:
+            STATE.setdefault("look_errors", []).append("show_step: " + repr(e)[:160])
     if name == "run_python":
         ok = "ERROR:" not in out and not out.startswith("Refused")
         last = out.strip().splitlines()[-1] if out.strip() else ""
@@ -681,7 +1093,7 @@ def run_tool(name, args):
 # ------------------------------------------------------------------ agent ----
 
 def api(path, body=None, timeout=900):
-    url = settings()["server"].rstrip("/") + path
+    url = (STATE.get("demo") or settings()["server"]).rstrip("/") + path
     data = None if body is None else json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method="GET" if body is None else "POST",
                                  headers={"Content-Type": "application/json"})
@@ -709,11 +1121,187 @@ def check_online(blocking=False):
             STATE["online"] = True
         except Exception:
             STATE["online"] = False
+            STATE["model"] = ""   # the chip says "Local model", not the name of a server that is gone
+            # Only on the first check of a session, from Check again, or while the setup screen shows: a saved server
+            # that is down for a restart must not be swapped for another one behind the user's back.
+            if not STATE["demo"] and (not STATE["detected_once"] or STATE["setup"] or STATE["setup_retry"]):
+                STATE["detected_once"] = True
+                first_run_detect()
+                if STATE["online"]:   # detection switched to a server that answers
+                    return
+        if STATE["online"] and not STATE["demo"]:
+            STATE.update(setup=False, setup_retry=False, retry_failed=False)
         _ui(L.set_status, "connected" if STATE["online"] else "offline", STATE["model"])
+        push_setup()
     if blocking or STATE["sync"]:
         go()
     else:
         threading.Thread(target=go, daemon=True).start()
+
+
+# ------------------------------------------------------- first-run setup ----
+# Same flow and words as the three.js, Blender and Unity panels (shared/agent-core providers.json + prompts.json
+# firstrun_*): the saved server doesn't answer -> try LM Studio 1234, Ollama 11434, llama.cpp 8080 and switch to the
+# first that lists a model; none -> "Connect a model" with "Try it without a model" (the scripted demo, no AI).
+# Python builds the screen's content (setup_model) and Slate draws it (SLocalAgentPanel::MakeSetupState).
+
+DEMO = {"server": None}
+
+
+def T(key, **kw):
+    return core.fill_text(CORE.get(key, key), **kw)
+
+
+def first_run_detect():
+    """Look for a server (background thread or sync). Switches Server URL to the first that answers, else STATE["setup"]."""
+    if FR is None or settings()["backend"] == "claude":
+        return
+    if STATE["detecting"]:
+        return
+    STATE["detecting"] = True
+    push_setup()
+    try:
+        if STATE["gpu"] is None:
+            STATE["gpu"] = FR.gpu() or {}
+            STATE["tier"] = FR.tier((STATE["gpu"] or {}).get("vram_gb"))
+        saved = settings()["server"].rstrip("/")
+        p, models = FR.find_server()
+        if p and p["base"].rstrip("/") != saved:
+            base = p["base"]
+            STATE["found"] = T("firstrun_found", name=p.get("name") or base, model=models[0])
+            _set_server(base)
+            STATE.update(setup=False, setup_retry=False, retry_failed=False, online=True, model=models[0])
+            _ui(L.set_status, "connected", models[0])
+        elif p:
+            STATE.update(setup=False, online=True, model=models[0])
+            _ui(L.set_status, "connected", models[0])
+        else:
+            if STATE["setup_retry"]:
+                STATE["retry_failed"] = True
+            STATE["setup"] = True
+    finally:
+        STATE["detecting"] = False
+        push_setup()
+
+
+def _set_server(base):
+    def go():
+        s = unreal.get_default_object(unreal.LocalAgentPanelSettings)
+        s.set_editor_property("server_url", base)
+        try:
+            s.save_config()
+        except Exception:
+            pass
+    go() if STATE["sync"] else on_main(go)
+
+
+def setup_model():
+    """What the empty chat shows, as plain data for Slate: {} (normal), {"looking": text}, {"found": text} or the full
+    "Connect a model" screen with every sentence already filled in from prompts.json."""
+    if FR is None or settings()["backend"] == "claude" or STATE["demo"]:
+        return {}
+    if not STATE["setup"]:
+        if STATE["online"] is None or STATE["detecting"]:
+            return {"looking": T("firstrun_looking")}
+        return {"found": STATE["found"]} if STATE["found"] and STATE["online"] else {}
+    d = FR.providers()
+    mine = STATE.get("tier") or {}
+    g = STATE.get("gpu") or {}
+    tiers = []
+    for t in d.get("tiers", []):
+        measured = t.get("tested") in ("measured", "family")
+        tested = (T("firstrun_tested_measured", test_pc=d.get("test_pc", "")) if measured
+                  else T("firstrun_tested_same_model") if t.get("tested") == "same_model" else T("firstrun_untested"))
+        tiers.append({"label": t.get("label", ""), "model": t.get("model", ""),
+                      "lmstudio": T("firstrun_lmstudio", name=t.get("lmstudio", "")),
+                      "ollama": T("firstrun_ollama", name=t.get("ollama", "")),
+                      "why": t.get("why", ""), "also": t.get("also", ""), "tested": tested,
+                      "good": measured, "mine": bool(mine) and t.get("label") == mine.get("label")})
+    lock = gpu_lock()
+    return {
+        "title": T("firstrun_title"), "intro": T("firstrun_intro"),
+        "steps": [T("firstrun_step1"),
+                  T("firstrun_step2", model=mine["model"]) if mine else T("firstrun_step2_unknown"),
+                  T("firstrun_step3")],
+        "apps": [{"label": T("firstrun_install", app=a.get("name", "")), "url": a.get("url", "")} for a in d.get("apps", [])],
+        "gpu": T("firstrun_gpu", gpu=g["name"], vram=g["vram_gb"]) if g.get("name") and g.get("vram_gb") else T("firstrun_gpu_unknown"),
+        "tiers": tiers,
+        "tips_title": T("firstrun_tips"),
+        "tips": ["%s: %s" % (a.get("name", ""), a.get("context", "")) for a in d.get("apps", []) if a.get("context")],
+        "check": T("firstrun_checking") if STATE["detecting"] else T("firstrun_check"),
+        "demo": T("firstrun_demo"), "demo_note": T("firstrun_demo_note"), "other": T("firstrun_other"),
+        "still_none": T("firstrun_still_none") if STATE["retry_failed"] else "",
+        "gpu_wait": T("gpu_wait", holder=lock["holder"], since=lock["since"])
+                    if lock["held"] and lock["holder"] != os.environ.get("AGENT_GPU_LOCK_SELF") else "",
+    }
+
+
+def push_setup():
+    try:
+        m = json.dumps(setup_model(), ensure_ascii=False)
+    except Exception as e:
+        m = "{}"
+        STATE["setup_error"] = repr(e)[:200]
+    STATE["setup_json"] = m
+    if hasattr(L, "set_setup"):   # an older plugin build without the setup screen
+        _ui(L.set_setup, m)
+
+
+def start_demo():
+    """'Try it without a model': a new chat, the scripted demo model (shared demo-scripts.json "unreal"), its request."""
+    if FR is None or STATE["busy"]:
+        return False
+    handle_command("new")
+    if DEMO["server"] is None:
+        DEMO["server"] = FR.DemoServer("unreal")
+    STATE["demo"] = DEMO["server"].start()
+    STATE.update(model=DEMO["server"].model_id, ctx_size=32768, online=True)
+    _ui(L.set_status, "connected", STATE["model"])
+    push_setup()
+    send(FR._load("demo-scripts.json", {}).get("request") or "Build a table with a mug on it.")
+    return True
+
+
+def end_demo():
+    STATE.update(demo=None, online=None, model="")
+    check_online()
+
+
+def gpu_lock():
+    """'Waiting for the GPU' (same rule as shared/agent-core first_run.gpu_lock and Unity): the lock file named by
+    AGENT_GPU_LOCK or by 'gpu_lock' in providers.local.json beside the prompts.json in use holds '<holder> <since>'.
+    Not configured, missing or empty = free. Returns {configured, held, holder, since}."""
+    path = os.environ.get("AGENT_GPU_LOCK")
+    if not path:
+        local = os.path.join(os.path.dirname(os.path.abspath(core.__file__)), "providers.local.json")
+        try:
+            with open(local, encoding="utf-8") as f:
+                path = (json.load(f) or {}).get("gpu_lock")
+        except (OSError, ValueError):
+            path = None
+    if not path:
+        return {"configured": False, "held": False}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            line = (f.read().strip().splitlines() or [""])[0].strip()
+    except OSError:
+        return {"configured": True, "held": False}
+    if not line:
+        return {"configured": True, "held": False}
+    holder, _, since = line.partition(" ")
+    return {"configured": True, "held": True, "holder": holder, "since": since.strip() or "?"}
+
+
+def gpu_note(run):
+    """Once per request, before the first model call: say in the chat that another job has the GPU. Our own test
+    harness's holder (AGENT_GPU_LOCK_SELF) is not another job."""
+    g = gpu_lock()
+    if not g["held"] or g["holder"] == os.environ.get("AGENT_GPU_LOCK_SELF"):
+        return None
+    text = core.fill_text(CORE["gpu_wait"], holder=g["holder"], since=g["since"])
+    run["gpu_wait"] = g["holder"] + " " + g["since"]
+    log("info", text)
+    return text
 
 
 def _is_tool_error(out):
@@ -774,6 +1362,10 @@ def agent_run(text):
             paused = False
     run["viewport_paused"] = paused
     try:
+        gpu_note(run)
+    except Exception as e:   # a note must never stop a run
+        run["gpu_note_error"] = repr(e)[:200]
+    try:
         for i in range(cfg["rounds"]):
             if STATE["stop"]:
                 log("info", "stopped")
@@ -828,12 +1420,18 @@ def agent_run(text):
             if content:
                 log("agent", content)
             if not calls:
-                nudge = lap_checks.unfinished_nudge(STATE.get("progress", ""))
+                nudge = lap_checks.unfinished_nudge(STATE.get("progress", ""), STATE.get("request") or text)
                 if nudge and not run.get("end_nudge"):   # stages left: answer once; a second end is final (run 6)
                     run["end_nudge"] = {"round": len(run["rounds"]), "text": nudge}
                     msgs.append({"role": "user", "content": nudge})
                     log("info", nudge)
                     continue
+                if STATE.get("look_check", True) and not run.get("look_check"):
+                    verdict = _look_verdict(STATE.get("request") or text, run)
+                    if verdict.get("looks_like") is False:   # both angles say no: send the problems back, once
+                        msgs.append({"role": "user", "content": lap_checks.look_check_message(verdict["wrong"])})
+                        log("info", "Look check: " + "; ".join(verdict["wrong"])[:160])
+                        continue
                 run["ok"] = True
                 break
             images, stuck = [], False

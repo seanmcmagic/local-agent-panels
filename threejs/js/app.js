@@ -6,7 +6,8 @@ import { createViewport } from './viewport.js';
 import { buildTools, sceneSummary, runScripts } from './tools.js';
 import { Agent, buildSystem } from './agent.js';
 import { ALL_MODES, modeById, decideMode, modeInstructions } from './modes.js';
-import { createPicker } from './picker.js';
+import { syncCharacter, characterInstructions, isCharacterRequest, characterRunTags, takePendingPicture, recordPictureBuild, useReference } from './character.js';
+import { createPicker, setBuiltin } from './picker.js';
 import { createTestPrompts } from './testprompts.js';
 import { PRESETS as CTX_PRESETS, DEFAULT_PRESET, contextBudget } from '/shared/agent-core/compact.mjs';
 
@@ -47,7 +48,9 @@ if ( params.has( 'rounds' ) ) settings.rounds = + params.get( 'rounds' ) || 30;
 if ( params.has( 'vision' ) ) settings.vision = params.get( 'vision' );
 if ( params.has( 'label' ) ) settings.label = params.get( 'label' );
 if ( params.has( 'context' ) ) settings.contextPreset = params.get( 'context' );
-const persist = () => { if ( ! params.has( 'job' ) ) localStorage.setItem( STORE, JSON.stringify( settings ) ); };
+// In the demo the scripted model's address is never saved, so the next launch looks for a real model again.
+let demo = null; // { base, preset, model, label } saved from before the demo, while the demo is on
+const persist = () => { if ( ! params.has( 'job' ) ) localStorage.setItem( STORE, JSON.stringify( demo ? { ...settings, ...demo } : settings ) ); };
 
 // ------------------------------------------------------------------ viewport
 
@@ -91,10 +94,21 @@ function icon( name ) { return el( 'i', 'pi ' + name ); }
 
 function showEmpty() {
 
+	if ( needsSetup && ! demo ) return showSetup();
 	log.replaceChildren();
+	if ( checking && ! demo ) {
+
+		const box = el( 'div', 'empty setup-looking' );
+		box.append( icon( 'pi-search' ), el( 'div', null, say( 'firstrun_looking' ) || 'Looking for a model…' ) );
+		log.append( box );
+		return;
+
+	}
+
 	const box = el( 'div', 'empty' );
 	box.append( icon( 'pi-sparkles' ), el( 'div', 'empty-title', `${ shortModel() } is at your scene` ),
 		el( 'div', null, 'Describe what to build. It adds shapes, lights and models with tools, then looks at the result to check its work.' ) );
+	if ( foundNote ) box.append( el( 'div', 'setup-found', foundNote ) );
 	const ex = el( 'div', 'examples' );
 	for ( const e of EXAMPLES ) {
 
@@ -214,7 +228,7 @@ let chatMode = null; // game mode of this chat: null = not decided yet; 'scene',
 const agent = new Agent( {
 	tools,
 	settings: () => settings,
-	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.split_rule, modeInstructions( chatMode ) ].filter( Boolean ).join( '\n' ) ),
+	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.split_rule, modeInstructions( chatMode ), characterInstructions( chatMode ) ].filter( Boolean ).join( '\n' ) ),
 	vp,
 	ui: {
 		user: ( t ) => ( t ? addBubble( 'user', t ) : null ), // empty: the bubble is already there (mode card)
@@ -228,6 +242,7 @@ const agent = new Agent( {
 		turnEnd: ( run ) => showFollowups( run ),
 	},
 } );
+agent.runTags = () => ( chatMode === 'character' ? characterRunTags() : {} ); // mature runs are not shareable; picture builds keep their reference
 coreReady.then( () => { agent.coreText = coreText; } );
 
 async function probe() {
@@ -236,18 +251,212 @@ async function probe() {
 	try {
 
 		const s = await agent.probe();
+		online = true;
 		setStatus( 'connected', 'connected' );
 		$( 'serverNote' ).textContent = `${ s.model } · context ${ s.ctx || '?' } · images ${ s.vision === null ? 'unknown' : s.vision ? 'yes' : 'no' }`;
 
 	} catch ( e ) {
 
+		online = false;
 		setStatus( '', 'offline' );
 		$( 'serverNote' ).textContent = 'Not reachable: ' + String( e.message || e ).slice( 0, 160 );
 
 	}
 
 	refreshChip();
+	if ( online && ! demo ) needsSetup = false;
+	if ( log.querySelector( '.empty, .setup' ) ) showEmpty();
+	return online;
+
+}
+
+// ------------------------------------------------------------ first-run setup
+// Same flow in every panel (shared/agent-core/providers.json + prompts.json firstrun_*): if the saved server
+// doesn't answer, try LM Studio, Ollama and llama.cpp and connect to the first that lists a model; if none does,
+// show "Connect a model" with a scripted demo so the first minute always works.
+
+let online = false, needsSetup = false, firstRun = null, foundNote = '', checking = false;
+const say = ( key, vars = {} ) => String( coreText?.[ key ] || '' ).replace( /\{(\w+)\}/g, ( m, k ) => vars[ k ] ?? m );
+
+async function loadFirstRun() {
+
+	try { firstRun = await ( await fetch( '/api/firstrun' ) ).json(); } catch { firstRun = { presets: [], detect: [], tiers: [], apps: [] }; }
+	setBuiltin( firstRun.presets || [], { hasLocal: !! firstRun.has_local, cloud: firstRun.cloud_presets || [] } );
+	return firstRun;
+
+}
+
+/** Ask each detect address for its models, in order; the first that lists one wins. */
+async function detectServer() {
+
+	for ( const base of firstRun?.detect || [] ) {
+
+		if ( base === settings.base ) continue;
+		try {
+
+			const r = await fetch( '/llm/models?base=' + encodeURIComponent( base ) );
+			const d = r.ok ? await r.json() : null;
+			const id = ( d?.data || [] ).map( ( m ) => m.id ).find( Boolean );
+			if ( id ) return { base, model: id, preset: ( firstRun.presets || [] ).find( ( p ) => p.base === base ) };
+
+		} catch { /* not running */ }
+
+	}
+
+	return null;
+
+}
+
+async function connectOrSetup() {
+
+	checking = true;
+	try { return await connectOrSetupInner(); } finally { checking = false; if ( log.querySelector( '.setup-looking' ) ) showEmpty(); }
+
+}
+
+async function connectOrSetupInner() {
+
+	await coreReady;
+	await loadFirstRun();
 	if ( log.querySelector( '.empty' ) ) showEmpty();
+	if ( await probe() ) return true;
+	setStatus( 'connecting', 'looking…' );
+	$( 'serverNote' ).textContent = say( 'firstrun_looking' );
+	const found = await detectServer();
+	if ( found ) {
+
+		settings.base = found.base;
+		settings.preset = found.preset?.id || '';
+		settings.model = '';
+		settings.profile = '';
+		persist();
+		agent.server = null;
+		if ( await probe() ) {
+
+			foundNote = say( 'firstrun_found', { name: found.preset?.name || found.base, model: found.model } );
+			showEmpty();
+			return true;
+
+		}
+
+	}
+
+	needsSetup = true;
+	setStatus( '', 'offline' );
+	$( 'serverNote' ).textContent = say( 'firstrun_still_none' );
+	showEmpty();
+	return false;
+
+}
+
+/** The honesty line under a model card (providers.json tiers[].tested). */
+function testedText( t, fr ) {
+
+	if ( t.tested === 'measured' || t.tested === 'family' ) return say( 'firstrun_tested_measured', { test_pc: fr.test_pc || '' } );
+	if ( t.tested === 'same_model' ) return say( 'firstrun_tested_same_model' );
+	return say( 'firstrun_untested' );
+
+}
+
+function showSetup() {
+
+	log.replaceChildren();
+	const fr = firstRun || {};
+	const box = el( 'div', 'empty setup' );
+	box.append( icon( 'pi-link' ), el( 'div', 'empty-title', say( 'firstrun_title' ) ), el( 'div', null, say( 'firstrun_intro' ) ) );
+	const tier = fr.tier;
+	const steps = el( 'ol', 'setup-steps' );
+	const s1 = el( 'li', null, say( 'firstrun_step1' ) );
+	const links = el( 'div', 'setup-links' );
+	for ( const a of fr.apps || [] ) {
+
+		const link = el( 'a', 'setup-btn setup-link' );
+		link.append( icon( 'pi-external-link' ), el( 'span', null, say( 'firstrun_install', { app: a.name } ) ) );
+		link.href = a.url; link.target = '_blank'; link.rel = 'noopener';
+		links.append( link );
+
+	}
+
+	s1.append( links );
+
+	steps.append( s1,
+		el( 'li', null, tier ? say( 'firstrun_step2', { model: tier.model } ) : say( 'firstrun_step2_unknown' ) ),
+		el( 'li', null, say( 'firstrun_step3' ) ) );
+	box.append( steps );
+	box.append( el( 'div', 'setup-gpu', fr.gpu ? say( 'firstrun_gpu', { gpu: fr.gpu.name, vram: fr.gpu.vram_gb } ) : say( 'firstrun_gpu_unknown' ) ) );
+	const table = el( 'div', 'setup-tiers' );
+	for ( const t of fr.tiers || [] ) {
+
+		const row = el( 'div', 'setup-tier' + ( t === tier || ( tier && t.label === tier.label ) ? ' mine' : '' ) );
+		const head = el( 'div', 'setup-tier-head' );
+		head.append( el( 'span', 'setup-tier-vram', t.label ), el( 'span', 'setup-tier-model', t.model ) );
+		row.append( head, el( 'div', 'setup-tier-where', say( 'firstrun_lmstudio', { name: t.lmstudio } ) ), el( 'div', 'setup-tier-where', say( 'firstrun_ollama', { name: t.ollama } ) ) );
+		if ( t.why ) row.append( el( 'div', 'setup-tier-why', t.why ) );
+		if ( t.also ) row.append( el( 'div', 'setup-tier-also', t.also ) );
+		row.append( el( 'div', 'setup-tier-tested ' + ( t.tested === 'measured' || t.tested === 'family' ? 'measured' : 'untested' ), testedText( t, fr ) ) );
+		table.append( row );
+
+	}
+
+	box.append( table );
+	const tips = el( 'details', 'setup-tips' );
+	tips.append( el( 'summary', null, say( 'firstrun_tips' ) ) );
+	for ( const a of fr.apps || [] ) tips.append( el( 'div', 'setup-note', `${ a.name }: ${ a.context }` ) );
+	box.append( tips );
+	const btns = el( 'div', 'setup-buttons' );
+	const check = el( 'button', 'setup-btn primary' );
+	check.append( icon( 'pi-refresh' ), el( 'span', null, say( 'firstrun_check' ) ) );
+	check.onclick = async () => {
+
+		check.disabled = true;
+		check.lastChild.textContent = say( 'firstrun_checking' );
+		const ok = await connectOrSetupInner();
+		if ( ! ok ) {
+
+			const n = log.querySelector( '.setup-status' );
+			if ( n ) n.textContent = say( 'firstrun_still_none' );
+
+		}
+
+	};
+	const demoBtn = el( 'button', 'setup-btn setup-demo' );
+	demoBtn.append( icon( 'pi-play' ), el( 'span', null, say( 'firstrun_demo' ) ) );
+	demoBtn.onclick = startDemo;
+	btns.append( check, demoBtn );
+	box.append( btns, el( 'div', 'setup-status' ), el( 'div', 'setup-note', say( 'firstrun_demo_note' ) ), el( 'div', 'setup-note', say( 'firstrun_other' ) ) );
+	log.append( box );
+
+}
+
+async function startDemo() {
+
+	if ( agent.busy ) return;
+	demo ??= { base: settings.base, preset: settings.preset, model: settings.model, label: settings.label };
+	settings.base = location.origin + '/demo/v1';
+	settings.preset = '';
+	settings.model = '';
+	settings.label = say( 'demo_label' );
+	agent.server = null;
+	await probe();
+	setMode( 'scene' );
+	log.replaceChildren();
+	addBubble( 'info', say( 'demo_banner' ) );
+	const req = ( await fetch( '/shared/agent-core/demo-scripts.json' ).then( ( r ) => r.json() ).catch( () => ( {} ) ) ).request || 'Build a table with a mug on it.';
+	const t = $( 'input' );
+	for ( const ch of req ) { t.value += ch; autosize(); await new Promise( ( r ) => setTimeout( r, 18 ) ); }
+	t.value = '';
+	autosize();
+	await agent.run( req );
+	addBubble( 'info', say( 'demo_done' ) );
+
+}
+
+function endDemo() {
+
+	if ( ! demo ) return;
+	Object.assign( settings, demo );
+	demo = null;
+	needsSetup = true; // until the probe that follows finds the saved server answering
 
 }
 
@@ -267,7 +476,7 @@ async function undo() {
 
 }
 
-function newChat() { if ( agent.busy ) return; setMode( null ); agent.reset(); vp.clear(); vp.progress = ''; undoStack.length = 0; $( 'qaUndo' ).disabled = true; setContext( 0, agent.server?.ctx || 0 ); showEmpty(); }
+function newChat() { if ( agent.busy ) return; if ( demo ) { endDemo(); agent.server = null; probe(); } setMode( null ); agent.reset(); vp.clear(); vp.progress = ''; undoStack.length = 0; $( 'qaUndo' ).disabled = true; setContext( 0, agent.server?.ctx || 0 ); showEmpty(); }
 
 function saveScene() {
 
@@ -310,6 +519,48 @@ function followupChip( label, text, kind ) {
 
 }
 
+// "Share this build": a card folder (card.json + picture.jpg [+ run-log.json]) the server builds from an
+// allow-list and leak-checks (shared/agent-core/share-card.mjs, gallery/FORMAT.md). Only the viewport is pictured.
+function shareRow( run ) {
+
+	const row = el( 'div', 'share-row' );
+	const b = el( 'button', 'share-btn' );
+	b.append( el( 'i', 'pi pi-share-alt' ), el( 'span', '', 'Share this build' ) );
+	if ( run.mature ) { // Character mode, mature mode on: never shareable (the server refuses too)
+		b.disabled = true; b.title = 'Mature builds are never shared to the gallery.';
+		row.append( b, el( 'div', 'share-note', 'Mature build: not shareable.' ) );
+		return row;
+	}
+	const lab = el( 'label', 'share-log' );
+	const box = el( 'input' ); box.type = 'checkbox'; box.id = 'shareLog';
+	lab.append( box, el( 'span', '', 'include the full run log' ) );
+	const note = el( 'div', 'share-note' );
+	b.onclick = async () => {
+
+		b.disabled = true; note.textContent = 'Saving…';
+		try {
+
+			vp.frame();
+			const r = await fetch( '/api/share', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( {
+				title: String( run.request || '' ).split( /(?<=[.!?])\s/ )[ 0 ].slice( 0, 80 ), prompt: run.request,
+				picture: vp.capture( { width: 1280, height: 800, type: 'image/jpeg', quality: 0.86 } ),
+				runs: [ run ], include_log: box.checked, objects: sceneSummary( vp, 0 ).count, three: vp.THREE.REVISION,
+				model: agent.server?.model || settings.model, provider: settings.preset, base: settings.base,
+				settings: { context: agent.server?.ctx || null, thinking: !! settings.thinking, temperature: settings.temperature, preset: settings.contextPreset },
+			} ) } ).then( ( x ) => x.json() );
+			note.textContent = r.ok ? `Saved a build card: shares/${ r.name } (card.json and picture.jpg${ box.checked ? ', run-log.json' : '' }). To add it to the gallery, see gallery/README.md.`
+				: 'Not saved: ' + ( r.leaks || [ r.error ] ).join( '; ' );
+			note.className = 'share-note ' + ( r.ok ? 'ok' : 'bad' );
+
+		} catch ( e ) { note.textContent = 'Not saved: ' + e.message; note.className = 'share-note bad'; }
+		b.disabled = false;
+
+	};
+	row.append( b, lab, note );
+	return row;
+
+}
+
 function showFollowups( run ) {
 
 	clearFollowups();
@@ -322,6 +573,7 @@ function showFollowups( run ) {
 	for ( const m of open ) row.append( followupChip( 'Next: ' + m[ 1 ].slice( 0, 40 ), `Continue with the next stage: ${ m[ 1 ] }. Update the progress note when it is done.`, 'stage' ) );
 	for ( const f of FIXED_FOLLOWUPS ) if ( ! f.when || f.when() ) row.append( followupChip( f.label, f.text, 'fixed' ) );
 	followupsEl.append( row );
+	if ( run.ok && run.rounds?.length && ! demo ) followupsEl.append( shareRow( run ) );
 	log.append( followupsEl );
 	scrollDown();
 	// The model's own suggestions: skipped in harness runs (keeps timings comparable) and when switched off.
@@ -376,6 +628,7 @@ async function send() {
 	}
 
 	if ( ! agent.server?.online ) await probe();
+	if ( chatMode === null && isCharacterRequest( text ) ) setMode( 'character' );
 	if ( chatMode === null ) {
 
 		const d = decideMode( text );
@@ -383,7 +636,9 @@ async function send() {
 		if ( d.action === 'detected' ) { setMode( d.mode ); const going = agent.run( text ); modeNote( `your prompt said "${ d.matched }"` ); await going; return; } // run() shows the user bubble before its first await
 
 	}
-	await agent.run( text );
+	const n0 = agent.log.length, t0 = performance.now();
+	await agent.run( text, chatMode === 'character' ? { image: takePendingPicture() || undefined } : {} );
+	if ( chatMode === 'character' ) recordPictureBuild( { runs: agent.log.slice( n0 ), server: agent.server, settings, wall_s: + ( ( performance.now() - t0 ) / 1000 ).toFixed( 1 ) } );
 
 }
 
@@ -394,7 +649,8 @@ async function send() {
 function setMode( id ) {
 
 	chatMode = id;
-	vp.game.mode = id && id !== 'scene' ? id : null;
+	vp.game.mode = id && id !== 'scene' && id !== 'character' ? id : null;
+	syncCharacter( id === 'character', { tools, agent, vp, settings: () => settings } );
 	const m = id ? modeById( id ) : null;
 	$( 'modeChip' ).hidden = ! m || id === 'scene';
 	if ( m ) { $( 'modeName' ).textContent = m.name; $( 'modeIcon' ).className = 'pi ' + m.icon; }
@@ -577,7 +833,7 @@ $( 'ctxPreset' ).onchange = () => { settings.contextPreset = $( 'ctxPreset' ).va
 $( 'label' ).onchange = () => { settings.label = $( 'label' ).value.trim(); persist(); refreshChip(); if ( log.querySelector( '.empty' ) ) showEmpty(); };
 const picker = createPicker( {
 	host: document.querySelector( '.composer' ), anchor: $( 'modelChip' ), settings, persist, profiles: () => profileData,
-	onSelect: () => { settings.label = ''; buildSettings( true ); agent.server = null; probe(); },
+	onSelect: () => { demo = null; settings.label = ''; buildSettings( true ); agent.server = null; probe(); },
 } );
 
 loadProfiles();
@@ -641,6 +897,20 @@ setInterval( () => {
 
 }, 500 );
 
+// "Waiting for the GPU": shown while another job holds this PC's shared GPU lock (shared/agent-core gpuLock).
+async function checkGpuLock() {
+
+	let g = {};
+	try { g = await ( await fetch( '/api/gpulock' ) ).json(); } catch {}
+	const box = $( 'gpuWait' );
+	box.hidden = ! g.held;
+	if ( g.held ) box.textContent = say( 'gpu_wait', { holder: g.holder || '?', since: g.since || '?' } );
+
+}
+
+coreReady.then( checkGpuLock );
+setInterval( checkGpuLock, 5000 );
+
 // ----------------------------------------------------------- page API / modes
 
 /** Everything a test needs from a finished run. */
@@ -669,6 +939,7 @@ window.panel = { testPrompts, settings, setMode, agent, vp, tools, run: ( t ) =>
 buildSettings();
 refreshChip();
 showEmpty();
+if ( params.get( 'mode' ) && modeById( params.get( 'mode' ) ) && ! params.has( 'job' ) ) setMode( params.get( 'mode' ) ); // e.g. ?mode=character from a launcher
 
 if ( params.get( 'mock' ) === 'picker' ) {
 
@@ -725,6 +996,13 @@ if ( params.get( 'mock' ) === 'picker' ) {
 					vp.controls.autoRotateSpeed = 1.2;
 					await wait( demo.outroMs ?? 6000 );
 
+				} else if ( job.settings?.image ) {
+
+					await useReference( job.settings.image ); // refused (throws) in mature mode
+					const t0 = performance.now(), n0 = agent.log.length;
+					run = await agent.run( job.descriptor, { image: takePendingPicture() } );
+					await recordPictureBuild( { runs: agent.log.slice( n0 ), server: agent.server, settings, wall_s: + ( ( performance.now() - t0 ) / 1000 ).toFixed( 1 ) } );
+
 				} else run = await agent.run( job.descriptor );
 
 			} catch ( e ) { error = String( e.stack || e ); }
@@ -739,6 +1017,8 @@ if ( params.get( 'mock' ) === 'picker' ) {
 
 } else {
 
-	probe();
+	checking = true;
+	showEmpty();
+	connectOrSetup();
 
 }

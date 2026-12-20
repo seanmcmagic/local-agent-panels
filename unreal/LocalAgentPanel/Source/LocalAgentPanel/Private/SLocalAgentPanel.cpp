@@ -4,6 +4,7 @@
 
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/SBoxPanel.h"
+#include "Widgets/Layout/SWrapBox.h"
 #include "Widgets/SOverlay.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SBox.h"
@@ -24,6 +25,10 @@
 #include "Modules/ModuleManager.h"
 #include "Interfaces/IPluginManager.h"
 #include "Fonts/CompositeFont.h"
+#include "Dom/JsonObject.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+#include "HAL/PlatformProcess.h"
 
 #define LOCTEXT_NAMESPACE "LocalAgentPanel"
 
@@ -47,7 +52,8 @@ namespace LAP
 		constexpr TCHAR Send = 0xe9ca, Plus = 0xe90d, Cog = 0xe94a, AngleDown = 0xe930, Check = 0xe909, List = 0xe967,
 			PlusCircle = 0xe90e, ArrowsAlt = 0xe9f0, Palette = 0xe995, MinusCircle = 0xe910, Bolt = 0xe9db, Eye = 0xe966,
 			InfoCircle = 0xe924, Warn = 0xe922, StopCircle = 0xe9d2, Sparkles = 0xea31, ArrowUpRight = 0xe9d4,
-			Image = 0xe972, Sun = 0xe9c8, Search = 0xe908;
+			Image = 0xe972, Sun = 0xe9c8, Search = 0xe908, Link = 0xe9c1, ExternalLink = 0xe93c, Refresh = 0xe938,
+			Play = 0xe9b3, AngleRight = 0xe932;
 	}
 
 	/** PrimeIcons as a Slate font, loaded once from the plugin's Resources/Fonts. */
@@ -106,7 +112,7 @@ namespace LAP
 	{
 		if (Id.IsEmpty())
 		{
-			return TEXT("local model");
+			return TEXT("Local model");
 		}
 		TArray<FString> P;
 		Id.Replace(TEXT(".gguf"), TEXT("")).ParseIntoArray(P, TEXT("-"));
@@ -189,7 +195,16 @@ SLocalAgentPanel::SLocalAgentPanel()
 	, SendHover(LAP::SendBlueHi, 10.f)
 	, StopBrush(LAP::StopRed, 10.f)
 	, StopHover(LAP::StopRedHi, 10.f)
+	, SetupCard(LAP::Surface, 10.f, LAP::Line, 1.f)
+	, SetupCardMine(LAP::Surface, 10.f, LAP::AccentInk, 1.f)
+	, LinkBrush(LAP::Surface, 8.f, LAP::Line, 1.f)
 {
+	LinkStyle = FButtonStyle().SetNormal(LinkBrush).SetHovered(CardHover).SetPressed(CardHover)
+		.SetNormalPadding(FMargin(10, 5)).SetPressedPadding(FMargin(10, 5));
+	CheckStyle = FButtonStyle().SetNormal(SendBrush).SetHovered(SendHover).SetPressed(SendBrush)
+		.SetNormalPadding(FMargin(12, 7)).SetPressedPadding(FMargin(12, 7));
+	PlainStyle = FButtonStyle().SetNormal(NoBrush).SetHovered(NoBrush).SetPressed(NoBrush)
+		.SetNormalPadding(FMargin(0, 2)).SetPressedPadding(FMargin(0, 2));
 	IconStyle = FButtonStyle().SetNormal(NoBrush).SetHovered(HoverBrush).SetPressed(HoverBrush)
 		.SetNormalPadding(FMargin(7)).SetPressedPadding(FMargin(7));
 	ChipStyle = FButtonStyle().SetNormal(NoBrush).SetHovered(HoverBrush).SetPressed(HoverBrush)
@@ -351,11 +366,15 @@ void SLocalAgentPanel::Construct(const FArguments& InArgs)
 							SNew(SHorizontalBox)
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
 							[
-								SNew(STextBlock).Text(LOCTEXT("Title", "unreal-mcp")).Font(LAP::Font(12, "Bold")).ColorAndOpacity(LAP::Text)
+								SNew(STextBlock).Text(LOCTEXT("Title", "Unreal")).Font(LAP::Font(12, "Bold")).ColorAndOpacity(LAP::Text)
 							]
 							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)
 							[
-								SNew(STextBlock).Text(LOCTEXT("Local", "local")).Font(LAP::Font(12, "Bold")).ColorAndOpacity(LAP::AccentInk)
+								SNew(STextBlock).Text(LOCTEXT("Local", "Local")).Font(LAP::Font(12, "Bold")).ColorAndOpacity(LAP::AccentInk)
+							]
+							+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)
+							[
+								SNew(STextBlock).Text(LOCTEXT("McpPanel", "MCP Panel")).Font(LAP::Font(12, "Bold")).ColorAndOpacity(LAP::Text)
 							]
 						]
 					]
@@ -519,8 +538,178 @@ const FSlateBrush* SLocalAgentPanel::ImageBrush(const FString& Path)
 	return B.Get();
 }
 
+static TSharedPtr<FJsonObject> SetupObject()
+{
+	TSharedPtr<FJsonObject> J;
+	const FString& S = FPanelState::Get().SetupJson;
+	if (!S.IsEmpty())
+	{
+		FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(S), J);
+	}
+	return J;
+}
+
+static TSharedRef<STextBlock> Para(const FString& Text, const FLinearColor& Color, int32 Size = 9, const char* Weight = "Regular")
+{
+	return SNew(STextBlock).Font(LAP::Font(Size, Weight)).ColorAndOpacity(Color).AutoWrapText(true).Text(FText::FromString(Text));
+}
+
+TSharedRef<SWidget> SLocalAgentPanel::MakeSetupState(const TSharedPtr<FJsonObject>& J)
+{
+	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox)
+		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)[LAP::Glyph(LAP::Ico::Link, 17, LAP::AccentInk)]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 8, 0, 6)[Para(J->GetStringField(TEXT("title")), LAP::Text, 14, "Bold")]
+		+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 10)[Para(J->GetStringField(TEXT("intro")), LAP::Muted)];
+	FString Wait;
+	if (J->TryGetStringField(TEXT("gpu_wait"), Wait) && !Wait.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(0, 0, 0, 10)[Para(Wait, LAP::Warn)];
+	}
+	auto Step = [&](int32 N, const FString& Text)
+	{
+		Box->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().Padding(0, 0, 6, 0)
+			[
+				SNew(SBox).WidthOverride(12)[SNew(STextBlock).Font(LAP::Font(9)).ColorAndOpacity(LAP::AccentInk).Text(FText::FromString(FString::Printf(TEXT("%d."), N)))]
+			]
+			+ SHorizontalBox::Slot().FillWidth(1.f)[Para(Text, LAP::Text2)]
+		];
+	};
+	const TArray<TSharedPtr<FJsonValue>>& Steps = J->GetArrayField(TEXT("steps"));
+	if (Steps.Num() > 0) Step(1, Steps[0]->AsString());
+	// Get LM Studio / Get Ollama
+	TSharedRef<SWrapBox> Links = SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(6, 6));
+	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("apps")))
+	{
+		const TSharedPtr<FJsonObject> A = V->AsObject();
+		const FString Url = A->GetStringField(TEXT("url"));
+		Links->AddSlot()
+		[
+			SNew(SButton).ButtonStyle(&LinkStyle).ToolTipText(FText::FromString(Url))
+			.OnClicked_Lambda([Url]() { FPlatformProcess::LaunchURL(*Url, nullptr, nullptr); return FReply::Handled(); })
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[LAP::Glyph(LAP::Ico::ExternalLink, 9, LAP::AccentInk)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Font(LAP::Font(9)).ColorAndOpacity(LAP::AccentInk).Text(FText::FromString(A->GetStringField(TEXT("label"))))
+				]
+			]
+		];
+	}
+	Box->AddSlot().AutoHeight().Padding(18, 0, 0, 8)[Links];
+	if (Steps.Num() > 1) Step(2, Steps[1]->AsString());
+	if (Steps.Num() > 2) Step(3, Steps[2]->AsString());
+	Box->AddSlot().AutoHeight().Padding(0, 2, 0, 6)[Para(J->GetStringField(TEXT("gpu")), LAP::Text2)];
+	// one card per VRAM size: yours outlined; measured in green, otherwise in the warning colour
+	for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("tiers")))
+	{
+		const TSharedPtr<FJsonObject> T = V->AsObject();
+		TSharedRef<SVerticalBox> C = SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth()
+				[
+					SNew(SBox).WidthOverride(84)[SNew(STextBlock).Font(LAP::Font(9)).ColorAndOpacity(LAP::Muted).Text(FText::FromString(T->GetStringField(TEXT("label"))))]
+				]
+				+ SHorizontalBox::Slot().FillWidth(1.f)[Para(T->GetStringField(TEXT("model")), LAP::Text, 9, "Bold")]
+			]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 1)[Para(T->GetStringField(TEXT("lmstudio")), LAP::Text2, 8)]
+			+ SVerticalBox::Slot().AutoHeight().Padding(0, 0, 0, 3)[Para(T->GetStringField(TEXT("ollama")), LAP::Text2, 8)];
+		for (const TCHAR* K : { TEXT("why"), TEXT("also") })
+		{
+			FString X;
+			if (T->TryGetStringField(K, X) && !X.IsEmpty())
+			{
+				C->AddSlot().AutoHeight().Padding(0, 0, 0, 3)[Para(X, FCString::Strcmp(K, TEXT("why")) == 0 ? LAP::Muted : LAP::Text2, 8)];
+			}
+		}
+		C->AddSlot().AutoHeight()[Para(T->GetStringField(TEXT("tested")), T->GetBoolField(TEXT("good")) ? LAP::Good : LAP::Warn, 8)];
+		Box->AddSlot().AutoHeight().Padding(0, 0, 0, 6)
+		[
+			SNew(SBorder).BorderImage(T->GetBoolField(TEXT("mine")) ? &SetupCardMine : &SetupCard).Padding(FMargin(10, 8))[C]
+		];
+	}
+	// "Settings tips" fold away, as in the other panels
+	Box->AddSlot().AutoHeight().Padding(0, 2, 0, 2)
+	[
+		SNew(SButton).ButtonStyle(&PlainStyle).OnClicked_Lambda([this]() { bTipsOpen = !bTipsOpen; RebuildNow(); return FReply::Handled(); })
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[LAP::Glyph(bTipsOpen ? LAP::Ico::AngleDown : LAP::Ico::AngleRight, 9, LAP::AccentInk)]
+			+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(STextBlock).Font(LAP::Font(9)).ColorAndOpacity(LAP::AccentInk).Text(FText::FromString(J->GetStringField(TEXT("tips_title"))))
+			]
+		]
+	];
+	if (bTipsOpen)
+	{
+		for (const TSharedPtr<FJsonValue>& V : J->GetArrayField(TEXT("tips")))
+		{
+			Box->AddSlot().AutoHeight().Padding(15, 0, 0, 4)[Para(V->AsString(), LAP::Muted, 8)];
+		}
+	}
+	// Check again + Try it without a model
+	Box->AddSlot().AutoHeight().Padding(0, 8, 0, 6)
+	[
+		SNew(SWrapBox).UseAllottedSize(true).InnerSlotPadding(FVector2D(8, 6))
+		+ SWrapBox::Slot()
+		[
+			SNew(SButton).ButtonStyle(&CheckStyle).ToolTipText(LOCTEXT("CheckTip", "Look for LM Studio, Ollama and llama.cpp again"))
+			.OnClicked_Lambda([]() { FPanelState::Get().Commands.Add(TEXT("firstrun:check")); return FReply::Handled(); })
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[LAP::Glyph(LAP::Ico::Refresh, 9, FLinearColor::White)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Font(LAP::Font(9, "Bold")).ColorAndOpacity(FLinearColor::White).Text(FText::FromString(J->GetStringField(TEXT("check"))))
+				]
+			]
+		]
+		+ SWrapBox::Slot()
+		[
+			SNew(SButton).ButtonStyle(&LinkStyle).ToolTipText(FText::FromString(J->GetStringField(TEXT("demo_note"))))
+			.OnClicked_Lambda([]() { FPanelState::Get().Commands.Add(TEXT("firstrun:demo")); return FReply::Handled(); })
+			[
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(0, 0, 6, 0)[LAP::Glyph(LAP::Ico::Play, 9, LAP::Text)]
+				+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center)
+				[
+					SNew(STextBlock).Font(LAP::Font(9)).ColorAndOpacity(LAP::Text).Text(FText::FromString(J->GetStringField(TEXT("demo"))))
+				]
+			]
+		]
+	];
+	FString Still;
+	if (J->TryGetStringField(TEXT("still_none"), Still) && !Still.IsEmpty())
+	{
+		Box->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Para(Still, LAP::Warn)];
+	}
+	Box->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Para(J->GetStringField(TEXT("demo_note")), LAP::Muted, 8)];
+	Box->AddSlot().AutoHeight().Padding(0, 0, 0, 4)[Para(J->GetStringField(TEXT("other")), LAP::Muted, 8)];
+	return Box;
+}
+
 TSharedRef<SWidget> SLocalAgentPanel::MakeEmptyState()
 {
+	const TSharedPtr<FJsonObject> J = SetupObject();
+	if (J.IsValid() && J->HasField(TEXT("title")))
+	{
+		return MakeSetupState(J);
+	}
+	FString Looking;
+	if (J.IsValid() && J->TryGetStringField(TEXT("looking"), Looking))
+	{
+		return SNew(SVerticalBox)
+			+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left).Padding(0, 0, 0, 8)[LAP::Glyph(LAP::Ico::Search, 15, LAP::AccentInk)]
+			+ SVerticalBox::Slot().AutoHeight()[Para(Looking, LAP::Muted)];
+	}
+	FString Found;
+	const bool bFound = J.IsValid() && J->TryGetStringField(TEXT("found"), Found) && !Found.IsEmpty();
 	// As .cmcp-empty: sparkles icon, title, body, then example cards (icon + text + arrow-up-right).
 	TSharedRef<SVerticalBox> Box = SNew(SVerticalBox)
 		+ SVerticalBox::Slot().AutoHeight().HAlign(HAlign_Left)
@@ -541,6 +730,10 @@ TSharedRef<SWidget> SLocalAgentPanel::MakeEmptyState()
 			SNew(STextBlock).Font(LAP::Font(9)).ColorAndOpacity(LAP::Muted).AutoWrapText(true)
 			.Text(LOCTEXT("Empty2", "Build, edit and check the open level in chat: spawn and move actors, colour them, light the level and look at it. Everything runs on this PC."))
 		];
+	if (bFound)   // "Connected to LM Studio (model)." after the first-run search switched servers
+	{
+		Box->AddSlot().AutoHeight().Padding(0, 0, 0, 12)[Para(Found, LAP::Good)];
+	}
 	for (const LAP::FExample& Ex : LAP::Examples)
 	{
 		const FString Prompt = Ex.Text;
@@ -656,7 +849,14 @@ void SLocalAgentPanel::RebuildNow()
 		const bool bTight = IsActivity(FPanelState::Get().Messages[i].Kind);
 		Chat->AddSlot().Padding(12, bTight ? 2 : 6, 12, bTight ? 2 : 6)[MakeRow(i)];
 	}
-	Chat->ScrollToEnd();
+	if (N == 0)
+	{
+		Chat->ScrollToStart();   // the setup screen and the empty chat read from the top
+	}
+	else
+	{
+		Chat->ScrollToEnd();
+	}
 }
 
 #undef LOCTEXT_NAMESPACE

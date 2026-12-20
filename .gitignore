@@ -26,3 +26,6 @@ __pycache__/
 # Claude Code approvals can hold secrets (2026-11-19)
 **/.claude/settings.local.json
 shared/agent-core/model-profiles.local.json
+# machine-local lists (own servers, private test prompts): never committed, never shipped (2026-12-20)
+*.local.json
+*.local.html

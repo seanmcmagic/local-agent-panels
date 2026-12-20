@@ -23,7 +23,11 @@ STATE = {"busy": False, "stop": False, "model": "", "online": None, "checked": 0
          "ctx_used": 0, "n_ctx": 0, "progress": "", "requests": [], "recent": [], "notes": [], "runs": [],
          "calls": [],
          "mode": None,        # build mode for this chat (modes.py); None until the first request picks one
-         "mode_card": None}   # {"text", "pick", "deadline", "scene"} while the "Which kind of build?" card waits  # every tool call this chat (name, args, first 2,000 chars of the result) for replays and checks
+         "mode_card": None,
+         # first-run setup (shared/agent-core/first_run.py): "setup" = no model answers (draw "Connect a model");
+         # "demo" = the scripted demo model's /v1 base while "Try it without a model" is on; "found" = what
+         # detection connected to, said once in the empty chat; "gpu"/"tier" = the card and its suggestion
+         "setup": False, "demo": None, "found": "", "gpu": None, "tier": None, "detecting": False}   # {"text", "pick", "deadline", "scene"} while the "Which kind of build?" card waits  # every tool call this chat (name, args, first 2,000 chars of the result) for replays and checks
 MAIN_Q = queue.Queue()   # (fn, args, result_box) executed on Blender's main thread
 MAX_ROUNDS = 150        # long builds compact as they go (agent_core), so this is a safety net, not the plan
 AGENT_ERRORS = []        # tracebacks from run_python, for read_log
@@ -40,7 +44,10 @@ SYSTEM = (
     "vector; never Window or Camera coordinates, which only paint the screen and break when the camera moves. "
     "Camera: after placing it, check that the main subject is fully in frame with some margin (the panel tells "
     "you which objects poke out of the camera frame). The skill tool has tested guides; read the matching one "
-    "before a big step."
+    "before a big step. Real assets (Poly Haven skies, textures, scanned models, the user's GLBs) come through "
+    "the assets tool, which does the downloading; scatter many copies with the scatter tool. "
+    "In your final reply, say which things you checked by looking (look) and which only by numbers or code "
+    "(sizes, counts, names); don't describe colours or shapes you didn't see."
 )
 
 
@@ -60,6 +67,8 @@ def prefs():
 def log(kind, text, tool=""):
     LOG.append((kind, str(text), tool))
     del LOG[:-80]
+    if kind == "error" and tool and STATE["calls"] and STATE["calls"][-1].get("name") == tool:
+        STATE["calls"][-1]["ok"] = False      # for the share card's error and fix counts
 
 
 def short_model(mid):
@@ -73,7 +82,7 @@ def short_model(mid):
             continue
         keep.append(part)
     if not keep:
-        return "local model"
+        return "Local model"
     name = keep[0][:1].upper() + keep[0][1:] + (" " + "-".join(keep[1:3]).upper() if len(keep) > 1 else "")
     return name[:22]
 
@@ -81,7 +90,10 @@ def short_model(mid):
 # ------------------------------------------------------ main-thread calls ----
 
 def on_main(fn, *args, timeout=120):
-    """Run fn on Blender's main thread (bpy is not thread-safe) and wait for it."""
+    """Run fn on Blender's main thread (bpy is not thread-safe) and wait for it. Called from the main thread
+    itself (a tool used by a script or test, not the agent loop) it just runs: queueing would wait forever."""
+    if threading.current_thread() is threading.main_thread():
+        return fn(*args)
     box = {}
     ev = threading.Event()
     MAIN_Q.put((fn, args, box, ev))
@@ -244,9 +256,126 @@ def t_look(max_size=768):
         return "data:image/jpeg;base64," + base64.b64encode(f.read()).decode()
 
 
+def _local_asset_dirs():
+    from . import modes
+    return [modes.export_folder(getattr(prefs(), "asset_folder", ""))]
+
+
+def t_assets(args):
+    """The assets tool (agent thread): search Poly Haven and the user's GLBs, or bring one into the scene.
+    Downloads happen here; imports run on Blender's main thread."""
+    from . import assets as AS, modes
+    root = AS.cache_dir(getattr(prefs(), "asset_cache", ""))
+    action = str(args.get("action") or ("get" if args.get("id") else "search")).lower()
+    try:
+        if action == "search":
+            q = str(args.get("query") or args.get("id") or "")
+            res = AS.search(root, q, str(args.get("kind") or "any"), 8, on_main(_local_asset_dirs))
+            n = len([r for r in res if "id" in r])
+            log("tool", f"Poly Haven: searched '{q[:40]}' ({n} found)", "assets")
+            return ("Assets (Poly Haven, CC0; and your own GLBs). Get one with action=get, id=<id>:\n"
+                    + AS.describe(res))
+        aid = str(args.get("id") or "").strip()
+        if not aid:
+            return "Give id=<an id from a search>."
+        lib = bool(args.get("library"))
+        maxt = int(args.get("max_triangles") or (2000 if lib else 40000))
+        if aid.startswith("local:"):
+            path = aid[6:]
+            if not os.path.isfile(path):
+                return f"No file {path}. Search again and copy the id exactly."
+            name = re.sub(r"[^A-Za-z0-9_]+", "_", os.path.splitext(os.path.basename(path))[0]) or "Asset"
+            rep = on_main(AS.import_model, path, name, args.get("location"), args.get("rotation") or 0,
+                          float(args.get("scale") or 1), args.get("variant"), lib, maxt, None, timeout=300)
+            log("tool", f"Added your asset {os.path.basename(path)}" + (" as a scatter source" if lib else ""),
+                "assets")
+            return json.dumps(rep)
+        t0 = time.time()
+        kind, main, info, mb = AS.download(root, aid, str(args.get("res") or ("2k" if aid and
+                                                                               _is_hdri(root, aid) else "1k")))
+        secs = round(time.time() - t0, 1)
+        line = AS.credit(aid, info)
+        if kind == "hdri":
+            rep = on_main(AS.import_hdri, main, float(args.get("strength") or 1.0), float(args.get("rotation") or 0))
+        elif kind == "texture":
+            objs = args.get("objects") or []
+            if isinstance(objs, str):
+                objs = [objs]
+            if not objs:
+                return "Say which objects get this texture: objects=[\"Ground\"]."
+            tile = float(args.get("tile_m") or (AS._size_m(info) or [2])[0])
+            rep = on_main(AS.import_texture, os.path.dirname(main), aid, objs, tile, timeout=300)
+        else:
+            polys = info.get("polycount") or 0
+            rep = on_main(AS.import_model, main, aid, args.get("location"), args.get("rotation") or 0,
+                          float(args.get("scale") or 1), args.get("variant"), lib, maxt, AS._size_m(info),
+                          timeout=300)
+            if polys > AS.HEAVY_POLYS and not lib:
+                rep["note"] = f"Heavy model ({polys:,} polygons): a Decimate modifier keeps it near {maxt:,}."
+        on_main(AS.add_credit, line)
+        rep["download"] = f"{mb} MB in {secs} s" if mb else "from the cache"
+        rep["credit"] = line
+        what = {"hdri": "sky (HDRI)", "texture": "texture", "model": "scatter source" if lib else "model"}[kind]
+        log("tool", f"Poly Haven: {aid} as {what} (CC0)", "assets")
+        return json.dumps(rep)
+    except AS.AssetError as e:
+        log("error", f"Poly Haven: {e}"[:160], "assets")
+        return f"ERROR: {e}"
+
+
+def _is_hdri(root, aid):
+    from . import assets as AS
+    try:
+        return AS.index(root).get(aid, {}).get("type") == 0
+    except Exception:
+        return False
+
+
+def t_scatter(args):
+    from . import scatter as SC
+    avoid = args.get("avoid") or []
+    if isinstance(avoid, str):
+        avoid = [avoid]
+    srcs = args.get("sources") or args.get("source") or ""
+    centre = args.get("center") or args.get("centre") or [0, 0]
+    reveal = not bpy.app.background and STATE.get("mode") == "environment"
+
+    def build(*a):
+        r = SC.scatter(*a)
+        if reveal:            # same main-thread call, so the full set never draws before the reveal starts
+            SC.grow(a[0], 0.25)
+        return r
+    rep = on_main(build, str(args.get("name") or "Scatter"), str(args.get("ground") or "Ground"), srcs,
+                  int(args.get("count") or 0), float(args.get("density") or 0.5), list(centre)[:2],
+                  float(args.get("inner_radius") or 0), float(args.get("outer_radius") or 0),
+                  float(args.get("max_slope") or 30), float(args.get("scale_min") or 0.8),
+                  float(args.get("scale_max") or 1.2), avoid, float(args.get("clearance") or 1.0),
+                  float(args.get("spacing") or 0), int(args.get("max_triangles") or 100000),
+                  int(args.get("seed") or 0), timeout=180)
+    if reveal:
+        # let a watcher see it fill in: a quarter, half, three quarters, all (about a second and a half)
+        nm = str(args.get("name") or "Scatter")
+        for f in (0.5, 0.75, 1.0):
+            time.sleep(0.4)
+            on_main(SC.grow, nm, f)
+    log("tool", f"Scattered {rep['instances']} {args.get('name') or 'pieces'} ({rep['triangles']:,} triangles)",
+        "scatter")
+    return json.dumps(rep)
+
+
 SKILL_DESC = ("The panel's Blender guides with tested code: call with no name to list them, or with a name to "
               "read one. Read build-a-scene before a whole scene, and the matching guide before sky, camera, "
               "materials, modeling, lighting/render, imported assets or GLB export work.")
+
+ASSETS_DESC = ("Real assets: Poly Haven (free CC0 HDRI skies, ground/wall textures, scanned models) and the "
+               "user's own GLBs. action=search with plain words lists ids with real sizes and polygon counts; "
+               "action=get brings one in at real size: a model stands on the ground at location, a texture covers "
+               "the named objects, an HDRI becomes the sky and light. library=true loads a model as a scatter "
+               "source. Downloads are cached; credits go to the 'Asset credits' text.")
+SCATTER_DESC = ("Scatter copies of source objects over a ground with Geometry Nodes (no overlaps, random turn and "
+                "size, flat ground only, a clear circle around heroes, kept under a triangle budget). Returns how "
+                "many landed and their triangles. Source pieces should be at real size; the scatter makes copies, "
+                "so many trees cost little to draw.")
 
 TOOLS = [
     {"type": "function", "function": {
@@ -266,6 +395,49 @@ TOOLS = [
     {"type": "function", "function": {
         "name": "read_log", "description": "Read Blender's report log (errors, warnings, operator messages).",
         "parameters": {"type": "object", "properties": {}}}},
+    {"type": "function", "function": {
+        "name": "assets", "description": ASSETS_DESC,
+        "parameters": {"type": "object", "properties": {
+            "action": {"type": "string", "enum": ["search", "get"]},
+            "query": {"type": "string", "description": "search: plain words, e.g. 'mossy rock', 'forest ground', "
+                                                       "'dusk sky'"},
+            "kind": {"type": "string", "enum": ["model", "texture", "hdri", "any"]},
+            "id": {"type": "string", "description": "get: an id copied from a search"},
+            "location": {"type": "array", "items": {"type": "number"},
+                         "description": "model: [x, y] stands it on whatever ground is there, [x, y, z] exact"},
+            "rotation": {"type": "number", "description": "degrees around Z (model or HDRI)"},
+            "scale": {"type": "number", "description": "model: 1 = real size"},
+            "variant": {"type": "integer", "description": "model sets: take only piece N of the set"},
+            "library": {"type": "boolean", "description": "model: load it as a hidden scatter source instead of "
+                                                          "placing it; returns the collection for the scatter tool"},
+            "max_triangles": {"type": "integer", "description": "model: decimate pieces above this"},
+            "objects": {"type": "array", "items": {"type": "string"}, "description": "texture: objects to cover"},
+            "tile_m": {"type": "number", "description": "texture: metres per repeat (default: the photo's real size)"},
+            "strength": {"type": "number", "description": "HDRI brightness, 1 = as shot"}}}}},
+    {"type": "function", "function": {
+        "name": "scatter", "description": SCATTER_DESC,
+        "parameters": {"type": "object", "properties": {
+            "name": {"type": "string", "description": "e.g. Trees, Rocks, Grass (remaking a name replaces it)"},
+            "ground": {"type": "string", "description": "the ground or terrain object"},
+            "sources": {"type": "array", "items": {"type": "string"},
+                        "description": "object names, or one collection name from the assets tool (Lib_...)"},
+            "count": {"type": "integer", "description": "about how many"},
+            "center": {"type": "array", "items": {"type": "number"}, "description": "[x, y] of the area"},
+            "inner_radius": {"type": "number", "description": "keep this circle empty (a clearing)"},
+            "outer_radius": {"type": "number", "description": "nothing beyond this (0 = whole ground)"},
+            "avoid": {"type": "array", "items": {"type": "string"}, "description": "objects to keep clear of"},
+            "clearance": {"type": "number", "description": "metres to keep from avoid objects"},
+            "scale_min": {"type": "number"}, "scale_max": {"type": "number"},
+            "max_slope": {"type": "number", "description": "degrees; steeper ground stays bare"},
+            "max_triangles": {"type": "integer", "description": "budget for this scatter (count is cut to fit)"},
+            "seed": {"type": "integer"}}, "required": ["name", "ground", "sources"]}}},
+    {"type": "function", "function": {
+        "name": "frame_camera", "description": "The panel aims the scene camera at the whole scene (main objects "
+        "plus any clearing), three-quarter view, nothing cut off or blocked. Use instead of placing it by hand.",
+        "parameters": {"type": "object", "properties": {
+            "azimuth": {"type": "number", "description": "degrees around the scene; leave out to keep the "
+                                                         "camera's side"},
+            "elevation": {"type": "number", "description": "degrees above the horizon (default 14)"}}}}},
     {"type": "function", "function": {
         "name": "progress", "description": "Replace your progress note (markdown): the goal, stages with [x] done / "
         "[ ] not done, the current stage, known bugs, key object names. Keep it short. It is what you continue "
@@ -292,6 +464,22 @@ def call_tool(name, args):
                 notes += on_main(modes.running_notes, STATE)
             if notes:
                 out += "\n\nPanel checks:\n- " + "\n- ".join(notes)
+            out += _env_notes()
+        elif name == "assets":
+            out = t_assets(args)
+            out += _env_notes()
+        elif name == "scatter":
+            try:
+                out = t_scatter(args)
+            except ValueError as e:
+                out = f"ERROR: {e}"
+                log("error", f"Scatter: {e}"[:160], name)
+            out += _env_notes()
+        elif name == "frame_camera":
+            from . import modes
+            rep = on_main(modes.frame_camera, None, args.get("azimuth"), args.get("elevation"))
+            out = json.dumps(rep)
+            log("tool", f"Framed the camera on {len(rep['frames'])} objects", name)
         elif name == "skill":
             out = t_skill(str(args.get("name") or ""))
             log("tool", f"Read the guide: {args.get('name')}" if args.get("name") else "Listed the guides", name)
@@ -323,10 +511,24 @@ def call_tool(name, args):
     return out, img
 
 
+def _env_notes():
+    """Environment mode, after a step: the viewport follows the build and the budget is checked."""
+    if STATE.get("mode") != "environment":
+        return ""
+    from . import modes
+    try:
+        if getattr(prefs(), "follow_view", True):
+            on_main(modes.follow_view)
+        notes = on_main(modes.env_running_notes, STATE)
+    except Exception as e:
+        notes = [f"(panel check failed: {e})"]
+    return ("\n\nPanel checks:\n- " + "\n- ".join(notes)) if notes else ""
+
+
 # ---------------------------------------------------------------- agent ----
 
 def api(path, body=None, timeout=900, root=False):
-    base = prefs().server.rstrip("/")
+    base = (STATE["demo"] or prefs().server).rstrip("/")
     if root:  # llama.cpp's /props lives beside /v1, not under it
         base = re.sub(r"/v1$", "", base)
     data = None if body is None else json.dumps(body).encode()
@@ -348,7 +550,7 @@ def check_online():
         try:
             d = api("/models", timeout=4)
             m0 = (d.get("data") or [{}])[0]
-            STATE["model"] = m0.get("id", "local model")
+            STATE["model"] = m0.get("id", "Local model")
             STATE["n_ctx"] = STATE["n_ctx"] or int(m0.get("context_length") or m0.get("max_model_len") or 0)
             STATE["online"] = True
             if not STATE["n_ctx"]:
@@ -360,15 +562,98 @@ def check_online():
                     pass
         except Exception:
             STATE["online"] = False
+            STATE["model"] = ""      # the chip says "local model", not the name of a server that is gone
+            # Only on the first check of a session, from Check again, or while the setup screen shows: a saved
+            # server that is down for a restart must not be swapped for another one behind the user's back.
+            if not STATE["demo"] and (not STATE.get("detected_once") or STATE["setup"] or STATE.get("setup_retry")):
+                STATE["detected_once"] = True
+                first_run_detect()
         STATE["checked"] = time.time()
+        if STATE["online"] and not STATE["demo"]:
+            STATE["setup"] = STATE["setup_retry"] = False
     threading.Thread(target=go, daemon=True).start()
+
+
+# ------------------------------------------------------- first-run setup ----
+# Same flow in every panel (shared/agent-core/providers.json + prompts.json firstrun_*): the saved server doesn't
+# answer -> try LM Studio 1234, Ollama 11434, llama.cpp 8080 and switch to the first that lists a model; none ->
+# the "Connect a model" screen, with "Try it without a model" (the scripted demo model, no AI).
+
+DEMO = {"server": None}
+
+
+def first_run_detect():
+    """Background thread. Switches the server preference to the first one that answers, or sets STATE["setup"]."""
+    fr = core.first_run
+    if fr is None:
+        return
+    if STATE["detecting"]:          # one search at a time; a Check again pressed meanwhile runs it once more
+        STATE["detect_again"] = True
+        return
+    STATE["detecting"] = True
+    try:
+        _detect_once(fr)
+        while STATE.pop("detect_again", False):
+            _detect_once(fr)
+    finally:
+        STATE["detecting"] = False
+
+
+def _detect_once(fr):
+    if STATE["gpu"] is None:
+        STATE["gpu"] = fr.gpu() or {}
+        STATE["tier"] = fr.tier((STATE["gpu"] or {}).get("vram_gb"))
+    saved = prefs().server.rstrip("/")
+    p, models = fr.find_server()
+    if p and p["base"].rstrip("/") != saved:
+        base = p["base"]
+        STATE["found"] = core.t("firstrun_found", name=p.get("name") or base, model=models[0])
+
+        def switch():   # preferences change on the main thread only
+            prefs().server = base
+            STATE.update(model="", n_ctx=0, online=None, setup=False)
+            check_online()
+        on_main_later(switch)
+    elif not p:
+        STATE["setup"] = True
+
+
+def on_main_later(fn):
+    import bpy
+    bpy.app.timers.register(lambda: (fn(), None)[-1], first_interval=0.0)
+
+
+def start_demo():
+    """Main thread: run the scripted demo request against the demo model (shared/agent-core/demo-scripts.json)."""
+    fr = core.first_run
+    if fr is None or STATE["busy"]:
+        return False
+    new_chat()
+    if DEMO["server"] is None:
+        DEMO["server"] = fr.DemoServer("python_bpy")
+    STATE["demo"] = DEMO["server"].start()
+    STATE.update(model=DEMO["server"].model_id, n_ctx=32768, online=True)
+    STATE["mode"] = "scene"
+    log("info", core.t("demo_banner"))
+    request = (fr._load("demo-scripts.json", {}) or {}).get("request") or "Build a table with a mug on it."
+    log("you", request)
+    STATE["demo_run"] = True
+    _start(request)
+    return True
+
+
+def end_demo():
+    if not STATE["demo"]:
+        return
+    STATE.update(demo=None, model="", n_ctx=0, online=None, demo_run=False)
+    check_online()
 
 
 CUT_OFF = core.CUTOFF_RX
 
 
 def is_error(out):
-    return out.startswith(("Tool failed", "Unknown tool", "Refused")) or "\nERROR:\n" in out
+    return out.startswith(("Tool failed", "Unknown tool", "Refused", "ERROR:")) or "\nERROR:\n" in out
 
 
 def http_detail(e):
@@ -501,7 +786,8 @@ def agent_run(text):
     notes = STATE["notes"][:]
     STATE["notes"].clear()
     msgs.append({"role": "user", "content": (f"({' '.join(notes)})\n\n" if notes else "") + text})
-    run = {"request": text, "started": time.time(), "rounds": 0, "cutoffs": 0, "compactions": [], "ok": False}
+    run = {"request": text, "started": time.time(), "rounds": 0, "cutoffs": 0, "compactions": [], "ok": False,
+           "call0": len(STATE["calls"])}
     STATE["runs"].append(run)
     last_err, same = None, 0
     since_progress = 0
@@ -548,6 +834,8 @@ def agent_run(text):
             if not calls:
                 if STATE.get("mode") == "game_asset" and game_asset_finish(msgs, run):
                     continue  # the model was asked to fix what the end-of-build check found
+                if STATE.get("mode") == "environment" and environment_finish(msgs, run):
+                    continue
                 run["ok"] = True
                 break
             images, stuck = [], False
@@ -631,6 +919,9 @@ def agent_run(text):
             on_main(solid_shading, False, timeout=10)
         except Exception:
             pass
+        if STATE.get("demo_run"):
+            STATE["demo_run"] = False
+            log("info", core.t("demo_done"))
         STATE["busy"] = False
 
 
@@ -716,7 +1007,8 @@ def game_asset_finish(msgs, run):
     from . import modes
     try:
         folder = on_main(modes.export_folder, getattr(prefs(), "asset_folder", ""))
-        problems, rep = on_main(modes.finish_check, folder, STATE.setdefault("ga_exports", set()), timeout=180)
+        problems, rep = on_main(modes.finish_check, folder, STATE.setdefault("ga_exports", set()),
+                                STATE["requests"][0] if STATE["requests"] else "", timeout=180)
     except Exception as e:
         problems, rep = [f"Export check failed: {e}"], {}
     if not problems and prefs().backend != "CLAUDE" and getattr(prefs(), "look_check", True):
@@ -745,6 +1037,38 @@ def game_asset_finish(msgs, run):
             f"re-imported {r.get('meshes', 0)} meshes", "check")
     if rep.get("glb"):
         log("file", rep["glb"])  # drawn with an "Open folder" button
+    return False
+
+
+def environment_finish(msgs, run):
+    """End-of-build check in environment mode: the panel frames the camera, exports, re-imports and lists what
+    to fix. Returns True when the model should go on fixing (at most twice)."""
+    from . import modes
+    try:
+        folder = on_main(modes.export_folder, getattr(prefs(), "asset_folder", ""))
+        problems, rep = on_main(modes.env_finish_check, folder, STATE.setdefault("env_exports", set()),
+                                timeout=300)
+    except Exception as e:
+        problems, rep = [f"Environment check failed: {e}"], {}
+    cam = rep.get("camera") or {}
+    if cam:
+        log("tool", f"Framed the camera on {len(cam.get('frames', []))} objects"
+            + (" (something still pokes out)" if cam.get("points_out") else ""), "frame_camera")
+    run.setdefault("env_checks", []).append({"problems": problems, "report": rep})
+    tries = len(run["env_checks"])
+    if problems and tries <= 2:
+        log("error", f"Environment check: {len(problems)} to fix, sent back to the model", "check")
+        msgs.append({"role": "user", "content": "Environment check before you finish (the panel already framed "
+                     "the camera):\n- " + "\n- ".join(problems) + "\nFix these, then finish."})
+        return True
+    if problems:
+        log("error", f"Environment check: {len(problems)} still open: " + " ".join(problems)[:300], "check")
+    else:
+        r = rep.get("reimport", {})
+        log("tool", f"Environment OK: {rep.get('triangles', 0):,} triangles ({rep.get('scattered_copies', 0):,} "
+            f"scattered), GLB {rep.get('glb_mb', 0)} MB, re-imported {r.get('meshes', 0)} meshes", "check")
+    if rep.get("glb"):
+        log("file", rep["glb"])
     return False
 
 
@@ -817,10 +1141,134 @@ def _start(text):
 def new_chat():
     if STATE["busy"]:
         return False
+    if STATE["demo"] and LOG:      # New chat after the demo: back to the real server (or the setup screen)
+        end_demo()
     STATE["msgs"].clear()
     STATE["ctx_used"] = 0
-    STATE.update(progress="", requests=[], recent=[], notes=[], calls=[], mode=None, mode_card=None, ga_exports=set())
+    STATE.update(progress="", requests=[], recent=[], notes=[], calls=[], mode=None, mode_card=None, ga_exports=set(),
+                 env_exports=set(), env_seen={})
     LOG.clear()
     from . import backends
     backends.new_chat()
     return True
+
+
+# ------------------------------------------------------- share this build ----
+# A card folder (card.json + picture.jpg [+ run-log.json]) built from an allow-list and leak-checked by
+# shared/agent-core/share_card.py. The picture is the 3D viewport only. Folder: MCP_SHARES, else
+# Documents/Blender Local Agent Panel/shares.
+
+def shares_dir():
+    return os.environ.get("MCP_SHARES") or os.path.join(os.path.expanduser("~"), "Documents", "Blender Local Agent Panel", "shares")
+
+
+def _ram_gb():
+    try:
+        import ctypes
+
+        class M(ctypes.Structure):
+            _fields_ = [("l", ctypes.c_ulong), ("load", ctypes.c_ulong), ("total", ctypes.c_ulonglong), ("a", ctypes.c_ulonglong) ] + \
+                [(f"x{i}", ctypes.c_ulonglong) for i in range(5)]
+        m = M(); m.l = ctypes.sizeof(M)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m)):
+            return round(m.total / 2 ** 30)
+    except Exception:
+        pass
+    try:
+        return round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2 ** 30)
+    except Exception:
+        return None
+
+
+def panel_home():
+    """The panel's own folder in Documents (shares, critiques.jsonl, lessons.local.json)."""
+    return os.path.dirname(shares_dir())
+
+
+def lesson_store():
+    cr = core.critique
+    if cr is None:
+        return None
+    try:
+        seed = core._find("lessons-seed.json")
+    except FileNotFoundError:
+        seed = ""
+    return cr.LessonStore(os.path.join(panel_home(), "lessons.local.json"), seed)
+
+
+def critique_last(picture=None, objects=None):
+    """A friendly critique of the last run by the panel's local model (critique.py): its prompt, measured numbers,
+    tool steps, final reply and the viewport picture. picture: a JPEG data URL (taken on the main thread by the caller,
+    or given by a test). Saved on the run and in critiques.jsonl. Returns {"ok", "critique"} or {"ok": False, "error"}."""
+    cr, sc = core.critique, core.share_card
+    if cr is None or not STATE["runs"]:
+        return {"ok": False, "error": "nothing to review"}
+    run = STATE["runs"][-1]
+    calls = STATE["calls"][run.get("call0", 0):]
+    nums = dict(sc.run_numbers(calls, run.get("seconds"), run.get("rounds")) if sc else {})
+    nums["objects"] = objects
+    reply = next((t for k, t, _ in reversed(LOG) if k == "agent"), "")
+    P = {k: core.t(k) for k in ("critique_system", "critique_missing", "critique_pictures")}
+    msgs = cr.build_messages({"prompt": run.get("request"), "numbers": nums, "reply": reply,
+                              "steps": [{"name": c.get("name"), "bad": c.get("ok") is False} for c in calls],
+                              "images": [picture] if picture else [], "model": short_model(STATE.get("model") or ""),
+                              "engine": "Blender " + bpy.app.version_string}, P)
+    r = api("/chat/completions", {"model": STATE["model"] or "local", "messages": msgs, "temperature": 0.4, "max_tokens": 900,
+                                  "chat_template_kwargs": {"enable_thinking": False}}, timeout=300)
+    text = r["choices"][0]["message"].get("content") or ""
+    rec = cr.critique_record(cr.parse_critique(text), reviewer=r.get("model") or STATE.get("model") or "local model", where="local",
+                             sent={"pictures": 1 if picture else 0, "steps": len(calls), "prompt": bool(run.get("request"))})
+    run["critique"] = rec
+    os.makedirs(panel_home(), exist_ok=True)
+    with open(os.path.join(panel_home(), "critiques.jsonl"), "a", encoding="utf-8") as f:
+        f.write(json.dumps({"key": "blender:" + str(run.get("started") or ""), "critique": rec}, ensure_ascii=False) + "\n")
+    return {"ok": True, "critique": rec}
+
+
+def share_build(include_log=False, picture=None, include_critique=False):
+    """Write a card for the last run. picture: JPEG bytes (tests); by default the viewport. Returns share_card's result."""
+    sc = core.share_card
+    if sc is None or not STATE["runs"]:
+        return {"ok": False, "leaks": ["nothing to share"]}
+    run = STATE["runs"][-1]
+    calls = STATE["calls"][run.get("call0", 0):]
+    p = prefs()
+    local = {}
+    try:
+        with open(os.path.join(os.path.dirname(core._find("share_card.py")), "providers.local.json"), encoding="utf-8") as f:
+            local = json.load(f)
+    except (OSError, ValueError):
+        pass
+    cloud = p.backend == "CLAUDE"
+    port = (p.server.rsplit(":", 1)[-1].split("/")[0] if ":" in p.server else "")
+    provider = "Anthropic (Claude Code)" if cloud else {"1234": "LM Studio", "11434": "Ollama"}.get(port, "llama.cpp-compatible server")
+    mid = os.path.basename(STATE.get("model") or "").replace(".gguf", "")
+    g = core.first_run.gpu() if (core.first_run and not cloud) else None
+    words = sc.private_words(os.path.dirname(core._find("share_card.py")))
+    card = sc.build_card({
+        "title": str(run.get("request") or "").split(". ")[0][:80], "prompt": run.get("request"),
+        "engine": {"name": "Blender", "version": bpy.app.version_string}, "panel": {"name": "blender-local", "version": ".".join(map(str, __package_version__()))},
+        "model": {"name": (local.get("share_names") or {}).get(mid, mid), "where": "cloud" if cloud else "local", "provider": provider,
+                  "settings": {"context": STATE.get("n_ctx") or None, "thinking": bool(getattr(p, "thinking", False))}},
+        "numbers": sc.run_numbers(calls, run.get("seconds"), run.get("rounds")),
+        "objects": len([o for o in bpy.data.objects if o.users_scene]),
+        "hardware": {"gpu": g.get("name"), "vram_gb": g.get("vram_gb"), "ram_gb": _ram_gb()} if g else None,
+        "files": {"picture": "picture.jpg", "run_log": "run-log.json" if include_log else None},
+        "critique": run.get("critique") if include_critique else None,
+    }, words=words)
+    if picture is None:
+        uri = on_main(t_look, 1280)
+        picture = base64.b64decode(uri.split(",", 1)[1])
+    rlog = None
+    if include_log:
+        rlog = json.loads(sc.scrub(json.dumps({"request": run.get("request"), "rounds": run.get("rounds"), "seconds": run.get("seconds"),
+                                               "calls": [{"name": c.get("name"), "ok": c.get("ok", True), "args": json.dumps(c.get("args"))[:4000]} for c in calls],
+                                               "log": [[k, t[:1200], tool] for k, t, tool in LOG]}, ensure_ascii=False),
+                                    words=words))
+    os.makedirs(shares_dir(), exist_ok=True)
+    return sc.write_card(shares_dir(), card, {"picture.jpg": picture, "run-log.json": rlog}, words=words)
+
+
+def __package_version__():
+    from . import bl_info
+    return bl_info["version"]

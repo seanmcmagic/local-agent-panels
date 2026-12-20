@@ -68,7 +68,7 @@ Water is mostly the sky's reflection, so it needs high smoothness and a sky (gui
 ## Glass and other see-through things
 Transparency needs the material switched to a transparent mode. Built-in Standard:
 
-```csharp
+```csharp-builtin
 var glass = new Material(Shader.Find("Standard")) { name = "Glass" };
 glass.color = new Color(0.75f, 0.9f, 1f, 0.25f);     // alpha = how see-through
 glass.SetFloat("_Mode", 3f);                          // 3 = Transparent
@@ -83,8 +83,25 @@ pane.name = "WindowGlass"; pane.transform.localScale = new Vector3(1f, 1f, 0.03f
 pane.GetComponent<Renderer>().sharedMaterial = glass;
 print("glass pane ready");
 ```
-URP Lit instead: material.SetFloat("_Surface", 1) (1 = Transparent), _BaseColor alpha below 1, then
-material.renderQueue = 3000. Not tested here (this test project is Built-in).
+URP Lit:
+
+```csharp-urp
+var glass = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Glass" };
+glass.SetFloat("_Surface", 1f);                       // 1 = Transparent
+glass.SetFloat("_Blend", 0f);                         // alpha blend
+glass.SetOverrideTag("RenderType", "Transparent");
+glass.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.SrcAlpha);
+glass.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+glass.SetInt("_ZWrite", 0);
+glass.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+glass.SetColor("_BaseColor", new Color(0.75f, 0.9f, 1f, 0.25f));
+glass.SetFloat("_Smoothness", 0.95f);
+glass.renderQueue = 3000;
+var pane = GameObject.CreatePrimitive(PrimitiveType.Cube);
+pane.name = "WindowGlass"; pane.transform.localScale = new Vector3(1f, 1f, 0.03f);
+pane.GetComponent<Renderer>().sharedMaterial = glass;
+print("URP glass pane ready");
+```
 
 ## Glow
 Lamps, windows at night, screens, lava: "emission": "#FFCC66" on create_object or modify_object.

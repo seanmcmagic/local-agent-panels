@@ -8,6 +8,7 @@
 .pi-filter::before { content: "\e94c"; }
 .pi-refresh::before { content: "\e938"; }
 .pi-arrow-right-arrow-left::before { content: "\e9fc"; }
+.pi-folder-open::before { content: "\e964"; }
 .pi-gauge::before { content: "\ea37"; }
 .pi-lock::before { content: "\e95f"; }
 .pi-question-circle::before { content: "\e959"; }
@@ -127,3 +128,32 @@
 /* About popover credits */
 #about .credits { display: grid; gap: 4px; }
 #about .credits a { color: var(--accent); }
+
+/* Compare two runs */
+.pair-table { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13px; }
+.pair-table th, .pair-table td { padding: 7px 10px; border-bottom: 1px solid var(--line); vertical-align: top; text-align: left; }
+.pair-table th:first-child { width: 120px; color: var(--muted); font-weight: 500; }
+.pair-table td img { width: 100%; aspect-ratio: 16 / 10; object-fit: contain; background: #111; border-radius: 8px; display: block; }
+.pair-table td.better { color: var(--ok); font-weight: 600; }
+.pair-pick { width: 100%; padding: 5px 8px; border-radius: 6px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; }
+.pair-steps { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--muted); max-height: 160px; overflow: auto; }
+.pair-steps .bad { color: var(--error); }
+
+/* Critique (critique-ui.js): a friendly peer review under each run in Compare two runs, and Proposed lessons */
+.crit-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.crit-bar { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.crit-reviewer { background: var(--surf, #232327); color: var(--text, #e4e4e7); border: 1px solid var(--line, #34343a); border-radius: 8px; padding: 5px 8px; max-width: 260px; font: inherit; font-size: var(--caption, 12px); }
+.crit { border: 1px solid var(--line, #34343a); border-radius: 10px; padding: 10px 12px; background: var(--surf, #232327); text-align: left; }
+.crit-by { font-size: var(--caption, 12px); color: var(--muted, #a1a1aa); margin-bottom: 6px; }
+.crit-sec { margin: 6px 0; } .crit-sec b { font-size: 13px; } .crit-sec ul { margin: 4px 0 0 18px; padding: 0; } .crit-sec li { margin: 2px 0; }
+.crit-guide p { margin: 4px 0 6px; }
+.crit-note { font-size: var(--caption, 12px); color: var(--muted, #a1a1aa); }
+.crit-raw { white-space: pre-wrap; font-size: 12px; margin: 4px 0 0; }
+.crit-prove { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 12px 0; padding: 10px 12px; border: 1px solid var(--accent, #60a5fa); border-radius: 10px; font-size: 13px; }
+.lessons { display: flex; flex-direction: column; gap: 10px; padding: 12px 0; }
+.lesson { border: 1px solid var(--line, #34343a); border-radius: 10px; padding: 10px 12px; background: var(--surf, #232327); }
+.lesson.proven { border-color: var(--ok, #4ade80); }
+.lesson-text { font-weight: 550; } .lesson-src { font-size: var(--caption, 12px); margin-top: 4px; }
+.lesson-state { font-size: var(--caption, 12px); margin-top: 4px; color: var(--warn, #fbbf24); } .lesson.proven .lesson-state { color: var(--ok, #4ade80); }
+.lesson-run { display: flex; gap: 6px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
+.lesson-run select { background: var(--bg, #18181b); color: var(--text, #e4e4e7); border: 1px solid var(--line, #34343a); border-radius: 8px; padding: 5px 8px; font: inherit; font-size: 12px; max-width: 340px; }

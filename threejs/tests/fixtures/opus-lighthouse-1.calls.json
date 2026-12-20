@@ -1,0 +1,85 @@
+[
+ {
+  "round": 1,
+  "name": "get_scene",
+  "args": {},
+  "s": 0.002,
+  "error": false,
+  "image": false,
+  "result": "{\"count\":0,\"listed\":0,\"units\":\"metres, Y up, rotation in degrees\",\"objects\":[]}"
+ },
+ {
+  "round": 1,
+  "name": "skill",
+  "args": {
+   "name": "recipes"
+  },
+  "s": 0.021,
+  "error": false,
+  "image": false,
+  "result": "# skill: recipes\n# Recipes (sizes in metres; make each a `group`, then add the parts with `parent`)\r\n\r\nThese are quick block-outs. For a character, vehicle or hero prop that should look good up close, read the `modeling` guide first.\r\n\r\n**Tree** at group position [x, 0, z]: trunk cylinder [0.2, 2] at [0, 1, 0] #6b4423; crown cone [1.2, 3] at [0, 3.3, 0] #3f7a35\r\n(or a sphere [1.3] at [0, 3, 0] for a round tree). Vary the height ±20%.\r\n\r\n**Rock:** sphere [0.6] scaled [1.3, 0.7, 1], rotation [0, random, 0], #8a8a85, roughness 0.95, on_ground.\r\n\r\n**House** (group): walls box [6, 3, 5] at [0, 1.5,"
+ },
+ {
+  "round": 2,
+  "name": "run_js",
+  "args": {
+   "code": "\nconst M=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:0.8,...o});\nfunction add(geo,mat,pos,name,parent=scene,rot){const m=new THREE.Mesh(geo,mat);m.position.set(...pos);m.name=name;if(rot)m.rotation.set(...rot);m.castShadow=m.receiveShadow=true;parent.add(m);return m;}\nconst water=add(new THREE.PlaneGeometry(400,400),M('#2a4f7a',{roughness:0.12,metalness:0.3,transparent:true,opacity:0.9}),[0,0,0],'sea',scene,[-Math.PI/2,0,0]);\nadd(new THREE.CylinderGeometry(14,16,1,40),M('#d9b98a',{roughness:1}),[0,0.3,0],'island_sand');\nadd(new THREE.CylinderGeometry(10,12.5,1,40),M('#5d8a3c',{roughness:1}),[0,0.8,0],'island_grass');\nadd(new THREE.CylinderGeometry(4,6,2.5,24),M('#6f8f45',{roughness:1}),[2,1.8,-1],'island_hill');\n// lighthouse on hill top (y=3.05)\nconst lh=new THREE.Group();lh.name='lighthouse';lh.position.set(2,3.05,-1);scene.add(lh);\nadd(new THREE.CylinderGeometry(2.2,2.6,1,24),M('#9a9a95'),[0,0.5,0],'lh_base',lh);\nadd(new THREE.CylinderGeometry(1.2,1.8,12,24),M('#f4f4f0'),[0,7,0],'lh_tower',lh);\n[[3.5,1.68],[7,1.5],[10.5,1.32]].forEach(([y,r],i)=>add(new THREE.CylinderGeometry(r-0.04,r+0.04,1.2,24),M('#c0392b'),[0,y,0],'lh_band_'+i,lh));\nadd(new THREE.CylinderGeometry(1.8,1.8,0.3,24),M('#333',{metalness:0.6}),[0,13.15,0],'lh_gallery',lh);\nadd(new THREE.TorusGeometry(1.75,0.04,6,32),M('#333',{metalness:0.6}),[0,13.9,0],'lh_rail',lh,[Math.PI/2,0,0]);\nadd(new THREE.CylinderGeometry(1.1,1.1,1.6,16),M('#fff2c0',{emissive:'#ffe9a0',emissiveIntensity:2.5,transparent:true,opacity:0.85}),[0,14.1,0],'lh_lamp_room',lh);\nadd(new THREE.ConeGeometry(1.4,1.4,16),M('#c0392b'),[0,15.6,0],'lh_roof',lh);\nadd(new THREE.BoxGeometry(0.9,1.8,0.2),M('#5a3a22'),[0,1.9,1.62],'lh_door',lh,[ -0.05,0,0]);\nconst pl=new THREE.PointLight('#ffd890',60,40);pl.position.set(0,14.1,0);pl.name='lh_light';lh.add(pl);\n// beam\nconst beamG=new THREE.Group();beamG.name='lh_beam_pivot';beamG.position.set(0,14.1,0);lh.add(beamG);\nconst bg=new THREE.ConeGeometry(2.5,30,24,1,true);bg.translate(0,-15,0);bg.rotateZ(Math.PI/2);\nconst bm=new THREE.MeshBasicMaterial({color:'#fff0b0',transparent:true,opacity:0.18,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending});\nconst b1=new THREE.Mesh(bg,bm);b1.name='lh_beam_a';beamG.add(b1);\nconst b2=new THREE.Mesh(bg,bm);b2.name='lh_beam_b';b2.rotation.y=Math.PI;beamG.add(b2);\n// rocks\nfor(let i=0;i<16;i++){const a=i/16*Math.PI*2+Math.random()*0.3,r=13.5+Math.random()*2.5;const s=0.5+Math.random()*1;\n const rk=add(new THREE.DodecahedronGeometry(s,0),M('#6e6a66',{roughness:0.95}),[Math.cos(a)*r,0.2,Math.sin(a)*r],'rock_'+i);rk.scale.set(1.3,0.7,1);rk.rotation.y=Math.random()*6;}\n// trees (palms-ish pines)\n[[-6,-3],[-4,5],[6,6],[-8,2],[7,-6],[-3,-7]].forEach(([x,z],i)=>{const h=0.8+Math.random()*0.4;const t=new THREE.Group();t.name='tree_'+i;t.position.set(x,1.3,z);t.scale.setScalar(h);scene.add(t);\n add(new THREE.CylinderGeometry(0.18,0.25,2,8),M('#6b4423'),[0,1,0],'tree_trunk_'+i,t);\n add(new THREE.ConeGeometry(1.2,3,10),M('#2f5f2a'),[0,3.3,0],'tree_crown_'+i,t);});\n// small dock\nadd(new THREE.BoxGeometry(2,0.2,7),M('#7a5634'),[-3,0.9,15],'dock');\nfor(const x of[-3.8,-2.2])for(const z of[13,15.5,18])add(new THREE.CylinderGeometry(0.12,0.12,1.6,8),M('#5a3e24'),[x,0.3,z],'dock_post_'+x+'_'+z);\n// sky, fog, sun\nscene.background=new THREE.Color('#f39a5c');scene.fog=new THREE.Fog('#f0a070',40,220);\nconst sun=new THREE.DirectionalLight('#ff9a50',3);sun.name='sunset_sun';sun.position.set(-60,18,-40);sun.castShadow=true;\nsun.shadow.mapSize.set(2048,2048);Object.assign(sun.shadow.camera,{left:-25,right:25,top:25,bottom:-25,far:200});scene.add(sun);\nconst hemi=new THREE.HemisphereLight('#ffb07a','#3a2a4a',0.8);hemi.name='sky_fill';scene.add(hemi);\nadd(new THREE.SphereGeometry(10,32,16),new THREE.MeshBasicMaterial({color:'#ffd27a',fog:false}),[-170,20,-120],'sun_disc');\nrenderer.shadowMap.enabled=true;\nonFrame((t)=>{const b=byName('lh_beam_pivot');if(b)b.rotation.y=t*0.8;});\nprint('ok');\n"
+  },
+  "s": 0.019,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"ok\",\"object_count\":63,\"scripts\":[]}"
+ },
+ {
+  "round": 3,
+  "name": "look",
+  "args": {
+   "camera_position": [
+    30,
+    12,
+    35
+   ],
+   "camera_target": [
+    0,
+    6,
+    0
+   ]
+  },
+  "s": 0.294,
+  "error": false,
+  "image": true,
+  "result": "{\"camera\":{\"position\":[30,12,35],\"target\":[0,6,0],\"fov\":50},\"objects\":[{\"name\":\"sea\",\"world_box\":{\"min\":[-200,0,-200],\"max\":[200,0,200]},\"color\":\"#2a4f7a\"},{\"name\":\"island_sand\",\"world_box\":{\"min\":[-16,-0.2,-16],\"max\":[16,0.8,16]},\"color\":\"#d9b98a\"},{\"name\":\"island_grass\",\"world_box\":{\"min\":[-12.5,0.3,-12.5],\"max\":[12.5,1.3,12.5]},\"color\":\"#5d8a3c\"},{\"name\":\"island_hill\",\"world_box\":{\"min\":[-4,0.55,-7],\"max\":[8,3.05,5]},\"color\":\"#6f8f45\"},{\"name\":\"lighthouse\",\"world_box\":{\"min\":[-16.957,3.05,-27.201],\"max\":[20.957,19.65,25.201]}},{\"name\":\"lh_base\",\"world_box\":{\"min\":[-0.6,3.05,-3.6],\"max\":[4.6"
+ },
+ {
+  "round": 4,
+  "name": "run_js",
+  "args": {
+   "script": "sunset_sky_and_beam",
+   "code": "\nfor(const n of['lh_beam_a','lh_beam_b']){const b=byName(n);if(b){b.material.opacity=0.07;}}\nif(!byName('sky_dome')){\n const g=new THREE.SphereGeometry(300,32,16);\n const m=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:{},\n vertexShader:'varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',\n fragmentShader:'varying vec3 p;void main(){float h=clamp(p.y,0.,1.);vec3 low=vec3(1.,.55,.3),mid=vec3(.85,.35,.45),top=vec3(.2,.15,.38);vec3 c=mix(low,mid,smoothstep(0.,.18,h));c=mix(c,top,smoothstep(.18,.6,h));gl_FragColor=vec4(c,1.);}'});\n const s=new THREE.Mesh(g,m);s.name='sky_dome';scene.add(s);\n}\nconst sd=byName('sun_disc');if(sd){sd.position.set(-170,12,-120);sd.material.color.set('#ffcf70');}\nonFrame((t)=>{const b=byName('lh_beam_pivot');if(b)b.rotation.y=t*0.8;});\n"
+  },
+  "s": 0.003,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"\",\"object_count\":64,\"saved_as\":\"sunset_sky_and_beam\",\"scripts\":[\"sunset_sky_and_beam\"]}"
+ },
+ {
+  "round": 5,
+  "name": "look",
+  "args": {
+   "camera_position": [
+    30,
+    10,
+    35
+   ],
+   "camera_target": [
+    0,
+    6,
+    0
+   ]
+  },
+  "s": 0.203,
+  "error": false,
+  "image": true,
+  "result": "{\"camera\":{\"position\":[30,10,35],\"target\":[0,6,0],\"fov\":50},\"objects\":[{\"name\":\"sea\",\"world_box\":{\"min\":[-200,0,-200],\"max\":[200,0,200]},\"color\":\"#2a4f7a\"},{\"name\":\"island_sand\",\"world_box\":{\"min\":[-16,-0.2,-16],\"max\":[16,0.8,16]},\"color\":\"#d9b98a\"},{\"name\":\"island_grass\",\"world_box\":{\"min\":[-12.5,0.3,-12.5],\"max\":[12.5,1.3,12.5]},\"color\":\"#5d8a3c\"},{\"name\":\"island_hill\",\"world_box\":{\"min\":[-4,0.55,-7],\"max\":[8,3.05,5]},\"color\":\"#6f8f45\"},{\"name\":\"lighthouse\",\"world_box\":{\"min\":[-19.869,3.05,-25.023],\"max\":[23.869,19.65,23.023]}},{\"name\":\"lh_base\",\"world_box\":{\"min\":[-0.6,3.05,-3.6],\"max\":[4.6"
+ }
+]

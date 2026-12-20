@@ -25,6 +25,31 @@ _spec = importlib.util.spec_from_file_location("mcp_panel_agent_core_compact", _
 _compact = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_compact)
 
+# First-run model setup (shared/agent-core/first_run.py): detection, GPU memory, the scripted demo model. It reads
+# providers.json / demo-scripts.json from its own folder, so the install script copies them beside it.
+try:
+    _fr_spec = importlib.util.spec_from_file_location("mcp_panel_agent_core_first_run", _find("first_run.py"))
+    first_run = importlib.util.module_from_spec(_fr_spec)
+    _fr_spec.loader.exec_module(first_run)
+except FileNotFoundError:   # an older install without it: no first-run screen, the panel works as before
+    first_run = None
+
+# "Share this build" cards (shared/agent-core/share_card.py, format gallery/FORMAT.md).
+try:
+    _sc_spec = importlib.util.spec_from_file_location("mcp_panel_agent_core_share_card", _find("share_card.py"))
+    share_card = importlib.util.module_from_spec(_sc_spec)
+    _sc_spec.loader.exec_module(share_card)
+except FileNotFoundError:
+    share_card = None
+
+# Critique by a reviewer model and Proposed lessons (shared/agent-core/critique.py; seeds in lessons-seed.json).
+try:
+    _cr_spec = importlib.util.spec_from_file_location("mcp_panel_agent_core_critique", _find("critique.py"))
+    critique = importlib.util.module_from_spec(_cr_spec)
+    _cr_spec.loader.exec_module(critique)
+except FileNotFoundError:
+    critique = None
+
 PRESETS = _compact.PRESETS
 DEFAULT_PRESET = _compact.DEFAULT_PRESET
 COMPACT_AT = _compact.COMPACT_AT

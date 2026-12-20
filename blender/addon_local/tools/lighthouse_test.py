@@ -38,7 +38,10 @@ A.STATE["look_dir"] = OUT        # look_<n>.jpg / .json beside report.json
 if os.environ.get("MCP_ASSET_FOLDER"):          # prop_batch.py: GLBs go to its own folder
     p.asset_folder = os.environ["MCP_ASSET_FOLDER"]
 FRAMES = []
-R = {"brief": BRIEF, "port": PORT, "t0": time.time()}
+FRAME_S = float(os.environ.get("MCP_FRAME_S") or 1.5)   # seconds between saved frames (0.5 for a smoother video)
+R = {"brief": BRIEF, "port": PORT, "t0": time.time(), "addon_file": M.__file__, "frame_s": FRAME_S}
+if os.environ.get("MCP_MODE"):                  # e.g. environment: skip the "Which kind of build?" card
+    p.default_mode = os.environ["MCP_MODE"]
 
 
 def grab(name=None):
@@ -99,16 +102,17 @@ def tick():
             grab()
             M.do_action("send", None)
             STEP["sent"] = time.time()
-            return 1.5
+            return FRAME_S
         grab()
-        if A.STATE["busy"] and time.time() - STEP["sent"] < MINUTES * 60:
-            return 1.5
+        if (A.STATE["busy"] or A.STATE.get("mode_card")) and time.time() - STEP["sent"] < MINUTES * 60:
+            return FRAME_S
         if A.STATE["busy"]:
             A.STATE["stop"] = True
             R["timed_out"] = True
             if time.time() - STEP["sent"] < MINUTES * 60 + 120:
                 return 1.5
         R["build_seconds"] = round(time.time() - STEP["sent"], 1)
+        R["mode"] = A.STATE.get("mode")
         bpy.app.timers.register(lambda: (finish(), None)[-1], first_interval=1.0)
         return None
     except Exception:

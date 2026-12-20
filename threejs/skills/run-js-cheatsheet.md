@@ -32,6 +32,8 @@ Random but repeatable: `let s = 1; const rnd = () => (s = (s * 16807) % 21474836
 Text or a pattern as a texture: `const c = document.createElement('canvas'); c.width = c.height = 256; const x = c.getContext('2d'); ...;
 const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; mat.map = tex;`
 
+Add-ons (Sky, Water, post effects, TextGeometry, RoundedBoxGeometry, noise, ...): write the official import lines at the top,
+e.g. `import { Sky } from 'three/addons/objects/Sky.js';` (guide `addons`). Real collisions: `await game.physics()` (guide `physics`).
 Sky / fog / ambient: `scene.background = new THREE.Color('#87b5e0'); scene.fog = new THREE.Fog('#87b5e0', 30, 120); scene.environmentIntensity = 0.6;`
 Remove: `byName('x').removeFromParent();`
 Read sizes: `new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3())`.

@@ -1,0 +1,24 @@
+{
+ "shots": [
+  {
+   "tag": "plane_agentwater",
+   "png": "C:/ue59build/lap_out2\\water_plugin\\plane_agentwater.png",
+   "s": 0.7,
+   "note": "camera: framed toward the low sun at (2506, -2102, 1142) looking pitch -7 yaw 140; left out of the framing as backdrop or ground: Sea; sun: pitch -8 yaw -160, low (sunset / sunrise), to the side; measured brightness sky 36, ground 47 of 255"
+  },
+  {
+   "tag": "ocean_first",
+   "png": "C:/ue59build/lap_out2\\water_plugin\\ocean_first.png",
+   "s": 0.4,
+   "note": "camera: framed toward the low sun at (2506, -2102, 1142) looking pitch -7 yaw 140; sun: pitch -8 yaw -160, low (sunset / sunrise), to the side; WARNING: the camera stands beyond the edge of Sand, so empty space or haze shows under the horiz"
+  },
+  {
+   "tag": "ocean_second",
+   "png": "C:/ue59build/lap_out2\\water_plugin\\ocean_second.png",
+   "s": 0.4,
+   "note": "camera: framed toward the low sun at (2506, -2102, 1142) looking pitch -7 yaw 140; sun: pitch -8 yaw -160, low (sunset / sunrise), to the side; WARNING: the camera stands beyond the edge of Sand, so empty space or haze shows under the horiz"
+  }
+ ],
+ "ocean_setup_s": 402.3,
+ "ocean_material": "/Water/Materials/WaterSurface/Water_Material_Ocean.Water_Material_Ocean"
+}

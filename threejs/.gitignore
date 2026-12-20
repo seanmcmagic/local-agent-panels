@@ -3,6 +3,7 @@ models/*
 !models/README.md
 out/
 exports/
+shares/
 RELEASE_DRAFT.md
 shots/release-demos/*_log.json
 shots/release-demos/*_metrics.json

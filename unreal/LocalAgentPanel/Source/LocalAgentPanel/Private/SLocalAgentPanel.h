@@ -51,6 +51,9 @@ private:
 	float PanelWidth() const { return GetCachedGeometry().GetLocalSize().X; }
 	TSharedRef<SWidget> MakeRow(int32 Index);
 	TSharedRef<SWidget> MakeEmptyState();
+	/** First-run "Connect a model" screen, same steps, words and order as the other three panels. */
+	TSharedRef<SWidget> MakeSetupState(const TSharedPtr<class FJsonObject>& J);
+	bool bTipsOpen = false;
 	TSharedRef<SWidget> MakeIconButton(TCHAR Glyph, const FText& Tip, TFunction<FReply()> OnClick);
 	FReply Send(const FString& Text);
 	FReply OnSendOrStop();
@@ -64,7 +67,8 @@ private:
 	FSlateRoundedBoxBrush BgBrush, TintBrush, CardBrush, CardHover, ActBrush, ActErrBrush, ComposerBrush, ComposerFocus, PillBrush,
 		DotBrush, HoverBrush, SendBrush, SendHover, StopBrush, StopHover;
 	FSlateNoResource NoBrush;
-	FButtonStyle IconStyle, PillStyle, ChipStyle, CardStyle, SendStyle, StopStyle;
+	FButtonStyle IconStyle, PillStyle, ChipStyle, CardStyle, SendStyle, StopStyle, LinkStyle, CheckStyle, PlainStyle;
+	FSlateRoundedBoxBrush SetupCard, SetupCardMine, LinkBrush;
 	FEditableTextBoxStyle InputStyle;
 	TMap<FString, TSharedPtr<FSlateBrush>> Brushes;
 	TArray<TStrongObjectPtr<UTexture2D>> Textures;

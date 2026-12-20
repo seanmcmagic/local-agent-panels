@@ -5,6 +5,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { isRuntimeObject } from './addons.js';
 
 export function createViewport( host ) {
 
@@ -21,7 +22,8 @@ export function createViewport( host ) {
 
 	// Soft image-based light so an unlit scene is still readable; the agent can add real lights.
 	const pmrem = new THREE.PMREMGenerator( renderer );
-	scene.environment = pmrem.fromScene( new RoomEnvironment(), 0.04 ).texture;
+	const roomEnv = pmrem.fromScene( new RoomEnvironment(), 0.04 ).texture;
+	scene.environment = roomEnv;
 	scene.environmentIntensity = 0.6;
 
 	const grid = new THREE.GridHelper( 20, 20, 0x56565c, 0x38383a );
@@ -33,6 +35,10 @@ export function createViewport( host ) {
 	camera.name = '__camera';
 	camera.position.set( 7, 5, 9 );
 
+	// Game state for play mode: scripts saved as source (run_js script: "name"), and callbacks. composer: post-processing
+	// set by a script (game.composer); phys: the Rapier world (game.physics()), stepped only while playing.
+	const game = { playing: false, frozen: false, frameNo: 0, mode: null, scripts: new Map(), playFns: new Set(), stopFns: new Set(), keys: new Set(), composer: null, phys: null };
+
 	const controls = new OrbitControls( camera, renderer.domElement );
 	controls.target.set( 0, 0.5, 0 );
 	controls.enableDamping = true;
@@ -42,6 +48,7 @@ export function createViewport( host ) {
 
 		const w = host.clientWidth || 800, h = host.clientHeight || 600;
 		renderer.setSize( w, h, false );
+		game.composer?.setSize?.( w, h );
 		camera.aspect = w / h;
 		camera.updateProjectionMatrix();
 
@@ -73,6 +80,7 @@ export function createViewport( host ) {
 		gameTime += dt;
 		const now = gameTime;
 		for ( const m of mixers ) m.update( dt );
+		if ( game.playing && ! game.frozen && game.phys ) try { game.phys.step( dt ); } catch ( e ) { console.error( 'physics step failed: ' + ( e.message || e ) ); }
 		if ( ! game.frozen ) for ( const h of hooks ) {
 
 			try { h( now, dt ); } catch ( e ) { hooks.delete( h ); console.error( 'onFrame callback removed after an error: ' + ( e.message || e ) ); }
@@ -101,12 +109,24 @@ export function createViewport( host ) {
 
 		// Only while orbiting: update() re-aims the camera at controls.target, which would undo a game's own camera script.
 		if ( controls.enabled ) controls.update();
-		renderer.render( scene, camera );
+		draw( dt );
 
 	} );
 
-	// Game state for play mode: scripts saved as source (run_js script: "name"), and callbacks.
-	const game = { playing: false, frozen: false, frameNo: 0, mode: null, scripts: new Map(), playFns: new Set(), stopFns: new Set(), keys: new Set() };
+	// Post-processing: a script sets game.composer = an EffectComposer and it draws every frame, in `look` and in exports.
+	function draw( dt = 0 ) {
+
+		if ( game.composer ) {
+
+			try { game.composer.render( dt ); return; } catch ( e ) { console.error( 'post-processing turned off after an error: ' + ( e.message || e ) ); game.composer = null; }
+
+		}
+
+		renderer.render( scene, camera );
+
+	}
+
+	// Keys held, for game.key() and play mode.
 	window.addEventListener( 'keydown', ( e ) => game.keys.add( e.key.toLowerCase() ) );
 	window.addEventListener( 'keyup', ( e ) => game.keys.delete( e.key.toLowerCase() ) );
 	window.addEventListener( 'blur', () => game.keys.clear() );
@@ -116,6 +136,7 @@ export function createViewport( host ) {
 		if ( game.playing === on ) return;
 		game.playing = on;
 		controls.enabled = ! on;
+		game.phys?.play( on );
 		for ( const f of [ ...( on ? game.playFns : game.stopFns ) ] ) {
 
 			try { f(); } catch ( e ) { console.error( ( on ? 'onPlay' : 'onStop' ) + ' callback failed: ' + ( e.message || e ) ); }
@@ -127,7 +148,16 @@ export function createViewport( host ) {
 	}
 
 	/** Drop every onFrame / onPlay / onStop callback (objects stay). */
-	function resetCallbacks() { hooks.clear(); game.playFns.clear(); game.stopFns.clear(); }
+	function resetCallbacks() { hooks.clear(); game.playFns.clear(); game.stopFns.clear(); dropRuntime(); }
+
+	/** Scripts rebuild post-processing and physics bodies when they run again. */
+	function dropRuntime() {
+
+		game.composer?.dispose?.();
+		game.composer = null;
+		game.phys?.reset();
+
+	}
 
 	function onFrame( fn ) {
 
@@ -175,12 +205,36 @@ export function createViewport( host ) {
 	 * is far bigger than everything else (8x the diagonal) and wraps around it, or is a flat sea or ground 2x wider than the rest.
 	 */
 	let lastBackdrops = [];
+	/** The box of the solid parts: light beams, glows and other faint see-through unlit meshes would make it far too big. */
+	function solidBox( objects ) {
+
+		const faint = ( m ) => [].concat( m.material || [] ).every( ( x ) => x && ( x.isMeshBasicMaterial || x.isShaderMaterial || x.isSpriteMaterial ) && x.transparent && x.opacity < 0.6 );
+		const box = new THREE.Box3(), all = new THREE.Box3();
+		for ( const o of objects ) {
+
+			all.expandByObject( o );
+			o.updateWorldMatrix( true, true );
+			o.traverse( ( m ) => { if ( ( m.isMesh || m.isSprite || m.isPoints || m.isLine ) && m.visible && ! faint( m ) ) box.expandByObject( m, false ); } );
+
+		}
+		return box.isEmpty() ? all : box;
+
+	}
+
 	function splitBackdrops( list ) {
 
 		if ( list.length < 2 ) return { keep: list, backdrops: [] };
 		const boxes = new Map( list.map( ( o ) => [ o, new THREE.Box3().setFromObject( o ) ] ) );
 		const inside = ( o ) => { let b = false; o.traverse( ( m ) => { const mats = [].concat( m.material || [] ); if ( m.isMesh && mats.length && mats.every( ( x ) => x.side === THREE.BackSide ) ) b = true; } ); return b; };
 		const backdrops = [];
+		let keep = list;
+		// The size of everything else, leaving out flat seas and grounds (those are judged on their own below).
+		const isFlat = ( b ) => { const s = b.getSize( new THREE.Vector3() ); return s.y <= 0.02 * Math.max( s.x, s.z ); };
+		const solidRest = ( o, among ) => { const r = new THREE.Box3(); for ( const p of among ) if ( p !== o && ! backdrops.includes( p ) && ! boxes.get( p ).isEmpty() && ! isFlat( boxes.get( p ) ) ) r.union( boxes.get( p ) ); return r; };
+		// Both passes again until nothing changes: a far sun disc hides how big the sea is, a sky sphere hides the sun.
+		for ( let changed = true; changed; ) {
+
+		changed = false;
 		for ( let found = true; found; ) { // again after each find: a sky sphere hides how big the sea is
 
 		found = false;
@@ -197,12 +251,41 @@ export function createViewport( host ) {
 			const big = size.length() >= 8 * Math.max( restSize, 0.01 );
 			// a sea or ground made in code (no "plane" tag): flat and far wider than the rest
 			const flat = size.y <= 0.02 * Math.max( size.x, size.z ) && Math.max( size.x, size.z ) >= 2 * Math.max( restSize, 0.01 );
-			if ( ( wraps && ( big || inside( o ) ) ) || flat ) { backdrops.push( o ); found = true; }
+			// a sky sphere seen from inside: wrapping the rest, or (half-domes, a sea poking out) at least as big as it
+			const solid = solidRest( o, list ), solidSize = solid.isEmpty() ? restSize : solid.getSize( new THREE.Vector3() ).length();
+			const sky = inside( o ) && size.length() >= solidSize;
+			if ( ( wraps && ( big || inside( o ) ) ) || sky || flat ) { backdrops.push( o ); found = true; changed = true; }
 
 		}
 
 		}
-		const keep = list.filter( ( o ) => ! backdrops.includes( o ) );
+		keep = list.filter( ( o ) => ! backdrops.includes( o ) );
+		// Sky decoration far from the scene (a sun or moon disc, a glow sprite 200 m out, unlit or fog-free) would pull
+		// the camera out past the sky dome, which then shows as one coloured disc. Leave it out too.
+		const unlit = ( o ) => { let n = 0, u = 0; o.traverse( ( m ) => { for ( const x of [].concat( m.material || [] ) ) { n ++; if ( x.isMeshBasicMaterial || x.isShaderMaterial || x.isSpriteMaterial || x.fog === false ) u ++; } } ); return n > 0 && u === n; };
+		for ( let found = keep.length > 1; found; ) {
+
+			found = false;
+			for ( const o of keep ) {
+
+				const ob = boxes.get( o );
+				if ( ob.isEmpty() || ! unlit( o ) ) continue;
+				// measured from the lit, solid scene: a sun disc and its glow sprite must not vouch for each other
+				const rest = solidRest( o, keep.filter( ( p ) => ! unlit( p ) ) );
+				if ( rest.isEmpty() ) continue;
+				const restSize = rest.getSize( new THREE.Vector3() ).length();
+				const own = ob.getSize( new THREE.Vector3() ).length();
+				if ( rest.distanceToPoint( ob.getCenter( new THREE.Vector3() ) ) > Math.max( 1.5 * restSize, 3 * own ) ) {
+
+					backdrops.push( o ); keep = keep.filter( ( k ) => k !== o ); found = keep.length > 1; changed = true; break;
+
+				}
+
+			}
+
+		}
+
+		}
 		return keep.length ? { keep, backdrops } : { keep: list, backdrops: [] };
 
 	}
@@ -215,19 +298,39 @@ export function createViewport( host ) {
 		if ( ! pick.length ) pick = objects.filter( ( o ) => ! o.isLight );
 		// A sky sphere or dome around the scene would put the camera outside it, looking at one flat colour
 		// (shared/agent-core LESSONS #11). Leave such backdrops out of the framing.
-		const { keep, backdrops } = splitBackdrops( pick );
+		// Sky and Water add-ons are backdrops by definition: frame what stands in front of them, or keep the camera.
+		const runtime = pick.filter( isRuntimeObject );
+		const { keep, backdrops } = splitBackdrops( pick.filter( ( o ) => ! isRuntimeObject( o ) ) );
+		backdrops.push( ...runtime );
 		pick = keep;
-		const box = new THREE.Box3();
-		for ( const o of pick ) box.expandByObject( o );
+		if ( ! pick.length && runtime.length ) { lastBackdrops = runtime.map( ( o ) => o.name || o.type ); return false; }
+		const box = solidBox( pick );
 		if ( box.isEmpty() ) return false;
 		lastBackdrops = backdrops.map( ( o ) => o.name || o.type );
 		const center = box.getCenter( new THREE.Vector3() );
 		const radius = Math.max( box.getSize( new THREE.Vector3() ).length() / 2, 0.5 );
 		const dir = camera.position.clone().sub( controls.target ).normalize();
 		if ( dir.lengthSq() === 0 ) dir.set( 0.6, 0.45, 0.66 ).normalize();
+		// after a low hero shot the view points slightly up: framing along it would put the camera under the ground or sea
+		if ( dir.y < 0.15 ) { dir.y = 0.15; dir.normalize(); }
 		const fit = Math.min( camera.fov, camera.fov * camera.aspect ); // fit the narrower side
 		const dist = radius / Math.sin( THREE.MathUtils.degToRad( fit / 2 ) ) * 1.1;
-		const toPos = center.clone().addScaledVector( dir, dist );
+		let toPos = center.clone().addScaledVector( dir, dist );
+		// Fog: stay close enough that the subject is not lost in it (an orange haze over everything).
+		const fog = scene.fog, fogMax = fog && fog.isFog ? fog.near + ( fog.far - fog.near ) * 0.35 : fog && fog.isFogExp2 && fog.density > 0 ? 0.5 / fog.density : Infinity;
+		if ( dist > fogMax ) toPos = center.clone().addScaledVector( dir, Math.max( fogMax, radius * 0.6 ) );
+		// Never frame from outside a sky sphere: move in until the camera is well inside it.
+		for ( const o of backdrops ) {
+
+			let inner = false; o.traverse( ( m ) => { if ( m.isMesh && [].concat( m.material || [] ).every( ( x ) => x && x.side === THREE.BackSide ) ) inner = true; } );
+			if ( ! inner || ! o.isMesh || ! o.geometry ) continue;
+			const g = o.geometry, ws = o.getWorldScale( new THREE.Vector3() );
+			const r = ( g.parameters && g.parameters.radius ) || ( g.boundingSphere || ( g.computeBoundingSphere(), g.boundingSphere ) ).radius;
+			const c = o.getWorldPosition( new THREE.Vector3() ), R = r * Math.min( ws.x, ws.y, ws.z ) * 0.85;
+			let d = toPos.distanceTo( center );
+			while ( d > 0.5 && toPos.distanceTo( c ) > R ) { d *= 0.9; toPos = center.clone().addScaledVector( dir, d ); }
+
+		}
 		camera.near = Math.max( dist / 1000, 0.01 );
 		camera.far = Math.max( dist * 100, 500 );
 		for ( const o of objects ) if ( lastBackdrops.includes( o.name || o.type ) ) camera.far = Math.max( camera.far, new THREE.Box3().setFromObject( o ).getSize( new THREE.Vector3() ).length() * 2 );
@@ -247,6 +350,35 @@ export function createViewport( host ) {
 
 	}
 
+	/**
+	 * How the subject (everything but lights, ground planes and backdrops) sits in the current picture:
+	 * share = the part of the picture its bounding box covers (0 to 1); fog_hides = the camera is so far away
+	 * that the scene's fog swallows it. look turns these into warnings.
+	 */
+	function subjectView() {
+
+		const roots = contentRoots().filter( ( o ) => ! o.isLight && o.userData.shape !== 'plane' && ! isRuntimeObject( o ) );
+		const { keep } = splitBackdrops( roots );
+		const box = solidBox( keep );
+		if ( box.isEmpty() ) return null;
+		camera.updateMatrixWorld();
+		const xs = [], ys = [];
+		let front = 0;
+		for ( let i = 0; i < 8; i ++ ) {
+
+			const p = new THREE.Vector3( i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z ).project( camera );
+			if ( p.z < 1 ) front ++;
+			xs.push( Math.max( - 1, Math.min( 1, p.x ) ) ); ys.push( Math.max( - 1, Math.min( 1, p.y ) ) );
+
+		}
+		const share = front ? ( Math.max( ...xs ) - Math.min( ...xs ) ) / 2 * ( Math.max( ...ys ) - Math.min( ...ys ) ) / 2 : 0;
+		const distance = camera.position.distanceTo( box.getCenter( new THREE.Vector3() ) );
+		const fog = scene.fog;
+		const fog_hides = !! fog && ( fog.isFog ? distance > fog.near + ( fog.far - fog.near ) * 0.5 : fog.isFogExp2 ? fog.density * distance > 0.7 : false );
+		return { share: + share.toFixed( 3 ), distance: + distance.toFixed( 1 ), fog_hides };
+
+	}
+
 	/** Render at a fixed size and return a JPEG/PNG data URL. */
 	function capture( { width = 1024, height = 640, type = 'image/jpeg', quality = 0.85 } = {} ) {
 
@@ -258,15 +390,19 @@ export function createViewport( host ) {
 		const aspect = camera.aspect;
 		renderer.setPixelRatio( 1 );
 		renderer.setSize( width, height, false );
+		game.composer?.setPixelRatio?.( 1 );
+		game.composer?.setSize?.( width, height );
 		camera.aspect = width / height;
 		camera.updateProjectionMatrix();
-		renderer.render( scene, camera );
+		draw();
 		const url = renderer.domElement.toDataURL( type, quality );
 		renderer.setPixelRatio( pr );
 		renderer.setSize( size.x, size.y, false );
+		game.composer?.setPixelRatio?.( pr );
+		game.composer?.setSize?.( size.x, size.y );
 		camera.aspect = aspect;
 		camera.updateProjectionMatrix();
-		renderer.render( scene, camera );
+		draw();
 		return url;
 
 	}
@@ -296,6 +432,10 @@ export function createViewport( host ) {
 		scene.background = new THREE.Color( 0x202024 );
 		scene.fog = null;
 		scene.environmentIntensity = 0.6;
+		scene.environment = roomEnv;
+		renderer.toneMapping = THREE.NoToneMapping;
+		renderer.toneMappingExposure = 1;
+		dropRuntime();
 
 	}
 
@@ -322,23 +462,58 @@ export function createViewport( host ) {
 	/** scene.toJSON() without the helpers. */
 	function toJSON() {
 
-		const helpers = scene.children.filter( ( o ) => o.userData.helper );
+		// Helpers and runtime objects (Sky, Water, Reflector, Lensflare: render targets and shaders that do not
+		// serialize) stay out; the game scripts that made them build them again.
+		const helpers = scene.children.filter( ( o ) => o.userData.helper || isRuntimeObject( o ) );
 		for ( const h of helpers ) scene.remove( h );
-		const env = scene.environment;
+		const env = scene.environment, bg = scene.background;
 		scene.environment = null; // a PMREM render target does not serialize
+		if ( bg && bg.isRenderTargetTexture ) scene.background = null; // a render-target background (from a Sky) neither
+		// Add-on geometries (TextGeometry, RoundedBoxGeometry, ...) are not known to ObjectLoader: save their triangles.
+		const swapped = [];
+		scene.traverse( ( o ) => {
+
+			if ( o.geometry && o.geometry.parameters && typeof THREE[ o.geometry.type ] !== 'function' ) {
+
+				swapped.push( [ o, o.geometry ] );
+				o.geometry = new THREE.BufferGeometry().copy( o.geometry );
+
+			}
+
+		} );
+		// userData that cannot be saved (RapierPhysics keeps its body and collider there): save only the plain values.
+		// userData.physics is left out too: bodies are made again by the scripts, and a saved mark would make a script's
+		// "if (!obj.userData.physics) physics.dynamic(obj)" skip them after undo or in the export.
+		const datas = [];
+		scene.traverse( ( o ) => {
+
+			if ( o.userData && 'physics' in o.userData ) { datas.push( [ o, o.userData ] ); const { physics, ...rest } = o.userData; o.userData = rest; return; }
+			try { JSON.stringify( o.userData ); } catch {
+
+				datas.push( [ o, o.userData ] );
+				const plain = {};
+				for ( const [ k, v ] of Object.entries( o.userData ) ) { try { JSON.stringify( v ); plain[ k ] = v; } catch {} }
+				o.userData = plain;
+
+			}
+
+		} );
 		try {
 
 			return scene.toJSON();
 
 		} finally {
 
+			for ( const [ o, d ] of datas ) o.userData = d;
+			for ( const [ o, g ] of swapped ) { o.geometry.dispose(); o.geometry = g; }
 			scene.environment = env;
+			scene.background = bg;
 			for ( const h of helpers ) scene.add( h );
 
 		}
 
 	}
 
-	return { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, capture, clear, toJSON, contentRoots, onFrame, added, finishPops, snapshot, restore, game, play, resetCallbacks };
+	return { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, subjectView, capture, clear, toJSON, contentRoots, onFrame, added, finishPops, snapshot, restore, game, play, resetCallbacks };
 
 }

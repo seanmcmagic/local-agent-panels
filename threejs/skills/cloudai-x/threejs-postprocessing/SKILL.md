@@ -5,6 +5,12 @@ description: "Three.js post-processing: composer pass chains, built-in renderer 
 
 # Three.js Post-Processing
 
+> **In this panel** (note added by the panel, the rest is CloudAI-X's text): the EffectComposer passes below all work,
+> but do not make a renderer or an animation loop. Use the panel's `renderer`, `scene` and `camera`, build the composer
+> in a saved script and set `game.composer = composer` (the panel then draws through it, in `look`, play mode and
+> exports). `renderer.setEffects()` and the WebGPU / TSL sections do not work here (WebGLRenderer without a half-float
+> output). The short tested version is the `post-effects` guide.
+
 Targets three.js r186. Examples use WebGLRenderer; the WebGPU and TSL section uses WebGPURenderer.
 
 ## Quick Start

@@ -1,6 +1,22 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-20)
+
+- **Character mode (Humanoit):** the model shapes a realistic adult character in a local Humanoit editor through
+  Humanoit's own MCP server (six `character_*` tools, a pane with a picture after every step), then exports it,
+  slims it for games (meshoptimizer + smaller textures, 99.6 MB to 13.7 MB on one export) and puts it in the scene
+  with an optional retargeted walk. A `character-styles` guide gives six styles as slider values. Adults only and no
+  real people, in the guide and clamped by the panel server for every caller. Nothing of Humanoit or Epic ships with the panel.
+- Humanoit 1.1/1.2: outfit, hairstyle and render-style tools; server-side tool allowlist; resume after the editor reopens.
+- Build from my picture (reference beside the result each round, kept for Compare) and Describe my picture (coarse traits only).
+- Mature mode behind an 18+ consent gate, with the rules enforced in the server (README, Character mode).
+- Style guide: five styles built on the creator's own skills (sci-fi dropped, fantasy renamed rugged outdoors).
+- Also in 0.2.0: all r187 WebGL add-ons with Rapier physics, a warm sunset recipe, whole stages per call, the first-run
+  setup, Critique, Share this build, the cloud API key box and Compare two runs. See the root CHANGELOG.md.
+
+## 0.1.1 (2026-12-19)
+
+- Display name is now **three.js Local Agent Panel** (page title, header, README). Folder and file names are unchanged.
 
 - **Controls that are never backwards:** one action map for keyboard, mouse and gamepad (`game.actions()`), camera-relative
   movement (`game.moveVector( camera )`), in the panel and in exported games. All six mode rigs use it. A `controls` guide
@@ -27,10 +43,6 @@
 - Fix: orbit controls no longer re-aim the camera every frame in play mode, in the panel and in exports. Before, a
   game's camera script was undone each frame.
 - Exports set `window.__game` for automated playtests.
-
-## 0.1.1 (2026-12-19)
-
-- Display name is now **three.js Local Agent Panel** (page title, header, README). Folder and file names are unchanged.
 
 ## 0.1.0 (2026-12-19)
 

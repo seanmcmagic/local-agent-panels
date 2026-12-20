@@ -45,7 +45,9 @@ TOOL_LIST = [
      "inputSchema": {"type": "object", "properties": {}}},
     {"name": "skill", "description": agent.SKILL_DESC,
      "inputSchema": {"type": "object", "properties": {"name": {"type": "string"}}}},
-]
+] + [{"name": t["function"]["name"], "description": t["function"]["description"],
+      "inputSchema": t["function"]["parameters"]}
+     for t in agent.TOOLS if t["function"]["name"] in ("assets", "scatter", "frame_camera")]
 
 
 # --------------------------------------------------------------- MCP endpoint ----

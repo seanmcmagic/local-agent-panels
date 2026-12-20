@@ -60,6 +60,12 @@ wide shot. Scale it to 200 (2 km) and give cameras farClipPlane 1500; the fog ab
 horizon. (MEASURED 6000.7.1f1: scale 15 showed the corner, scale 200 did not; the Unreal panel found the
 same with a 1-2 km plane.)
 
+## Key, fill and rim
+The sun is the warm key light. A dark side facing the camera reads as a hole: add a cool fill, a second
+directional light from the opposite side, colour #9FB8FF, intensity 0.25 to 0.4, shadows off. For a
+subject that melts into the background add a rim light: a directional light from behind the subject
+(facing the camera), intensity 0.4 to 0.7, shadows off.
+
 ## Extra lights
 - Lamps, windows, screens: give the object a glow (create_object or modify_object "emission": "#FFCC66")
   and, if it should light its surroundings, add a point light just outside its mesh, not inside it

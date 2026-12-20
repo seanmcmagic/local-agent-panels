@@ -47,6 +47,7 @@ BG, SURF, HOVER, LINE = _c("#18181b"), _c("#232326"), _c("#2c2c2f"), _c("#38383a
 BORDER, FOCUS, TEXT, TEXT2 = _c("#52525b"), _c("#3985ee"), _c("#fafafa"), _c("#e4e4e7")
 MUTED, ACCENT, SEND, STOP = _c("#b4b4b5"), _c("#86b4f3"), _c("#2563d9"), _c("#dc3c3c")
 TINT, OK, ERR, ERRBG = _c("#1c2636"), _c("#65c5a2"), _c("#f58181"), _c("#2c1f21")
+WARN = _c("#f7be6c")
 
 QUICK = [
     ("list", "Scene: what's in this scene", "What's in this scene? Keep it short."),
@@ -63,7 +64,8 @@ EXAMPLES = [
      "Add a simple wooden table with four chairs around it on the floor, then look to check."),
 ]
 TOOL_ICON = {"run_python": "bolt", "get_scene": "list", "look": "eye", "read_log": "info-circle", "progress": "list",
-             "skill": "info-circle", "check": "box"}
+             "skill": "info-circle", "check": "box", "assets": "plus-circle", "scatter": "palette",
+             "frame_camera": "video"}
 
 UI = {"live": {}, "scroll": 0.0, "max_scroll": 0.0, "hits": [], "copied": (None, 0.0), "opened": set(), "handler": None}
 TEX = {}
@@ -83,6 +85,9 @@ def model_label():
             return "Claude"
         ver = ".".join(w for w in parts[1:] if w.isdigit())
         return ("Claude " + parts[0].capitalize() + (" " + ver if ver else "")).strip()
+    if STATE.get("demo"):
+        from . import agent_core as core
+        return core.t("demo_label") or "Demo"
     return agent.short_model(STATE["model"])
 
 
@@ -333,6 +338,11 @@ def _draw(ctx):
     items = layout_transcript(W, s, P)
     content_h = sum(h for h, _ in items)
     UI["max_scroll"] = max(0.0, content_h - view_h)
+    # the setup screen opens at its top (a chat opens at its newest message)
+    setup_on = not LOG and STATE.get("setup") and not STATE.get("demo")
+    if setup_on and not UI.get("setup_top"):
+        UI["scroll"] = UI["max_scroll"]
+    UI["setup_top"] = bool(setup_on)
     UI["scroll"] = min(UI["scroll"], UI["max_scroll"])
     # short chats hang from the top; long ones keep the newest message just above the composer.
     # UI["scroll"] is how far the wheel has moved back from the newest message.
@@ -353,7 +363,231 @@ def _draw(ctx):
     gpu.state.blend_set("NONE")
 
 
+def layout_setup(W, s, P):
+    """The first-run "Connect a model" screen (shared/agent-core/providers.json + prompts.json firstrun_*), drawn
+    in the empty chat when no model answers. Same steps and words as the three.js, Unity and Unreal panels."""
+    from . import agent_core as core
+    fr = core.first_run
+    prov = fr.providers() if fr else {"apps": [], "tiers": []}
+    t = core.t
+    inner = W - 2 * P
+    items = []
+
+    def para(body, size, col, indent=0.0, gap=6.0, prefix=""):
+        lines = wrap(body, size * s, inner - indent * s)
+        lh = size * 1.5 * s
+        h = len(lines) * lh + gap * s
+
+        def fn(y, cb, ct, lines=lines, lh=lh, h=h):
+            if prefix:
+                text(P, y + h - gap * s - lh + 4 * s, prefix, size * s, ACCENT)
+            for i, line in enumerate(lines):
+                text(P + indent * s, y + h - gap * s - (i + 1) * lh + 4 * s, line, size * s, col)
+        items.append((h, fn))
+
+    def head(y, cb, ct):
+        icon("link", P, y + 34 * s, 26 * s)
+        text(P, y + 8 * s, t("firstrun_title"), 17.9 * s, TEXT)
+    items.append((66 * s, head))
+    para(t("firstrun_intro"), 12, MUTED, gap=10)
+    tier = STATE.get("tier")
+    para(t("firstrun_step1"), 12.5, TEXT2, indent=18, prefix="1.")
+
+    def links(y, cb, ct):
+        x = P + 18 * s
+        for a in prov.get("apps", []):
+            label = t("firstrun_install", app=a["name"])
+            w = tw(label, 12 * s) + 40 * s
+            card(x, y + 4 * s, x + w, y + 30 * s, 8 * s, SURF, LINE)
+            icon("external-link", x + 8 * s, y + 9 * s, 16 * s)
+            text(x + 28 * s, y + 13 * s, label, 12 * s, ACCENT)
+            if y + 30 * s > cb and y < ct:
+                hit(x, y + 4 * s, x + w, y + 30 * s, "url", a["url"])
+            x += w + 8 * s
+    items.append((36 * s, links))
+    para(t("firstrun_step2", model=tier["model"]) if tier else t("firstrun_step2_unknown"), 12.5, TEXT2, indent=18,
+         prefix="2.")
+    para(t("firstrun_step3"), 12.5, TEXT2, indent=18, prefix="3.", gap=10)
+    g = STATE.get("gpu") or {}
+    para(t("firstrun_gpu", gpu=g["name"], vram=g["vram_gb"]) if g.get("name") else t("firstrun_gpu_unknown"),
+         12, TEXT2, gap=8)
+    for row in prov.get("tiers", []):
+        mine = bool(tier) and row.get("label") == tier.get("label")
+        kind = row.get("tested")
+        tested = (t("firstrun_tested_measured", test_pc=prov.get("test_pc", "")) if kind in ("measured", "family")
+                  else t("firstrun_tested_same_model") if kind == "same_model" else t("firstrun_untested"))
+        w = inner - 24 * s
+        # (lines, colour) blocks: the LM Studio pick, the Ollama pick, why, the extra note, then the honesty line
+        blocks = [(wrap(t("firstrun_lmstudio", name=row["lmstudio"]), 11 * s, w), TEXT2),
+                  (wrap(t("firstrun_ollama", name=row["ollama"]), 11 * s, w), TEXT2)]
+        if row.get("why"):
+            blocks.append((wrap(row["why"], 11 * s, w), MUTED))
+        if row.get("also"):
+            blocks.append((wrap(row["also"], 11 * s, w), TEXT2))
+        blocks.append((wrap(tested, 11 * s, w), OK if kind in ("measured", "family") else WARN))
+        n = sum(len(ls) for ls, _ in blocks)
+        h = (22 + 16 * n + 4 * len(blocks) + 12) * s
+
+        def tierc(y, cb, ct, row=row, mine=mine, blocks=blocks, h=h):
+            x0, x1, y0, y1 = P, W - P, y + 3 * s, y + h - 3 * s
+            card(x0, y0, x1, y1, 10 * s, SURF, ACCENT if mine else LINE)
+            top = y1 - 20 * s
+            text(x0 + 11 * s, top, row["label"], 12 * s, MUTED)
+            text(x0 + 11 * s + max(tw("24 GB or more ", 12 * s), 86 * s), top, row["model"], 12.5 * s, TEXT)
+            ly = top - 18 * s
+            for lines, col in blocks:
+                for line in lines:
+                    text(x0 + 11 * s, ly, line, 11 * s, col)
+                    ly -= 16 * s
+                ly -= 4 * s
+        items.append((h, tierc))
+
+    # the context-length notes fold away under "Settings tips"
+    def tips(y, cb, ct):
+        label = ("▾ " if UI.get("tips_open") else "▸ ") + t("firstrun_tips")
+        text(P, y + 8 * s, label, 12 * s, ACCENT)
+        if y + 26 * s > cb and y < ct:
+            hit(P, y, P + tw(label, 12 * s) + 10 * s, y + 26 * s, "fr_tips")
+    items.append((28 * s, tips))
+    if UI.get("tips_open"):
+        for a in prov.get("apps", []):
+            para(f"{a['name']}: {a['context']}", 11, MUTED, indent=12, gap=4)
+
+    def buttons(y, cb, ct):
+        x = P
+        busy = STATE.get("detecting")
+        for kind, label, ic, fill in (("fr_check", t("firstrun_checking") if busy else t("firstrun_check"), "refresh",
+                                       SEND), ("fr_demo", t("firstrun_demo"), "play", SURF)):
+            w = tw(label, 12.5 * s) + 44 * s
+            card(x, y + 6 * s, x + w, y + 38 * s, 10 * s, fill, None if fill is SEND else LINE)
+            icon(ic, x + 10 * s, y + 13 * s, 18 * s)
+            text(x + 34 * s, y + 17 * s, label, 12.5 * s, TEXT)
+            if y + 38 * s > cb and y < ct:
+                hit(x, y + 6 * s, x + w, y + 38 * s, kind)
+            x += w + 8 * s
+    items.append((48 * s, buttons))
+    if STATE.get("setup_retry"):
+        para(t("firstrun_still_none"), 12, WARN, gap=4)
+    para(t("firstrun_demo_note"), 11, MUTED, gap=4)
+    para(t("firstrun_other"), 11, MUTED, gap=4)
+    return items
+
+
 def layout_transcript(W, s, P):
+    """The transcript items (height, draw), newest last, plus the 'Waiting for the GPU' note under them."""
+    items = list(_layout_transcript(W, s, P))
+    item = share_item(W, s, P)
+    if item:
+        items.append(item)
+    item = critique_item(W, s, P)
+    if item:
+        items.append(item)
+    g = STATE.get("gpu_lock") or {}
+    if g.get("held"):
+        from . import agent_core as core
+        glines = wrap(core.t("gpu_wait", holder=g.get("holder") or "?", since=g.get("since") or "?"), 12 * s, W - 2 * P - 20 * s)
+
+        def gpu_wait(y, cb, ct, glines=glines):
+            h = 12 * s + len(glines) * 17 * s
+            card(P, y, W - P, y + h, 8 * s, (WARN[0] * 0.18, WARN[1] * 0.18, WARN[2] * 0.18, 1.0))
+            for i, l in enumerate(glines):
+                text(P + 10 * s, y + 10 * s + (len(glines) - 1 - i) * 17 * s, l, 12 * s, WARN)
+        items.append((20 * s + len(glines) * 17 * s, gpu_wait))
+    return items
+
+
+def share_item(W, s, P):
+    """'Share this build' + 'include the full run log' under the last reply of a finished run (agent.share_build)."""
+    runs = STATE.get("runs") or []
+    if STATE["busy"] or not LOG or not runs or not runs[-1].get("ok") or STATE.get("demo"):
+        return None
+    msg = UI.get("share_msg") or ""
+    mlines = wrap(msg, 11 * s, W - 2 * P) if msg else []
+    h = 34 * s + len(mlines) * 15 * s
+
+    def draw(y, cb, ct):
+        top = y + h
+        bx0, by1 = P, top - 4 * s
+        label = "Share this build"
+        bx1 = bx0 + 34 * s + tw(label, 12 * s)
+        card(bx0, by1 - 28 * s, bx1, by1, 8 * s, SURF, BORDER)
+        icon("share", bx0 + 8 * s, by1 - 23 * s, 18 * s)
+        text(bx0 + 30 * s, by1 - 18 * s, label, 12 * s, TEXT)
+        hit(bx0, by1 - 28 * s, bx1, by1, "share")
+        cx = bx1 + 12 * s
+        icon("box-on" if UI.get("share_log") else "box-off", cx, by1 - 22 * s, 16 * s)
+        lab = "include the full run log"
+        text(cx + 20 * s, by1 - 18 * s, lab, 11 * s, MUTED)
+        hit(cx, by1 - 28 * s, cx + 24 * s + tw(lab, 11 * s), by1, "share_log")
+        if (STATE.get("runs") or [{}])[-1].get("critique"):
+            cx2 = cx + 34 * s + tw(lab, 11 * s)
+            icon("box-on" if UI.get("share_crit") else "box-off", cx2, by1 - 22 * s, 16 * s)
+            text(cx2 + 20 * s, by1 - 18 * s, "include the critique", 11 * s, MUTED)
+            hit(cx2, by1 - 28 * s, cx2 + 24 * s + tw("include the critique", 11 * s), by1, "share_crit")
+        col = OK if msg.startswith("Saved") else ERR if msg else MUTED
+        for i, l in enumerate(mlines):
+            text(P, by1 - 44 * s - i * 15 * s, l, 11 * s, col)
+    return (h, draw)
+
+
+def critique_item(W, s, P):
+    """'Critique' under a finished run: a friendly review by the panel's local model (agent.critique_last), its three
+    parts, and 'Add to proposed lessons' for the guide idea. Same words as the other panels (prompts.json critique_*)."""
+    from . import agent_core as core
+    runs = STATE.get("runs") or []
+    if STATE["busy"] or not LOG or not runs or not runs[-1].get("ok") or STATE.get("demo") or core.critique is None:
+        return None
+    c = runs[-1].get("critique")
+    inner = W - 2 * P - 24 * s
+    rows = []        # (text, size, colour, indent)
+    if UI.get("crit_busy"):
+        rows.append((core.t("critique_working", model=agent.short_model(STATE.get("model") or "") or "the local model"), 11, MUTED, 0))
+    elif UI.get("crit_err"):
+        rows.append(("The critique failed: " + UI["crit_err"], 11, ERR, 0))
+    if c:
+        rows.append((f"{core.t('critique_reviewer')}: {c['reviewer']['model']} ({c['reviewer']['where']}) · "
+                     f"{(c.get('sent') or {}).get('pictures', 0)} picture, {(c.get('sent') or {}).get('steps', 0)} steps sent", 11, MUTED, 0))
+        if c.get("ok"):
+            for key, items in (("critique_worked", c["worked"]), ("critique_next", c["next"]), ("critique_guide", [c["guide"]])):
+                rows.append((core.t(key), 12, TEXT, 0))
+                rows += [("• " + t, 11.5, TEXT2, 8) for t in items]
+        else:
+            rows.append((core.t("critique_unshaped"), 11, MUTED, 0))
+            rows += [(l, 11, TEXT2, 0) for l in (c.get("raw") or "").splitlines()[:30] if l.strip()]
+        rows.append((core.t("critique_note"), 10.5, MUTED, 0))
+    lines = []
+    for t_, size, col, ind in rows:
+        lines += [(l, size, col, ind) for l in wrap(t_, size * s, inner - ind * s)]
+    can_add = bool(c and c.get("ok") and not UI.get("crit_added"))
+    h = 40 * s + sum(16 * s for _ in lines) + (34 * s if can_add else 0) + (12 * s if c else 0)
+
+    def draw(y, cb, ct):
+        top = y + h
+        bx0, by1 = P, top - 4 * s
+        label = ("Critique again" if c else core.t("critique_button")) if not UI.get("crit_busy") else core.t("critique_button")
+        bx1 = bx0 + 34 * s + tw(label, 12 * s)
+        card(bx0, by1 - 28 * s, bx1, by1, 8 * s, SURF, BORDER)
+        icon("i-eye", bx0 + 8 * s, by1 - 23 * s, 18 * s)
+        text(bx0 + 30 * s, by1 - 18 * s, label, 12 * s, MUTED if UI.get("crit_busy") else TEXT)
+        if not UI.get("crit_busy"):
+            hit(bx0, by1 - 28 * s, bx1, by1, "critique")
+        ly = by1 - 48 * s
+        if c:
+            card(P, y + (34 * s if can_add else 4 * s), W - P, ly + 14 * s, 10 * s, SURF, LINE)
+        for l, size, col, ind in lines:
+            text(P + 12 * s + ind * s, ly, l, size * s, col)
+            ly -= 16 * s
+        if can_add:
+            lab = core.t("critique_add_lesson")
+            x1 = P + 32 * s + tw(lab, 11.5 * s)
+            card(P, y + 4 * s, x1, y + 28 * s, 8 * s, SURF, BORDER)
+            icon("plus", P + 7 * s, y + 8 * s, 16 * s)
+            text(P + 27 * s, y + 11 * s, lab, 11.5 * s, ACCENT)
+            hit(P, y + 4 * s, x1, y + 28 * s, "crit_lesson")
+    return (h, draw)
+
+
+def _layout_transcript(W, s, P):
     """[(height, draw(y_bottom, clip_bottom, clip_top))] top to bottom."""
     items = []
     f, lh = 13 * s, 19 * s
@@ -362,6 +596,17 @@ def layout_transcript(W, s, P):
     def visible(y0, y1, cb, ct):
         return y1 > cb and y0 < ct
 
+    if not LOG and STATE.get("setup") and not STATE.get("demo"):
+        return layout_setup(W, s, P)
+    if (not LOG and not STATE.get("demo") and prefs().backend == "LOCAL" and not STATE.get("setup")
+            and (STATE["online"] is None or STATE.get("detecting")) and not STATE.get("setup_retry")):
+        from . import agent_core as core
+        look = core.t("firstrun_looking") or "Looking for a model…"
+
+        def looking(y, cb, ct):
+            icon("sparkles", W / 2 - 14 * s, y + 60 * s, 28 * s)
+            text(W / 2 - tw(look, 12.5 * s) / 2, y + 30 * s, look, 12.5 * s, MUTED)
+        return [(110 * s, looking)]
     if not LOG:
         model = model_label()
 
@@ -373,6 +618,12 @@ def layout_transcript(W, s, P):
                                           inner - 20 * s)):
                 text(W / 2 - tw(line, 12 * s) / 2, y + 62 * s - i * 18 * s, line, 12 * s, MUTED)
         items.append((170 * s, empty))
+        if STATE.get("found"):
+            found = STATE["found"]
+
+            def fnd(y, cb, ct, found=found):
+                text(W / 2 - min(tw(found, 12 * s), inner) / 2, y + 8 * s, ellipsize(found, 12 * s, inner), 12 * s, OK)
+            items.append((26 * s, fnd))
         for ic, label, prompt in EXAMPLES:
             def ex(y, cb, ct, ic=ic, label=label, prompt=prompt):
                 x0, x1, y0, y1 = P, W - P, y + 4 * s, y + 40 * s
@@ -503,8 +754,9 @@ def mode_card_item(W, s, P):
         tw_ = (iw - gap) / 2
         for i, mid in enumerate(modes.ORDER):
             mm = modes.MODES[mid]
-            tx0 = x0 + pad + i * (tw_ + gap)
-            ty1, ty0 = cy, cy - tile_h
+            tx0 = x0 + pad + (i % 2) * (tw_ + gap)
+            ty1 = cy - (i // 2) * (tile_h + gap)
+            ty0 = ty1 - tile_h
             on = mid == card_["pick"]
             card(tx0, ty0, tx0 + tw_, ty1, 9 * s, TINT if on else BG, ACCENT if on else LINE, 2 if on else 1)
             icon(("a-" if on else "i-") + mm["icon"], tx0 + 10 * s, ty0 + 17 * s, 18 * s)
@@ -514,7 +766,8 @@ def mode_card_item(W, s, P):
                 icon("check", tx0 + tw_ - 22 * s, ty1 - 22 * s, 14 * s)
             if vis(ty0, ty1):
                 hit(tx0, max(ty0, cb), tx0 + tw_, min(ty1, ct), "mode_pick", mid)
-        cy -= tile_h + 8 * s
+        n_rows = (len(modes.ORDER) + 1) // 2
+        cy -= n_rows * tile_h + (n_rows - 1) * gap + 8 * s
         for line in later:
             cy -= 15 * s
             text(x0 + pad, cy, line, 11 * s, MUTED)
@@ -613,10 +866,62 @@ def do_action(action, arg):
         bpy.ops.wm.path_open(filepath=arg)
     elif action in ("mode_go", "mode_always"):
         agent.confirm_mode(always=action == "mode_always")
+    elif action == "url":
+        bpy.ops.wm.url_open(url=arg)
+    elif action == "share_log":
+        UI["share_log"] = not UI.get("share_log")
+    elif action == "share_crit":
+        UI["share_crit"] = not UI.get("share_crit")
+    elif action == "critique":
+        start_critique()
+    elif action == "crit_lesson":
+        c = (STATE.get("runs") or [{}])[-1].get("critique") or {}
+        store = agent.lesson_store()
+        if store and c.get("guide"):
+            store.add(c["guide"], "blender", f"critique by {c['reviewer']['model']}, {c.get('at', '')[:10]}")
+            UI["crit_added"] = True
+    elif action == "share":
+        try:
+            r = agent.share_build(include_log=bool(UI.get("share_log")), include_critique=bool(UI.get("share_crit")))
+        except Exception as e:
+            r = {"ok": False, "leaks": [f"{type(e).__name__}: {e}"]}
+        UI["share_msg"] = (f"Saved a build card: {r['dir'].replace(os.path.expanduser('~'), '~')} (card.json and picture.jpg"
+                           f"{', run-log.json' if UI.get('share_log') else ''}). "
+                           "To add it to the gallery, see gallery/README.md." if r.get("ok") else "Not saved: " + "; ".join(r.get("leaks") or []))
+    elif action == "fr_tips":
+        UI["tips_open"] = not UI.get("tips_open")
+    elif action == "fr_check":
+        STATE["setup_retry"] = True
+        STATE.update(model="", n_ctx=0, online=None)
+        agent.check_online()
+    elif action == "fr_demo":
+        agent.start_demo()
     elif action == "copy":
         idx, body = arg
         bpy.context.window_manager.clipboard = body
         UI["copied"] = (idx, time.time() + 1.5)
+
+
+def start_critique(picture=None):
+    """Take the viewport picture here (main thread), then ask the reviewer in a thread so Blender stays responsive."""
+    import threading
+    UI.update(crit_busy=True, crit_err="", crit_added=False)
+    try:
+        if picture is None and not bpy.app.background:
+            picture = agent.t_look(768)
+    except Exception:
+        picture = None
+    objects = len([o for o in bpy.data.objects if o.users_scene])
+
+    def work():
+        try:
+            r = agent.critique_last(picture, objects)
+            if not r.get("ok"):
+                UI["crit_err"] = r.get("error") or "no reply"
+        except Exception as e:
+            UI["crit_err"] = f"{type(e).__name__}: {e}"
+        UI["crit_busy"] = False
+    threading.Thread(target=work, daemon=True).start()
 
 
 def click(x, y):
@@ -725,9 +1030,12 @@ class MCP_PT_settings(Panel):
         else:
             from . import agent_core as core
             models = core.profiles().get("models") or []
+            probe_ports([m.get("port") for m in models])
+            # Measured on the test PC: elsewhere only the ones running here are worth listing.
+            own = bool(core.first_run and core.first_run.providers().get("has_local"))
+            models = [m for m in models if own or UI["live"].get(m.get("port"))]
             if models:
-                col.label(text="Local model (measured profiles)")
-                probe_ports([m.get("port") for m in models])
+                col.label(text="Local model (measured profiles)" if own else "Running here (measured on the test PC)")
                 box = col.box().column(align=True)
                 for m in models:
                     url = f"http://127.0.0.1:{m.get('port')}/v1"
@@ -738,7 +1046,7 @@ class MCP_PT_settings(Panel):
                     op.model_id = m.get("id", "")
                     tok = m.get("tok_s")
                     row.label(text=f":{m.get('port')}" + (f"  {tok} tok/s" if tok else ""))
-                col.label(text="● = running. The panel never starts a model; use the start scripts.", icon="INFO")
+                col.label(text="● = running. The panel never starts a model.", icon="INFO")
             col.label(text="Model: " + (STATE["model"] or "(not connected)"))
             col.prop(p, "server", text="Server")
             col.prop(p, "thinking")
@@ -750,6 +1058,8 @@ class MCP_PT_settings(Panel):
                       "Working context: the server's window (unknown yet)")
         col.prop(p, "default_mode")
         col.prop(p, "asset_folder")
+        col.prop(p, "asset_cache")
+        col.prop(p, "follow_view")
         col.prop(p, "look_check")
         col.prop(p, "allow_system")
         col.prop(p, "auto_open")
@@ -781,10 +1091,18 @@ class MCP_Prefs(AddonPreferences):
     default_mode: EnumProperty(name="Build mode", default="ask", items=[
         ("ask", "Ask when the request doesn't say", "Show the 'Which kind of build?' card"),
         ("scene", "Scene", "General scenes: build and light"),
-        ("game_asset", "Game asset (GLB for three.js)", "One asset under the triangle budget, exported to GLB")])
+        ("game_asset", "Game asset (GLB for three.js)", "One asset under the triangle budget, exported to GLB"),
+        ("environment", "Environment", "A whole place: ground, sky, real assets, scatter, camera, GLB")])
+    asset_cache: StringProperty(name="Downloaded assets", subtype="DIR_PATH", default="",
+                                description="Where Poly Haven downloads are kept. Empty = Documents/Blender Assets/"
+                                            "Poly Haven")
+    follow_view: BoolProperty(name="Follow the build", default=True,
+                              description="Environment mode: after each step the viewport frames the whole scene "
+                                          "and shows image textures, so you can watch it grow")
 
     def draw(self, ctx):
-        for p in ("backend", "server", "thinking", "context_preset", "default_mode", "asset_folder", "claude_model",
+        for p in ("backend", "server", "thinking", "context_preset", "default_mode", "asset_folder", "asset_cache",
+                  "follow_view", "claude_model",
                   "allow_system", "auto_open"):
             self.layout.prop(self, p)
 
@@ -883,6 +1201,14 @@ def watch():
         if a and time.time() - STATE["checked"] > 15:
             STATE["checked"] = time.time()
             agent.check_online()
+    # "Waiting for the GPU" (shared/agent-core first_run.gpu_lock): a small file read every 5 s
+    from . import agent_core as core
+    if core.first_run and time.time() - UI.get("gpu_checked", 0) > 5:
+        UI["gpu_checked"] = time.time()
+        try:
+            STATE["gpu_lock"] = core.first_run.gpu_lock()
+        except Exception:
+            STATE["gpu_lock"] = None
     return 0.15
 
 

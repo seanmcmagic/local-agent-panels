@@ -44,7 +44,12 @@ for o in bpy.context.scene.objects:
 ```
 
 ## Make it read well in a game (from the 12-19 crate run)
-- Close every side the player can see: a crate needs its lid and bottom, not just four walls.
+- Close every side the player can see: a crate needs its lid and bottom, not just four walls. Planks
+  must cover each side (4-6 planks edge to edge, small gaps), not three thin slats with air between:
+  the 12-20 Qwen crate was 70% open on every side and read as an empty frame. The panel measures how
+  closed each side is when the request names a crate, box, chest or cabinet.
+- Put a dark inner box just inside the walls (2-3 cm in, near-black brown, roughness 1): the small gaps
+  between planks then show shadow instead of the ground behind (all four Claude crates on 12-20 did).
 - Let parts overlap a little (walls 1-2 cm into the corner posts) or join them; butted edges leave
   black gaps that show in the render.
 - One flat colour looks like plastic. Give planks two or three Principled colours that differ slightly

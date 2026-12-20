@@ -1,0 +1,33 @@
+{
+ "_about": "Seed lessons shipped with the panels: guide or check ideas, each with where it came from. All start as proposed and untested; a lesson becomes proven only on the user's PC, after a rerun with it and a side-by-side look in Compare runs (shared/agent-core/critique.mjs). Nothing is added to the shipped guides automatically.",
+ "lessons": [
+  {
+   "id": "seed-hero-shot",
+   "panel": "threejs",
+   "status": "proposed",
+   "text": "Before your last look, choose the camera yourself: about 1.5 to 2 times the subject's height away, slightly above it, with the subject on a third of the frame, and pass camera_position and camera_target to look.",
+   "source": "Claude vs Qwen reference runs, 2026-12-20: every Claude look in three.js chose a low hero shot; Qwen took the default framing."
+  },
+  {
+   "id": "seed-sunset-sky",
+   "panel": "threejs",
+   "status": "proposed",
+   "text": "For a sunset, use a gradient sky dome with a sun disc and a bright streak of sunlight on the water, not fog and a flat background colour.",
+   "source": "Claude vs Qwen reference runs, 2026-12-20: Claude built a sky dome, sun disc and water streak; one Qwen run was washed out by orange fog."
+  },
+  {
+   "id": "seed-inner-box",
+   "panel": "blender",
+   "status": "proposed",
+   "text": "For a crate or box made of planks, put a dark inner box just inside the planks, so no gap between them shows through.",
+   "source": "Claude vs Qwen reference runs, 2026-12-20: all 4 Claude crates did this; a Qwen crate showed black gaps at the corners."
+  },
+  {
+   "id": "seed-look-vs-numbers",
+   "panel": "all",
+   "status": "proposed",
+   "text": "In your final reply, say which things you checked by looking at the result and which only by reading numbers.",
+   "source": "Claude vs Qwen reference runs, 2026-12-20: Fable said it saw the crate only in grey Solid shading, so its colours were unchecked by eye."
+  }
+ ]
+}

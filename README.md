@@ -9,8 +9,9 @@ The panels follow the design of the agent panel in Artokun's
 [comfyui-mcp](https://github.com/artokun/comfyui-mcp) (MIT): a chat column on the left, each tool call a small card,
 the app's own viewport on the right.
 
-**v0.1.1.** v0.1.0 was the first public release; v0.1.1 adds a [Windows desktop app](#desktop-app-windows) for the
-three.js panel. Young software, tested on one Windows 11 machine. Read
+**v0.2.0.** v0.1.0 was the first public release and v0.1.1 added a [Windows desktop app](#desktop-app-windows) for
+the three.js panel. v0.2.0 adds a first-run setup in every panel, Critique, Share this build and new tools in all four
+panels ([CHANGELOG.md](CHANGELOG.md)). Young software, tested on one Windows 11 machine. Read
 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) before you rely on it.
 
 | Panel | Folder | App | Status |
@@ -41,9 +42,22 @@ its scenes are blockier and it makes the same few mistakes (axes, skies, cameras
 panels now catch those. What you get is an agent that costs nothing per run, works offline, and can be watched
 step by step, which also makes it a good test bed for agent loops.
 
+## Never run a local model before?
+
+Start with **[docs/FIRST_RUN.md](docs/FIRST_RUN.md)**: what to download (LM Studio or Ollama, and a model sized to
+your graphics card), what you will see, and a short video of each panel's first run. Every panel looks for
+LM Studio, Ollama and llama.cpp by itself when it opens, shows a "Connect a model" screen when none answers, and has
+a **Try it without a model** demo so the first minute always works.
+
+Models can also review each other's builds: see **[docs/CRITIQUE.md](docs/CRITIQUE.md)** (a friendly critique, and lessons
+that count as proven only after a rerun).
+
+[![The three.js panel's first run: no model, the Connect a model screen, the scripted demo, then Check again connects](docs/first-run/threejs_setup.jpg)](docs/first-run/threejs_firstrun.mp4)
+
 ## Quick start (three.js, about 5 minutes)
 
-1. Start a model server with tool calling. With [llama.cpp](https://github.com/ggml-org/llama.cpp):
+1. Start a model server with tool calling: LM Studio or Ollama ([docs/FIRST_RUN.md](docs/FIRST_RUN.md) has the
+   steps), or [llama.cpp](https://github.com/ggml-org/llama.cpp):
 
    ```sh
    llama-server -m your-model.gguf --port 8080 --jinja -c 65536
@@ -61,8 +75,11 @@ step by step, which also makes it a good test bed for agent loops.
 
 3. Type *"Make a small island with a lighthouse at sunset."*
 
-Blender, Unity and Unreal each have an install section in their README. They all default to
-`http://127.0.0.1:8080/v1`.
+   No model yet? The panel shows how to get one, and **Try it without a model** runs a scripted demo.
+
+Blender, Unity and Unreal each have an install section in their README. The three.js, Blender and Unity panels
+look for LM Studio (port 1234), Ollama (11434) and llama.cpp (8080) on their own; Unreal defaults to
+`http://127.0.0.1:8080/v1` and gets the same first-run screen.
 
 ## Desktop app (Windows)
 
@@ -70,12 +87,12 @@ Rather have an app than a browser tab? [`threejs-desktop/`](threejs-desktop) is 
 window, with its server built in, so you don't need Node installed.
 
 1. From the [Releases page](https://github.com/seanmcmagic/local-agent-panels/releases), download
-   `threejs-local-agent-panel-0.1.1-setup.exe` (an installer, recommended) or
-   `threejs-local-agent-panel-0.1.1-portable.exe` (a single file you don't install; it unpacks itself on every
+   `threejs-local-agent-panel-0.2.0-setup.exe` (an installer, recommended) or
+   `threejs-local-agent-panel-0.2.0-portable.exe` (a single file you don't install; it unpacks itself on every
    launch, so it takes about 20 seconds to open).
 2. **The exes are not code-signed, so Windows SmartScreen will warn you** ("Windows protected your PC"). Click
    **More info**, then **Run anyway**. The release notes list each file's SHA-256 if you want to check your download.
-3. Start a model server as in step 1 above and pick it from the panel's model chip.
+3. Start a model server as in step 1 above. The app finds LM Studio, Ollama or llama.cpp by itself; anything else, pick from the panel's model chip.
 
 The app keeps exports and models in `Documents\three.js Local Agent Panel\`. It uses port 8870, or the first
 free port from 8871 to 8879. Run it once at a time; opening it again brings the open window to the front.
@@ -127,7 +144,9 @@ scene to Anthropic, so the panels show a consent card first.
 
 ## Contributing
 
-Issues and PRs welcome, especially runs on other cards and models. Two conventions:
+Issues and PRs welcome, especially runs on other cards and models. Built something? Press **Share this build**
+and send it to the [gallery](gallery/README.md) ([how](CONTRIBUTING.md#submitting-a-build-to-the-gallery)).
+Two conventions:
 
 - **If a tool can return an empty result, it must say why.** An empty list that looks like a real one gets believed.
 - **Write down what broke, not what you hope works.** Known issues and fix records are the point of this repo.

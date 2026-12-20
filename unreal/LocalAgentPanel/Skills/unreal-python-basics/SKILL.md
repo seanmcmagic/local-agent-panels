@@ -99,3 +99,41 @@ for a in gone:
 print("removed", len(gone))
 # expect: removed 2
 ```
+
+
+## Traps the model hit in the panel's own runs (lighthouse runs 3-7, from its own progress notes)
+Each row cost the model at least one failed run_python. Use the right-hand call the first time.
+
+| Wrong (does not exist or fails in 5.9) | Right |
+|---|---|
+| `a.actor_label`, `eas.get_actor_from_name(...)`, `EditorLevelLibrary.get_editor_actor` | loop `eas.get_all_level_actors()` and compare `a.get_actor_label()` |
+| `unreal.SkyLightActor`, `unreal.DirectionalLightActor` | `isinstance(a, unreal.SkyLight)`, `isinstance(a, unreal.DirectionalLight)` |
+| `a.get_class().__name__` | `a.get_class().get_name()` |
+| `a.find_component_by_class(...)`, `comp.materials`, `comp.material` | `a.get_components_by_class(unreal.StaticMeshComponent)` (a list), `comp.get_materials()` |
+| `comp.set_material(mat, 0)` | `comp.set_material(0, mat)` (slot first) |
+| `mel.create_material_instance(...)`, `create_dynamic_material` | `AssetToolsHelpers.get_asset_tools().create_asset(name, folder, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())` |
+| `mat.create_expression(...)`, `mel.get_material_expression` | `mel.create_material_expression(mat, unreal.MaterialExpressionX, x, y)` |
+| a colour through `..._texture_parameter_value` | `mel.set_material_instance_vector_parameter_value(mi, name, unreal.LinearColor(...))` |
+| `spawn_actor_from_class(cls, loc, None)` | leave rotation out, or pass `unreal.Rotator(roll=0, pitch=0, yaw=0)` |
+| `unreal.Color.LinearColor` | `unreal.LinearColor(r, g, b, 1.0)` |
+| `fc.set_fog_intensity`, `set_height_fog_density` | `fc.set_fog_density`, `fc.set_fog_height_falloff` |
+| sun intensity set on the actor | `sun.get_component_by_class(unreal.DirectionalLightComponent).set_intensity(lux)` |
+| moving a camera's component to aim it | rotate the CameraActor itself (`set_actor_rotation`) and look with `camera=<its label>` |
+
+```python
+import unreal
+eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+mel = unreal.MaterialEditingLibrary
+suns = [a for a in eas.get_all_level_actors() if isinstance(a, unreal.DirectionalLight)]
+rock = eas.spawn_actor_from_class(unreal.StaticMeshActor, unreal.Vector(300, 0, 20), unreal.Rotator(roll=0, pitch=0, yaw=30))
+rock.static_mesh_component.set_static_mesh(unreal.load_asset("/Engine/BasicShapes/Sphere"))
+rock.set_actor_label("TrapRock")
+comps = rock.get_components_by_class(unreal.StaticMeshComponent)
+path = "/Game/LocalAgent/Materials/MI_TrapRock"
+mi = unreal.load_asset(path) if unreal.EditorAssetLibrary.does_asset_exist(path) else unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+    "MI_TrapRock", "/Game/LocalAgent/Materials", unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+mel.set_material_instance_parent(mi, unreal.load_asset("/Engine/BasicShapes/BasicShapeMaterial"))
+comps[0].set_material(0, mi)
+print("traps", len(comps), rock.get_class().get_name(), comps[0].get_materials()[0].get_name(), round(rock.get_actor_rotation().yaw))
+# expect: traps 1 StaticMeshActor MI_TrapRock 30
+```

@@ -1,0 +1,43 @@
+{
+  "format": "local-agent-panels/build-card@1",
+  "title": "Lighthouse island at sunset",
+  "prompt": "Make a small island with a lighthouse at sunset.",
+  "date": "2026-12-20",
+  "engine": {
+    "name": "three.js",
+    "version": "r187"
+  },
+  "panel": {
+    "name": "threejs",
+    "version": "0.1.1"
+  },
+  "model": {
+    "name": "Qwen4-35B-A3B (IQ3_XXS)",
+    "where": "local",
+    "provider": "llama.cpp-compatible server (Strata)",
+    "settings": {
+      "context": 65536,
+      "thinking": false,
+      "temperature": 0.6,
+      "preset": "medium"
+    }
+  },
+  "numbers": {
+    "rounds": 12,
+    "seconds": 27,
+    "tool_calls": 22,
+    "errors": 0,
+    "objects": 41
+  },
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "vram_gb": 16,
+    "ram_gb": 64
+  },
+  "credits": [],
+  "notes": "Run 2 of 3 on 2026-12-20 (docs/LOCAL_AGENTS.md); the README demo clip is this run (threejs/shots/release-demos/lighthouse_qwen4_realtime.mp4). Picture: a frame of that clip, viewport only. Decode 206 tok/s median.",
+  "files": {
+    "picture": "picture.jpg"
+  },
+  "approved": false
+}

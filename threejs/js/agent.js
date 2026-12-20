@@ -10,10 +10,11 @@ export const SYSTEM = [
 	'You are the agent inside a three.js scene builder. The user watches the scene appear live and may not be technical.',
 	'You build the scene with tools. Units are metres, Y is up, the ground is y = 0, rotations are in degrees.',
 	'Shapes are centred on their position: a box of height h resting on the ground has y = h/2 (or pass on_ground: true).',
-	'Prefer add_object and modify_object; use run_js only for what they cannot do (many repeated objects, custom shapes), batching a whole step into one call.',
+	'Build a whole stage per call: one run_js per stage with all of that stage\'s objects (up to about 150 lines). Use add_object or modify_object only for a single quick fix.',
 	'Start with get_scene. Give every object a unique descriptive name. The scene already has soft ambient light from an environment map; add a directional_light for shadows and mood if the scene needs it.',
 	'Before each batch of tool calls, write ONE short plain-English sentence for the user about what you are making next (for example: "Now the lighthouse tower, white with red stripes."). No code, tool names or coordinates in these sentences.',
-	'Call look to check your work, fix what is wrong, then reply with one or two short sentences saying what you built.',
+	'Call look to check your work and fix what is wrong, including the warnings look returns. Your last look is the hero shot: camera low (look with camera_position), the subject filling about half the picture (subject_share 0.4 to 0.6).',
+	'Then reply in two or three short sentences: what you built, what you checked by looking at the picture, and what you only checked by numbers (positions, counts) without seeing it.',
 	'If it is a game, play it yourself with game action "playtest" after each gameplay stage and fix what you saw. When unsure of a three.js class or property, use the docs tool.',
 	'Guides: call skill(name) to read one before building something you are unsure about. Available:',
 ].join( ' ' );
@@ -225,7 +226,7 @@ export class Agent {
 	 * @param {object} [o]
 	 * @param {string} [o.display]  what the chat shows (defaults to text)
 	 */
-	async run( text, { display } = {} ) {
+	async run( text, { display, image } = {} ) {
 
 		if ( this.busy ) throw new Error( 'already running' );
 		const s = this.settings();
@@ -237,9 +238,11 @@ export class Agent {
 		if ( ! s.continuing ) this.requests.push( text );
 		this.lastError = null; this.progressRound = this.progressRound ?? 0;
 		const notes = this.pendingNotes.splice( 0 );
-		this.messages.push( { role: 'user', content: notes.length ? `(${ notes.join( ' ' ) })\n\n${ text }` : text } );
+		const said = notes.length ? `(${ notes.join( ' ' ) })\n\n${ text }` : text;
+		// A reference picture the user attached (Character mode "Build from my picture"): sent once, with the request.
+		this.messages.push( { role: 'user', content: image ? [ { type: 'text', text: said }, { type: 'text', text: 'Reference picture from the user (build the character by eye from it):' }, { type: 'image_url', image_url: { url: image } } ] : said } );
 		this.ui.turnStart?.();
-		const run = { request: text, started: new Date().toISOString(), rounds: [], ok: false };
+		const run = { request: text, started: new Date().toISOString(), rounds: [], ok: false, ...( this.runTags?.() || {} ) };
 		const stall = {}; // stage-stall guard state for this request (shared/agent-core LESSONS #10)
 		this.log.push( run );
 		const t0 = performance.now();
@@ -311,6 +314,7 @@ export class Agent {
 						if ( ! tool ) throw new Error( `Unknown tool "${ name }". Tools: ${ Object.keys( this.byName ).join( ', ' ) }` );
 						if ( args.__bad_json ) throw new Error( 'The arguments were not valid JSON: ' + shortJSON( args.__bad_json, 200 ) );
 						out = await tool.run( args );
+						if ( typeof out === 'string' || out == null ) out = { text: String( out ?? '' ) }; // a tool may return plain text
 						this.ui.toolEnd( handle, { ok: true, text: out.text, image: out.image } );
 						if ( out.image ) images.push( out.image );
 

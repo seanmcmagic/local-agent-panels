@@ -31,7 +31,7 @@ namespace ClaudePanel
         }
     }
 
-    public class LocalPanelWindow : EditorWindow
+    public partial class LocalPanelWindow : EditorWindow
     {
         [MenuItem("Window/Unity Local MCP Panel")]
         public static void Open()
@@ -156,10 +156,16 @@ namespace ClaudePanel
             head.style.paddingLeft = head.style.paddingRight = 12;
             head.style.paddingTop = 9; head.style.paddingBottom = 7;
             head.style.borderBottomWidth = 1; head.style.borderBottomColor = Line;
-            var title = new Label("unity-mcp") { style = { color = Text, unityFontStyleAndWeight = FontStyle.Bold, fontSize = 15 } };
-            var sub = new Label("local") { style = { color = AccentInk, fontSize = 15, unityFontStyleAndWeight = FontStyle.Bold, marginLeft = 4 } };
+            head.style.flexShrink = 0;   // a tall setup screen must scroll under the header, never squash it
+            // "Unity Local MCP Panel", styled like the other panels: the product word in the accent colour
+            var title = new Label("Unity") { style = { color = Text, unityFontStyleAndWeight = FontStyle.Bold, fontSize = 15 } };
+            var sub = new Label("Local") { style = { color = AccentInk, fontSize = 15, unityFontStyleAndWeight = FontStyle.Bold, marginLeft = 4 } };
+            var tail = new Label("MCP Panel") { style = { color = Text, fontSize = 15, unityFontStyleAndWeight = FontStyle.Bold, marginLeft = 4, flexShrink = 0 } };
             head.Add(title);
             head.Add(sub);
+            head.Add(tail);
+            // a narrow column drops "MCP Panel" rather than pushing the status pill off the edge (as Blender does)
+            head.RegisterCallback<GeometryChangedEvent>(e => tail.style.display = e.newRect.width < 330 ? DisplayStyle.None : DisplayStyle.Flex);
             head.Add(new VisualElement { style = { flexGrow = 1 } });
             var pill = new Button(ToggleSettings) { tooltip = "Connection and settings" };   // as in ComfyUI, the pill IS the settings button
             Plain(pill);
@@ -313,7 +319,7 @@ namespace ClaudePanel
             chip.style.height = 30; chip.style.paddingLeft = 7; chip.style.paddingRight = 7;
             chip.style.flexShrink = 1; chip.style.minWidth = 0;
             Round(chip, 6);
-            _modelName = new Label("local model") { style = { color = Text, fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, overflow = Overflow.Hidden, flexShrink = 1, textOverflow = TextOverflow.Ellipsis } };
+            _modelName = new Label("Local model") { style = { color = Text, fontSize = 12, unityFontStyleAndWeight = FontStyle.Bold, overflow = Overflow.Hidden, flexShrink = 1, textOverflow = TextOverflow.Ellipsis } };
             _modelDim = new Label("") { style = { color = Muted, fontSize = 12, marginLeft = 5, flexShrink = 0 } };
             var caret = Pi(PiAngleDown, 10, Muted);
             caret.style.marginLeft = 5;
@@ -500,7 +506,7 @@ namespace ClaudePanel
             _pill.text = on == true ? "connected" : on == false ? "offline" : "connecting…";
             _pillBox.tooltip = _pill.text;
             _pillDot.style.backgroundColor = on == true ? Good : on == false ? Bad : Warn;
-            _modelName.text = string.IsNullOrEmpty(LocalAgent.Model) ? "local model" : ShortModel(LocalAgent.Model);
+            _modelName.text = LocalAgent.InDemo ? AgentCore.T("demo_label") : string.IsNullOrEmpty(LocalAgent.Model) ? "Local model" : ShortModel(LocalAgent.Model);
             _modelName.parent.tooltip = (string.IsNullOrEmpty(LocalAgent.Model) ? "" : LocalAgent.Model + " — ") + "model and settings";
             _input.textEdition.placeholder = LocalAgent.IsCloud ? "Ask Claude…" : "Ask the local model…";
             _modelDim.text = LocalAgent.IsCloud ? "subscription" : LocalAgent.Thinking ? "thinking" : "fast";
@@ -550,11 +556,14 @@ namespace ClaudePanel
 
             var log = LocalAgent.Snapshot();
             // Redraw when the log grows, or when the model name arrives after an empty chat was drawn (its title shows the name).
-            if (log.Count == _drawn && (log.Count > 0 || _drawnModel == LocalAgent.Model)) return;
+            // ...or when the first-run state (looking / setup / found) changed (LocalPanelWindow.FirstRun.cs).
+            var frSig = FirstRunSig();
+            if (log.Count == _drawn && (log.Count > 0 || (_drawnModel == LocalAgent.Model && _drawnFirstRun == frSig))) return;
             _drawn = log.Count;
             _drawnModel = LocalAgent.Model;
+            _drawnFirstRun = frSig;
             _chat.Clear();
-            if (log.Count == 0) _chat.Add(EmptyState());
+            if (log.Count == 0) _chat.Add(FirstRunState() ?? EmptyState());
             foreach (var e in log) _chat.Add(Bubble(e));
             _chat.schedule.Execute(() => _chat.scrollOffset = new Vector2(0, float.MaxValue));
         }
@@ -618,13 +627,15 @@ namespace ClaudePanel
             spark.style.alignSelf = Align.FlexStart;
             spark.style.marginBottom = 10;
             e.Add(spark);
-            var name = string.IsNullOrEmpty(LocalAgent.Model) ? "Your local model" : ShortModel(LocalAgent.Model);
+            var name = LocalAgent.InDemo ? AgentCore.T("demo_label") : string.IsNullOrEmpty(LocalAgent.Model) ? "Your local model" : ShortModel(LocalAgent.Model);
             e.Add(new Label(name + " is at your scene")
                 { style = { color = Text, fontSize = 18, unityFontStyleAndWeight = FontStyle.Bold, whiteSpace = WhiteSpace.Normal, marginBottom = 6 } });
             e.Add(new Label(LocalAgent.IsCloud
                     ? "Build, edit and check the open scene in chat. Claude Code on your subscription drives this editor's tools; nothing runs on your GPU."
                     : "Build, edit and check the open scene in chat. Everything runs on this PC.")
                 { style = { color = Muted, fontSize = 12, whiteSpace = WhiteSpace.Normal, marginBottom = 16 } });
+            if (!LocalAgent.IsCloud && !LocalAgent.InDemo && !string.IsNullOrEmpty(FirstRun.Found))
+                e.Add(new Label(FirstRun.Found) { style = { color = Good, fontSize = 12, whiteSpace = WhiteSpace.Normal, marginTop = -8, marginBottom = 12 } });
             foreach (var (exIcon, ex) in Examples)
             {
                 var b = new Button(() => { _input.value = ex; _input.Focus(); }) { tooltip = "Put this in the chat box" };

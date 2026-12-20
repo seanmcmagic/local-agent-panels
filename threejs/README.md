@@ -10,7 +10,7 @@ No window opens, and WebGL runs in software, so the browser takes no GPU memory 
 
 - three.js **r187** (0.187.0) by mrdoob and contributors (MIT), vendored in `vendor/three/`. No build step.
 - Zero npm dependencies. Node 22+ (it uses the built-in `fetch` and `WebSocket`).
-- Version 0.1.1, see [CHANGELOG.md](CHANGELOG.md).
+- Version 0.2.0, see [CHANGELOG.md](CHANGELOG.md).
 
 ![The lighthouse demo: a local model built this island from one sentence](shots/release-demos/lighthouse_qwen4.png)
 
@@ -35,8 +35,11 @@ No window opens, and WebGL runs in software, so the browser takes no GPU memory 
    node server.mjs            # http://127.0.0.1:8870/   (--port N to change)
    ```
 
-3. The status pill (or the model chip) opens the settings. The default endpoint is `http://127.0.0.1:8080/v1`;
-   the model id can stay blank (the first id from `/models` is used).
+3. On launch the panel looks for a model: your saved server first, then LM Studio (`:1234`), Ollama (`:11434`) and
+   llama.cpp (`:8080`), and connects to the first that lists one. If none answers it shows **Connect a model**
+   (what to install, a model for your graphics card, **Check again**) and **Try it without a model**, a scripted
+   demo labelled *Demo (scripted, no AI)*. Beginner walkthrough: [docs/FIRST_RUN.md](../docs/FIRST_RUN.md).
+   The model chip picks another server or model; the model id can stay blank (the first id from `/models` is used).
 4. Type what to build, for example "Make a small island with a lighthouse at sunset."
 
 Nothing else is needed: no model profiles, no `models/` folder, no API key. The panel needs the
@@ -59,9 +62,15 @@ OpenAI-compatible `/v1` endpoint. The browser therefore needs no CORS headers fr
 
 | Preset | URL | Typical use |
 |---|---|---|
-| Local :8080 | `http://127.0.0.1:8080/v1` | llama.cpp `llama-server` or Strata |
-| Local :8081 | `http://127.0.0.1:8081/v1` | a second llama.cpp |
-| Custom URL | anything | vLLM, LM Studio, Ollama's `/v1`, … |
+| LM Studio | `http://127.0.0.1:1234/v1` | LM Studio's local server |
+| Ollama | `http://127.0.0.1:11434/v1` | Ollama |
+| llama.cpp :8080 | `http://127.0.0.1:8080/v1` | llama.cpp `llama-server`, or any OpenAI-compatible server |
+| Custom URL | anything | vLLM, a second llama.cpp, … (Provider tab) |
+
+The presets live in `shared/agent-core/providers.json`, shared with the other panels. Servers of your own go in
+`shared/agent-core/providers.local.json` (same `presets` shape, never committed or shipped): they are tried first
+on launch and listed first. `THREEJS_PANEL_DETECT` (comma-separated `/v1` URLs, may be empty) replaces the launch
+search, for tests; `harness/firstrun.mjs` uses it to check and record the first-run flow without a model.
 
 The server only forwards to loopback hosts unless `ALLOW_REMOTE_LLM=1` is set. `LLM_API_KEY` is sent
 as a bearer token if set. Settings: model id (blank = the first id from `/models`), thinking on or off
@@ -70,7 +79,17 @@ send `look` images to the model. The default image setting is *auto*: images are
 `/props` reports `modalities.vision`. With images off, `look` still returns the camera pose and every
 object's world bounding box as text.
 
-A Claude backend (through an MCP endpoint, as in the other panels) is not built yet.
+**Cloud providers with your own API key.** The picker's Provider tab lists Claude (Anthropic), OpenAI and
+OpenRouter (`shared/agent-core/providers.json` `cloud_presets`). Paste a key into the box under one and press Save:
+the page sends it once to the panel's server, which keeps it in `~/.local-agent-panels/cloud-keys.json` (the
+Windows app: its own user-data folder; `THREEJS_PANEL_KEYS` sets another path). From then on the page only sees
+*Key saved ····last4*. The server adds the key only to requests for that provider's own address, only from the
+panel's page, and drops the fields the provider refuses (for Claude: `temperature`, `top_p`, `n`, and the
+llama.cpp-only `chat_template_kwargs`). Exported games are served sandboxed, so a game can't call the panel's API or
+use a key (a side effect: a game previewed from `/exports/` can't use `localStorage`; the exported file opened from
+disk can). Keys never go into share cards, run logs or exports. All three are labelled **not tested by us yet**:
+`harness/keys.mjs` checks the flow against a fake OpenAI-compatible server that insists on the right
+`Authorization` header (21 checks), with no real key and no real provider.
 
 ## Tools
 
@@ -121,6 +140,43 @@ Where guides come from:
 - Optional local folders, read at runtime and never copied into the repo. This is off unless you set
   `THREEJS_PANEL_SKILLS` to one or more folders (separated by `;` on Windows, `:` elsewhere), for example
   `~/.claude/skills`. Only `threejs-*` folders in them are offered, marked "local" in the menu.
+
+## Add-ons, examples and physics
+
+The model gets the rest of three.js's own toolbox, all local and offline:
+
+- **Every WebGL add-on of r187** (`vendor/three/addons/`, 320 files from `examples/jsm`: Sky, Water, Reflector,
+  Lensflare, EffectComposer and its passes, TextGeometry, RoundedBoxGeometry, noise, CSM, controls, loaders, utils, ...).
+  `run_js` code may start with the official import lines (`import { Sky } from 'three/addons/objects/Sky.js';`); the
+  panel turns them into `await game.addon(...)`, which loads through the page's import map. The 136 add-ons that need
+  `three/webgpu` or `three/tsl` are left out (the panel draws with `WebGLRenderer`), and so are those that load code
+  from a CDN (TTFLoader, the MP4 demuxer, AmmoPhysics, JoltPhysics). `RapierPhysics` stays: the import map points its CDN
+  URL at the local Rapier. The WebXR controller and hand models still fetch their profiles from a CDN, but only inside a
+  VR session. `vendor/three/addons/index.json` lists what ships.
+- **Fonts** for `TextGeometry`: `await game.font('helvetiker_bold')` (`vendor/three/fonts/`, see NOTICE for their licences).
+- **Post effects:** a script sets `game.composer = composer` (an `EffectComposer`); the viewport, `look`, play mode and
+  exports then draw through it. `renderer.setEffects()` is not available (it needs a half-float renderer).
+- **Physics:** `await game.physics()` is a small helper (`js/physics.js`) over **Rapier 0.21** (`vendor/rapier/rapier.js`,
+  Apache-2.0, the build three.js's own `RapierPhysics` add-on loads; the import map points that add-on's CDN URL at the
+  local copy). Ground, static and dynamic bodies shaped from the geometry, kinematic bodies, impulses, collision
+  callbacks, raycasts and a character controller. The world steps only in play mode, and Stop returns every body to
+  where it was when Play was pressed. Rapier was chosen over cannon-es because three.js itself ships the Rapier add-on and
+  examples, Rapier has a real character controller, and its 4.2 MB single-file build (WebAssembly inlined) works offline
+  with no extra files.
+- **Saving:** Sky, Water, Reflector and Lensflare objects (render targets) are left out of the saved scene and rebuilt
+  by the game script that made them; add-on geometries (TextGeometry, RoundedBoxGeometry, ...) are saved as triangles.
+- **Recipes:** the `docs` tool also searches the **official examples** (371 WebGL examples' module code with a header
+  naming the add-ons they use, `vendor/three/examples/`, 2.0 MB) and the **manual** (60 pages as text,
+  `vendor/three/manual/`), `kind: "example" | "manual"`. An example comes back trimmed to about 6,000 characters, with
+  the functions that match `focus` first, plus a note on how to run it inside the panel. Docs pages for WebGPU-only
+  add-ons say so and rank last. Rebuild these files from a three.js checkout with `node harness/build-recipes.mjs <checkout>`.
+- **Guides:** `addons`, `post-effects`, `sky-and-water`, `text-3d`, `physics`. Their code blocks marked `// tested:` run
+  in `tests/addons.page.js` `testGuides()`.
+- **Exports** embed only what the game's scripts import: the add-on files and everything they import in turn (made into
+  blob modules at load, leaves first), Rapier only when a script uses physics (+4.2 MB), fonts only when used.
+
+Size: the panel folder grows by about 18 MB on disk (add-ons 7.6 MB, Rapier 4.2 MB, fonts 3.4 MB, examples 2.8 MB,
+manual 0.9 MB).
 
 ## Follow-up buttons
 
@@ -181,8 +237,9 @@ status dot, and lets you add a custom OpenAI-compatible endpoint (LM Studio, vLL
 
 ### Measured model profiles (optional)
 
-If `../shared/agent-core/model-profiles.json` exists, the model menu starts with **Tuned for this PC**: one row per
-profile, with its measured speed (tok/s) and the video memory left for the viewport. Choosing one points the panel
+If `../shared/agent-core/model-profiles.json` exists, the model menu starts with **Tuned for this PC**
+(**Measured on the test PC** when there is no `providers.local.json`, and then only the rows whose server is running
+here): one row per profile, with its measured speed (tok/s) and the video memory left for the viewport. Choosing one points the panel
 at that model's port and picks its context size; the sizes in the file's `presets_tokens` then replace the panel's
 own (see the shared README). The file is re-read whenever the menu opens. The panel only reads it and never starts or
 stops a model; local file paths in it are not sent to the page. No file, no section. A minimal file:
@@ -240,6 +297,24 @@ node harness/dataset/pack_thumbs.mjs
 
 `THREEJS_PANEL_DATASET` points at another converted copy.
 
+**Compare two runs** (in the rail under Results) puts any two runs side by side: Test prompts results, or build
+cards from **Share this build** or [the gallery](../gallery/README.md) (*Open build cards…* or *Open a folder of
+cards…*). It shows the pictures, model, local or cloud, engine, hardware, rounds, time, tool calls, guides read,
+errors, fixes and objects, with the better time and error count in green, and each step when a run log came with
+the card. A dash means that run didn't record the number (results from before this version have no guides or
+fixes). `harness/compare.mjs` checks it (8 checks).
+
+**Critique** is the last row of Compare two runs. Pick a reviewer (the connected local model, or a cloud model
+whose key is saved) and it writes a short, friendly review of that run: What worked, Try next, Guide idea, no scores.
+**Add to proposed lessons** keeps the guide idea, and **Proposed lessons** in the rail lists it with the shipped
+seeds and a **Rerun with this lesson** button. The same prompt without and then with a lesson, side by side, offers
+**Mark proven**. Saved on this PC in `data/critiques.jsonl` and `data/lessons.local.json`. Details:
+[docs/CRITIQUE.md](../docs/CRITIQUE.md). `harness/critique.mjs` checks it against fake reviewers (23 checks).
+
+**Share this build** appears under the last reply of a finished run. It writes `shares/<date>-three-js-<title>/`
+(the Windows app: the `shares` folder under *three.js Local Agent Panel* in your Documents), described in
+[gallery/FORMAT.md](../gallery/FORMAT.md). `harness/share.mjs` checks it with planted leak bait (18 checks).
+
 ## Watching it build
 
 The viewport is the point: the user watches the scene appear. With **watch mode** on (settings; on by
@@ -248,6 +323,136 @@ view (it stops following for 5 s after you drag the view), and tool steps run 25
 of steps the model writes one plain sentence about what it is making next. **Undo** (the ↶ button or
 `/undo`) puts the scene back to how it was before the agent's last turn and tells the model it happened.
 Animations made with `onFrame` are not kept by undo.
+
+## Character mode (Humanoit)
+
+Pick **Character (Humanoit)** from the mode chip, or ask for a character ("make an everyday adult woman in
+Humanoit"). The model then shapes one realistic adult character in [Humanoit](https://github.com/azakhary/humanoit),
+a separate browser character editor by Avetis Zakharyan, step by step, and brings it into the three.js scene,
+walking if you like.
+
+**What you install yourself.** This panel ships none of Humanoit. Since Humanoit 1.2 the usual route is the
+creator's hosted editor at <https://humanoit.dev/editor> plus his **Companion** on your computer (in the editor:
+**Settings > Integrations > Companion**, then follow its install command; it checks every download against a
+SHA-256). Companion runs the local MCP server this panel talks to. A local Humanoit checkout (`npm run dev`) works
+too, but from 1.2 on it needs the creator's private preview files. Version 1.1 (`git checkout v1.1`) still runs
+from a checkout for anyone: `npm ci`, `npm run dev`, then its Companion downloads Epic's own files from Epic's CDN
+(about 186 MB, Unreal Engine EULA) and converts them on your computer. All 21 of those files still download
+(checked 2026-12-20); a full setup on a clean computer was not run. Character mode was tested on 1.1.
+Humanoit's code is MIT, but its character models, rig and textures come from Epic Games: every export asks you to accept
+Epic's terms in the editor. The panel never accepts them for you. Exports stay on your computer: the panel does not
+ship, upload or commit them (`exports/` is gitignored). Leave Humanoit's SAFE-Hair photo hair add-on off for
+anything you share (non-commercial only), and see Humanoit's `LICENSES.md` for the other add-ons.
+
+**Connect it.**
+1. In Humanoit, start a **New Project**. For exports, choose a Projects folder in **Open** and note it.
+2. In Humanoit, open **Settings > AI assistant (MCP)**, turn on the three *Allow* switches (control, captures, project
+   files), click **Enable MCP**, then **Copy instructions**.
+3. In the panel's Humanoit pane (it opens with Character mode), paste the line and click **Pair with Humanoit**. Type
+   the same Projects folder and click **Use this folder for exports** (or start the server with
+   `HUMANOIT_PROJECTS=<folder>`). Humanoit 1.2 remembers the pairing: after a restart, paste its
+   **Copy reconnect instructions** line instead (no new code).
+
+**How it works.** The panel server starts Humanoit's own MCP server (`mcp/server.mjs` in your Humanoit folder) and
+talks to it over stdio (`humanoit.mjs`, no new dependencies). Humanoit keeps every permission: you can switch
+control off in its settings at any time. Humanoit's page cannot be embedded (its security policy forbids frames),
+so the pane shows a picture Humanoit renders after every change: you watch it change step by step, not as a live
+viewport. Keep the Humanoit tab open beside the panel.
+
+| Tool | What it does |
+|---|---|
+| `character_status` | connected? may it edit, capture, export? hair colour, garments (numbered) |
+| `character_sliders` | the ~45 sliders the style guide uses, or a search |
+| `character_shape` | several sliders as one undoable step, then a picture. Values outside a range are clamped |
+| `character_colors` | recolour the hairstyle and garments (by type, e.g. `hoodie`) |
+| `character_outfit` | what is worn and what can be worn; wear included pieces, take off accessories (1.1+) |
+| `character_hair` | list and apply included hairstyles (1.1+) |
+| `character_render_style` | Humanoit's realistic or anime viewport look (1.1+; realistic only in mature mode) |
+| `character_look` | a picture from any side (`triptych` = front, three-quarter, side) |
+| `character_export` | game-ready GLB from Humanoit, slimmed (below), into the scene, optional walk |
+
+**Style guide.** `skills/character-styles.md` gives the model five named styles (everyday, athletic, rugged
+outdoors, elderly, stylised) as clothes, hair, slider values and colours, plus the order to build in.
+It sits on the Humanoit creator's own assistant guides (MIT, `mcp/SKILL.md` and `skills/humanoit-*`) and credits
+them. Humanoit's included clothes are one modern collection: fantasy and sci-fi looks were tried and did not read as
+such (2026-12-20 sample sheet), so they are not offered; new garments need Humanoit's own sewing tools. Build order
+is body, face and skin first, then clothes and hair: every body change refits all clothes and hair (MEASURED in
+software rendering: 5-8 s per batch undressed, 100 s or more with link drops when dressed).
+
+**What the model may touch.** The panel server passes on only an allowlist of Humanoit tools (`ALLOWED_TOOLS` in
+`humanoit.mjs`): sliders, captures, preview style, the included clothes and hairstyles, colours and export. Saving or
+opening projects, photo and scan likeness fitting, the New Human wizard (which can start paid cloud jobs),
+research-only hair and garment imports are refused. Hairstyles marked research-only (SAFE-Hair) are taken off again,
+and outside mature mode only accessories can be removed, so characters stay clothed.
+
+**Adults only, no real people.** The guide forbids a child or teen look and the likeness of any real, identifiable
+person. The panel server also enforces it for every caller (`humanoit.mjs`, so `run_js` cannot go around it): height stays at 155 cm or more, head size at most 1.05, eye size at most +30,
+and the sliders for fingers, toes, anatomy and raw identity are not offered.
+
+**Build from my picture.** In the Humanoit pane, **Build from my picture…** attaches a picture to your next
+message. The model looks at it (it needs a vision model) and builds by eye: build, height, body and face shape in
+broad strokes, hair, outfit, colours, realistic or anime look. Each round `character_look` shows it your picture
+(left) beside Humanoit's capture (right). There is no automatic photo or scan fitting: Humanoit's mesh fitting,
+head fitting and New Human wizard stay blocked. Use it for your own characters and art, never a photo of a real
+person. The picture is kept in `exports/references/` (gitignored), and the run goes into **Test prompts >
+Compare** with a *Reference picture* row beside the result.
+
+**Describe my picture.** **Describe my picture…** turns a picture into a short, editable description in the chat
+box, for example "an adult in their 20s, Latin American, tan skin, brunette, high ponytail, about 165 cm, curvy
+build". The panel server asks the model with its own fixed prompt and keeps only a fixed list of coarse traits:
+hair, skin tone, apparent descent, approximate height (to 5 cm), build, body shape, eye colour, outfit, adult age
+band and art style (`js/character-describe.js`). Face shapes and features, other measurements, names, "looks like"
+and identifying marks such as tattoos are stripped. If the figure may be under 18, or the age is unclear, it
+refuses. The picture is not kept or passed on; only your edited text is sent. That text describes a type, not a
+person, so it can be used in any mode, mature mode included.
+
+**Mature mode (18+, off by default).** A switch in the Humanoit pane. Turning it on needs an 18+ confirmation on a
+consent screen. The choice is stored per install (`data/character-mature.local.json`), and you can turn it off at
+any time. When on, the model may shape breasts and glutes (Humanoit's `breasts.*` and `glutes.*` sliders, 21 and
+33 of them) and take clothes off, with a mature guide (`skills/character-mature.md`). What Humanoit can show:
+checked with `list_controls` on Humanoit 1.1, its body has no nipple or genital controls, and undressed it shows
+Humanoit's own base layer (the Studio one-piece, or a skin-tone base layer in Full render). Only you can change
+that layer, in Humanoit's Settings. These rules are enforced in the panel server in every mode, whatever the
+guide, the model or `run_js` sends:
+
+| Rule | How |
+|---|---|
+| Adults only | The adult limits always hold. In mature mode they get stricter: height 160 cm or more, head scale 1.0 or less, eye size +10 or less, realistic renderer only. Raw identity and face-anatomy sliders stay closed |
+| No photo, no likeness | While mature mode is on, reference pictures are refused, and any picture except Humanoit's own captures is stripped from requests to the model. A character built from a picture can't be switched to mature until you start a new character (New project in Humanoit, then **New character** in the pane). Explicit characters come from text only |
+| Never shared | The **Share this build** button is off for mature runs, and `/api/share` refuses while mature mode is on. Exports are saved as `mature-<name>.glb` with a note beside them |
+| Licences | Unchanged: SAFE-Hair stays off, no non-distributable packs |
+
+The picture lock is a guard against mistakes, not against you: Humanoit itself stays fully in your hands.
+`tests/character-rules.test.mjs` checks these rules with a fake model (`node tests/character-rules.test.mjs`).
+
+**Slimming for games.** Humanoit's game-ready export is about 100 MB and 790k triangles. `character_export` slims
+it in the browser (`js/character-slim.js`): meshoptimizer's simplifier (MIT, `vendor/meshoptimizer/`) keeps a share
+of the triangles over the same vertices, so the skin weights stay valid; textures are redrawn smaller and stored as
+JPEG or WebP; Humanoit's own editor channels and tangents are dropped. Measured on one 2026-12-17 export (99.6 MB,
+788,442 triangles):
+
+| Setting | File | Triangles | Time |
+|---|---|---|---|
+| keep 0.2, textures 1024 (default) | 13.7 MB | 227,136 | 3.8 s |
+| keep 0.1, textures 512 | 10.5 MB | 161,572 | 8 s |
+| keep 0.2, textures 1024, with the 51 face shapes | 47.2 MB | 227,136 | 3.2 s |
+
+Face shapes are off by default: glTF stores them sparse, three.js' exporter writes them in full. Body and
+skin-tight clothes are slimmed separately, so skin can poke through tights; the panel draws clothes slightly in front
+of the skin in depth (polygon offset) when it places the character. Another engine needs the same fix (or hide the
+body under the clothes).
+
+**Measured live run** (2026-12-20, one run, n = 1): Qwen 4 35B-A3B SC117 on Strata 0.1.85 (RTX 5080, 512K context),
+prompt in `harness/descriptors/character-everyday.txt`, Humanoit in headless Chrome on the GPU. 11 model rounds,
+12 tool calls, 0 tool errors, 98.6 s from prompt to a walking character in the scene. The model read the style guide
+and built body, face, skin and colours in that order. Export 69.9 MB / 732,700 triangles; slimmed 9.3 MB /
+172,574 triangles in 3.2 s; 1.76 m tall; walk on all 52 bones; 138 fps in a GPU browser with the model loaded
+(1 fps in the harness's software-rendered page).
+
+**Walking.** The export's 52 bones carry Mixamo names but sit in Humanoit's own bind pose, so a walk clip played
+straight onto it breaks the body. `js/character-walk.js` retargets per frame (Mixamo or 3ds Max biped names, such as
+the MIT [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) clips). Put one walk `.fbx` or `.glb`
+in `models/walks/`; none ships with the panel. On the Rocketbox female walk all 52 bones mapped.
 
 ## Headless runs (the test harness)
 
@@ -303,16 +508,31 @@ js/tools.js                   tool registry
 js/mock.js                    scripted demo for ?mock=1 (no model)
 js/picker.js                  model / provider picker
 js/export.js                  standalone HTML export
+js/character*.js              Character mode: tools and pane, slimming, walk retargeting
+humanoit.mjs                  the link to a local Humanoit editor (its own MCP server over stdio)
 skills/                       the panel's own guides (index + on-demand text)
 js/viewport.js                renderer, camera, orbit controls, capture, frame, toJSON
 server.mjs                    static files + /llm proxy + models list + harness jobs
 harness/run.mjs               headless runner (Chrome DevTools protocol, no Playwright)
-vendor/three/                 three.js r187 (MIT) and the addons used
+js/addons.js                  add-on imports for scripts (game.addon, game.font, game.composer), shared with exports
+js/physics.js                 game.physics(): the Rapier helper, shared with exports
+vendor/three/                 three.js r187 (MIT): core, add-ons, fonts, docs, examples, manual
+vendor/rapier/                Rapier 0.21 (Apache-2.0)
+vendor/meshoptimizer/         meshoptimizer 0.25 simplifier (MIT, Arseny Kapoulkine)
 vendor/primeicons/            PrimeIcons (MIT)
 ```
 
 ## Known limitations
 
+- **Character mode needs Humanoit on a GPU.** Humanoit's bridge closes the link if a simple command waits more than
+  12 s, and the editor switches its MCP off when its Companion check stalls. The panel waits before such commands.
+  With Humanoit rendered in software (headless SwiftShader) the link still dropped during heavy work (exports, outfit
+  changes); with Humanoit on the GPU the export took 25 s and the link held. When it drops, pair again in the pane.
+  The trade-off: Humanoit on the same GPU as the model costs VRAM. With it open beside Qwen 4 SC117 on Strata,
+  decode measured 201-236 tok/s against 330 on 12-19 without it (n = 3, no same-day control, so the cause is not
+  proven).
+- **Humanoit before 1.1 cannot change outfits or hairstyles** through MCP; `character_outfit`, `character_hair` and
+  `character_render_style` need 1.1 or newer.
 - **Not tested on WebGPU.** The viewport uses `WebGLRenderer`.
 - **`run_js` runs with the page's full rights.** It is meant for a local model on your own machine.
   A synchronous infinite loop in it hangs the page; the harness timeout then ends the run.
@@ -323,7 +543,8 @@ vendor/primeicons/            PrimeIcons (MIT)
   the server at the right size for your GPU is the planned auto-fit picker.
 - **No grammar-constrained tool calls yet.** On llama.cpp a GBNF grammar (as ChiR24/Unreal_mcp does)
   would stop malformed calls; today a malformed call comes back to the model as an error to retry.
-- **The three.js manual pages are not bundled.** The r187 class reference (`vendor/three/docs/`), the panel's guides and the CloudAI-X skills are.
+- **No WebGPU add-ons.** Node/TSL materials and effects, `WaterMesh`, `SkyMesh` and `renderer.setEffects()` need a renderer the panel does not use.
+- **The examples' own assets are not bundled** (their textures, models and sounds); the recipe header lists what each one loads.
 - **`press` sends keys only.** Mouse clicks are not simulated in playtests yet.
 - **Export captures the scene as it is now.** If play mode moved things, stop and undo first, or reset positions in `onPlay`.
 - **Viewport VRAM.** Hardware WebGL (`--gpu`) next to a 27B model at 112K context on a 16 GB card cut decode from 80–108 to 3–25 tok/s

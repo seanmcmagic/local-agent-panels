@@ -1,0 +1,35 @@
+{
+  "format": "local-agent-panels/build-card@1",
+  "title": "Lighthouse island with post-processing (URP)",
+  "prompt": "Make a small island with a lighthouse at sunset. Build it in stages and keep your progress notes up to date: 1) a sand island on a sea plane with a few rocks; 2) a striped lighthouse (base, tower, gallery, lamp room with a point light, roof); 3) a small keeper's cottage with a door and two windows, and a wooden jetty with posts; 4) three palm trees (trunk segments and leaves); 5) a warm low sun (directional light), orange sky colour, and a camera framing the whole island. Look after each stage and fix what looks wrong. 6) Finish with post-processing so the lamp, windows and sun glow; check it in the game view.",
+  "date": "2026-12-20",
+  "engine": {
+    "name": "Unity",
+    "version": "6000.7.1f1 URP"
+  },
+  "panel": {
+    "name": "unity-local",
+    "version": null
+  },
+  "model": {
+    "name": "Qwen4-35B-A3B (IQ3_XXS)",
+    "where": "local",
+    "provider": "llama.cpp-compatible server (Strata)"
+  },
+  "numbers": {
+    "rounds": 28,
+    "seconds": 52,
+    "errors": 1
+  },
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "vram_gb": 16,
+    "ram_gb": 64
+  },
+  "credits": [],
+  "notes": "Run 21 of the URP tests, 2026-12-20: all 6 stages done; the model read the post-processing guide and added post-processing. Only rounds, seconds and errors were recorded for this run. Picture: its overview camera, cropped from the run's labelled comparison image.",
+  "files": {
+    "picture": "picture.jpg"
+  },
+  "approved": false
+}

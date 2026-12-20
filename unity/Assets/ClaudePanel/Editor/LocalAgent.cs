@@ -73,13 +73,15 @@ namespace ClaudePanel
             "with tools, the same way the ComfyUI MCP panel's agent edits a ComfyUI graph. " +
             "Prefer create_object and modify_object; use run_csharp only for what they cannot do. " +
             "Unity units are metres and Y is up; a default plane is 10x10 m and a default cube is 1 m. " +
-            "Before lighting and sky, materials, many copies of one thing, player input or a camera/controls, " +
+            "Before lighting and sky, post-processing (URP), materials, many copies of one thing, hills, stairs or ramps (level-blockout), player input or a camera/controls, " +
             "read that guide once with the guide tool: it has tested values and code for this Unity. " +
-            "After building, call look to check your work before you say you are done. " +
+            "After building, call look to check your work before you say you are done: name up to three defects (subject small or far away, too dark, parts floating) and fix them. " +
+            "For a game with a player, call game_mode first (first-person, third-person, top-down or side-scroller) instead of writing movement or camera code; build the level around the player. " +
+            "If you made something the player controls, call play (action controls) after the movement stage and fix what it reports; it compiles your scripts first. " +
             "Keep a game's UI (Canvas, HUD, menus) inside the Game view; never maximize the Game view or cover the editor. " +
             "Place cameras in the open with a clear line to what they film; if look shows one flat colour, the camera " +
             "is inside something: move it. " +
-            "No network, processes or file deletion unless the user asks. Keep replies short.";
+            "For a real sky or ground texture use the assets tool (Poly Haven, CC0); otherwise no network, processes or file deletion unless the user asks. Keep replies short.";
 
         // Loop text (cut-off, same error, reminder, refresh, notices) comes from shared/agent-core/prompts.json.
 
@@ -116,10 +118,14 @@ namespace ClaudePanel
             public static int Cutoffs, ProgressRefreshes, Reminders;
             public static string Stuck = "";
             public static int StallWarnRound, StallStopRound;   // 0 = the stage-stall guard did not fire
+            public static string AutoFrame = "";
+            public static readonly List<string> PlayChecks = new List<string>();   // "controls third-person: 9/11" per play call
+            public static readonly List<string> LookChecks = new List<string>();   // end-of-run look check verdicts
+            public static string GpuWait = "";   // "<holder> <since>" when another job had the GPU at the start   // what the end-of-run camera check did ("" = shot was fine or not run)
             public static Dictionary<string, object> Consent;   // cloud runs: the stored consent record (null = none)
             public static readonly List<string> Refused = new List<string>();   // cloud refusals, in the model's words
             public static readonly List<Dictionary<string, object>> Compactions = new List<Dictionary<string, object>>();
-            public static void Reset() { Cutoffs = ProgressRefreshes = Reminders = StallWarnRound = StallStopRound = 0; Stuck = ""; Consent = null; Refused.Clear(); Compactions.Clear(); }
+            public static void Reset() { Cutoffs = ProgressRefreshes = Reminders = StallWarnRound = StallStopRound = 0; Stuck = ""; AutoFrame = ""; GpuWait = ""; PlayChecks.Clear(); LookChecks.Clear(); Consent = null; Refused.Clear(); Compactions.Clear(); }
         }
 
         /// <summary>The working budget for the ring and compaction: the preset, capped at the server window.</summary>
@@ -216,10 +222,24 @@ namespace ClaudePanel
 
         // Held while a run is busy so a script the agent writes cannot reload the domain under it (PendingAttach.cs).
         static bool _reloadLocked, _awaitingAttach;
+
+        // Unfocused or minimised, Unity throttles EditorApplication.update, so the scene stops changing on screen and
+        // every tool call waits for a slow tick. While a run is busy, ask for the next tick ourselves (~60 Hz).
+        // Idea from the Unity CLI's "editor set_auto_tick"; EditorApplication.SignalTick is internal, hence reflection.
+        static readonly System.Reflection.MethodInfo SignalTick = typeof(EditorApplication).GetMethod("SignalTick",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic);
+        static double _lastTick;
+        public static int ForcedTicks { get; private set; }
         public static bool ReloadLocked => _reloadLocked;
 
         static void Pump()
         {
+            if (Busy && SignalTick != null && EditorApplication.timeSinceStartup - _lastTick > 0.016)
+            {
+                _lastTick = EditorApplication.timeSinceStartup;
+                try { SignalTick.Invoke(null, null); ForcedTicks++; } catch { /* API gone: run at Unity's own pace */ }
+            }
+            PumpResume();
             if (_reloadLocked && !Busy)
             {
                 _reloadLocked = false;
@@ -271,6 +291,10 @@ namespace ClaudePanel
                     ["claude_session"] = _claudeSession ?? "",
                     ["progress"] = Progress ?? "",
                     ["requests"] = _requests.Cast<object>().ToList(),
+                    // A play test resumes after this reload: keep the run's trace and round stats for the report.
+                    ["trace"] = ToolTrace.Cast<object>().ToList(),
+                    ["stats"] = Stats.Select(s => (object)new List<object> { s.Round, s.WallMs, s.PromptMs, s.PredictedMs, s.PredictedPerSec, s.PromptTokens, s.CompletionTokens, s.ToolCalls }).ToList(),
+                    ["play_checks"] = LastRun.PlayChecks.Cast<object>().ToList(),
                 };
                 SessionState.SetString(SaveKey, Json.Write(save));
             }
@@ -290,6 +314,14 @@ namespace ClaudePanel
                 _claudeSession = Json.GetStr(d, "claude_session", "") ?? "";
                 Progress = Json.GetStr(d, "progress", "") ?? "";
                 if (d.TryGetValue("requests", out var rq) && rq is List<object> rl) _requests.AddRange(rl.Select(x => x?.ToString() ?? ""));
+                if (d.TryGetValue("trace", out var tr) && tr is List<object> trl) ToolTrace.AddRange(trl.Select(x => x?.ToString() ?? ""));
+                if (d.TryGetValue("play_checks", out var pc) && pc is List<object> pcl) LastRun.PlayChecks.AddRange(pcl.Select(x => x?.ToString() ?? ""));
+                if (d.TryGetValue("stats", out var stt) && stt is List<object> sl)
+                    foreach (var o in sl.OfType<List<object>>().Where(x => x.Count >= 8))
+                    {
+                        double D(int i) => Convert.ToDouble(o[i], System.Globalization.CultureInfo.InvariantCulture);
+                        Stats.Add(new RoundStat { Round = (int)D(0), WallMs = D(1), PromptMs = D(2), PredictedMs = D(3), PredictedPerSec = D(4), PromptTokens = (int)D(5), CompletionTokens = (int)D(6), ToolCalls = (int)D(7) });
+                    }
                 if (d.TryGetValue("msgs", out var m) && m is List<object> ml)
                     foreach (var o in ml)
                         if (o is Dictionary<string, object> md) _msgs.Add(md);
@@ -302,7 +334,7 @@ namespace ClaudePanel
 
         static Dictionary<string, object> Api(string path, Dictionary<string, object> body, int timeoutSec)
         {
-            var url = _server.TrimEnd('/') + path;
+            var url = (DemoBase ?? _server).TrimEnd('/') + path;
             using (var cts = new CancellationTokenSource(TimeSpan.FromSeconds(timeoutSec)))
             {
                 HttpResponseMessage r;
@@ -323,6 +355,8 @@ namespace ClaudePanel
         public static void CheckOnline()
         {
             var cloud = IsCloud;
+            EnsureFirstRun();
+            var saved = _server;
             ThreadPool.QueueUserWorkItem(_ =>
             {
                 if (cloud) { try { CheckClaude(); } catch { Online = false; } _changed = true; return; }
@@ -330,8 +364,14 @@ namespace ClaudePanel
                 {
                     FetchModel();
                     Online = true;
+                    if (!InDemo) FirstRun.Setup = FirstRun.Retry = FirstRun.RetryFailed = false;
                 }
-                catch { Online = false; }
+                catch
+                {
+                    Online = false;
+                    Model = "";   // the chip says "local model", not the name of a server that is gone
+                    MaybeDetect(saved);   // first-run setup (LocalAgent.FirstRun.cs)
+                }
                 _changed = true;
             });
         }
@@ -364,6 +404,7 @@ namespace ClaudePanel
         public static void NewChat()
         {
             if (Busy) return;
+            if (InDemo && _log.Count > 0) EndDemo();   // New chat after the demo: back to the saved server or the setup screen
             lock (_lock) { _msgs.Clear(); _log.Clear(); }
             _claudeSession = "";
             Progress = "";
@@ -387,6 +428,7 @@ namespace ClaudePanel
             _preset = ContextPreset;
             InitBackend();
             Log("you", text);
+            _lookCheckOn = LookCheckForce ?? LookCheckOn; _gpuNoted = false;
             Busy = true;
             if (!_reloadLocked) { EditorApplication.LockReloadAssemblies(); _reloadLocked = true; }
             _stop = false;
@@ -405,28 +447,61 @@ namespace ClaudePanel
 
         static readonly Regex Think = new Regex(@"<think>.*?</think>", RegexOptions.Singleline);
 
-        static void Run(string text)
+        static void Run(string text, (string id, Dictionary<string, object> args, string prefix, bool failed)? resume = null)
         {
             try
             {
                 if (string.IsNullOrEmpty(Model)) { try { FetchModel(); } catch { /* reported below */ } }
-                LastRun.Reset();
+                _resumeQueued = false;
+                if (resume == null) LastRun.Reset();
                 lock (_lock)
                 {
                     if (_msgs.Count == 0) _msgs.Add(Msg("system", FullSystem()));
                     else _msgs[0] = Msg("system", FullSystem());
-                    _msgs.Add(Msg("user", text));
-                    _requests.Add(text);
+                    if (resume == null) { _msgs.Add(Msg("user", text)); _requests.Add(text); }
+                }
+                if (resume is var (rid, rargs, rprefix, rfailed))
+                {
+                    // Back after the reload that compiled the model's scripts: answer the play call it made before.
+                    string body0; string img = null;
+                    if (rfailed) { body0 = rprefix; Log("error", "Play test: the scripts did not compile", "play"); }
+                    else
+                    {
+                        var res = PlayTool(rargs, rid, true);
+                        if (res.Text == null) res = PFail("Unity did not finish compiling.", "Play test failed");
+                        body0 = rprefix + "\n" + res.Text;
+                        img = res.ImageDataUri;
+                        if (img != null) LastLookPath = res.ImagePath ?? "";
+                        Log(res.Ok ? "tool" : "error", res.Summary, "play");
+                    }
+                    ToolTrace.Add($"play (resumed) => {ClaudeBridge.Trim(body0, 200)}");
+                    lock (_lock)
+                    {
+                        _msgs.Add(new Dictionary<string, object> { ["role"] = "tool", ["tool_call_id"] = rid, ["content"] = body0 });
+                        if (img != null)
+                            _msgs.Add(new Dictionary<string, object>
+                            {
+                                ["role"] = "user",
+                                ["content"] = new List<object>
+                                {
+                                    new Dictionary<string, object> { ["type"] = "text", ["text"] = "Current view:" },
+                                    new Dictionary<string, object> { ["type"] = "image_url", ["image_url"] = new Dictionary<string, object> { ["url"] = img } },
+                                },
+                            });
+                    }
                 }
                 var tools = LocalTools.Schemas();
+                if (DisabledTools.Count > 0)   // tests only: a run without a tool, for before/after numbers
+                    tools.RemoveAll(t => (t as Dictionary<string, object>)?["function"] is Dictionary<string, object> fn && DisabledTools.Contains(Json.GetStr(fn, "name", "")));
                 tools.Add(ProgressSchema());
                 string lastError = null; int sameErrors = 0;
                 int progressRound = 0;
                 var stall = new AgentCore.StallGuard();   // per request
-                int round;
+                int round, finishTries = 0;
                 for (round = 1; round <= MaxRounds; round++)
                 {
                     if (_stop) { Log("info", "stopped"); break; }
+                    GpuNote();
                     List<object> msgsCopy;
                     lock (_lock) msgsCopy = _msgs.Cast<object>().ToList();
                     var body = new Dictionary<string, object>
@@ -488,6 +563,8 @@ namespace ClaudePanel
                         if (content.Contains("<tool_call>"))
                             Log("error", "The model wrote a tool call as plain text instead of calling the tool " +
                                          "(server tool-call parsing failed).");
+                        // Done: frame the camera, then the look check; problems it finds send the run back to work.
+                        else if (!IsCloud && !_stop && !_resumeQueued && LastRun.Stuck.Length == 0 && FinishChecks(ref finishTries)) continue;
                         break;
                     }
 
@@ -519,11 +596,23 @@ namespace ClaudePanel
                             outText = "Progress note saved.";
                             Log("tool", t0 > 0 ? $"Updated the plan ({d0} of {t0} done)" : "Updated the plan", name);
                         }
+                        else if (_resumeQueued)
+                        {
+                            outText = "Not run: Unity is compiling your scripts for the play test. Call this again afterwards.";
+                        }
                         else
                         {
                             try
                             {
-                                var res = OnMain(() => LocalTools.Call(name, args), name == "run_csharp" ? 180000 : 120000);
+                                var res = name == "play" ? PlayTool(args, Json.GetStr(c, "id", "play"), false)
+                                    : name == "assets" ? PolyHaven.Tool(args, f => OnMain(f, 120000))   // network on this thread, import on the main thread
+                                    : OnMain(() => LocalTools.Call(name, args), name == "run_csharp" ? 180000 : 120000);
+                                if (name == "play" && res.Text == null)
+                                {
+                                    // Saved for after the reload: answered then (ResumeNow), so no tool message now.
+                                    ToolTrace.Add($"play ({tsw.ElapsedMilliseconds} ms) {ClaudeBridge.Trim(rawArgs, 300)} => compiling first, resumes after the reload");
+                                    continue;
+                                }
                                 outText = res.Text;
                                 if (res.ImageDataUri != null)
                                 {
@@ -581,6 +670,7 @@ namespace ClaudePanel
                         Log("error", AgentCore.T("stuck_notice"));
                         break;
                     }
+                    if (_resumeQueued) break;   // Unity compiles now; the run carries on after the reload
 
                     // Stage-stall guard (LESSONS 10): many different errors on one stage never trip the repeat-error
                     // guard, so count rounds since the last new [x]: warn at 25, stop and ask the user at 50.
@@ -648,6 +738,7 @@ namespace ClaudePanel
                     for (int i = 0; i < _msgs.Count - 2; i++)
                         if (_msgs[i].TryGetValue("content", out var c) && c is List<object>)
                             _msgs[i]["content"] = "(earlier view image)";
+                DemoRunEnded();
                 Busy = false;
                 _changed = true;
             }

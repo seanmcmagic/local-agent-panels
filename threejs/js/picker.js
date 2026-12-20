@@ -4,14 +4,15 @@
 // Providers are OpenAI-compatible /v1 endpoints; their models come from GET /models
 // through the page's own server (/llm/models?base=...).
 
-const BUILTIN = [
-	{ id: 'local8080', name: 'Strata :8080', base: 'http://127.0.0.1:8080/v1', note: ':8080 · Qwen 4 SC117, the daily pick' },
-	{ id: 'local8081', name: 'llama.cpp :8081', base: 'http://127.0.0.1:8081/v1', note: ':8081 · Qwen 27B' },
-	// The other 2026-12-19 picks (model-profiles.json), so their "Tuned for this PC" rows can show running.
-	{ id: 'local8084', name: 'Inkling :8084', base: 'http://127.0.0.1:8084/v1', note: ':8084 · Inkling 2 Mini (llama.cpp)' },
-	{ id: 'local8085', name: 'NemoChonk :8085', base: 'http://127.0.0.1:8085/v1', note: ':8085 · NemoChonk (Strata fork)' },
-	{ id: 'local8086', name: 'Muse :8086', base: 'http://127.0.0.1:8086/v1', note: ':8086 · Muse Glimmer 1.5 (llama.cpp)' },
-];
+// The servers every panel knows (shared/agent-core/providers.json: LM Studio, Ollama, llama.cpp :8080), plus
+// any in providers.local.json beside it (your own, never shipped). app.js fills this from /api/firstrun.
+const BUILTIN = [];
+let showAllProfiles = false; // true when a providers.local.json exists (the machine the profiles were measured on)
+export function setBuiltin( presets, { hasLocal = false, cloud = [] } = {} ) { BUILTIN.splice( 0, BUILTIN.length, ...presets, ...cloud ); showAllProfiles = hasLocal; }
+// Cloud providers (providers.json cloud_presets) need the user's own API key. The key is typed here once and sent to
+// the panel's server (POST /api/keys), which keeps it on this PC; the page only ever sees "set" and the last four.
+let keys = {};
+async function loadKeys() { try { keys = ( await ( await fetch( '/api/keys' ) ).json() ).keys || {}; } catch { keys = {}; } return keys; }
 
 function el( tag, cls, text ) { const e = document.createElement( tag ); if ( cls ) e.className = cls; if ( text != null ) e.textContent = text; return e; }
 function icon( n ) { return el( 'i', 'pi ' + n ); }
@@ -38,6 +39,7 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 
 	async function refresh( p ) {
 
+		if ( p.cloud && ! keys[ p.id ]?.set ) { status.set( p.id, { state: 'nokey', models: [] } ); if ( ! pop.hidden ) render(); return; }
 		status.set( p.id, { ...( status.get( p.id ) || { models: [] } ), state: 'wait' } );
 		render();
 		try {
@@ -45,11 +47,13 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 			const r = await fetch( '/llm/models?base=' + encodeURIComponent( p.base ) );
 			const d = await r.json();
 			if ( ! r.ok ) throw new Error( d.error || r.status );
-			status.set( p.id, { state: 'ok', models: ( d.data || [] ).map( ( m ) => m.id ).filter( Boolean ) } );
+			const listed = ( d.data || [] ).map( ( m ) => m.id ).filter( Boolean );
+			status.set( p.id, { state: 'ok', models: p.cloud && p.models?.length ? [ ...p.models, ...listed.filter( ( m ) => ! p.models.includes( m ) ) ] : listed } );
 
 		} catch ( e ) {
 
-			status.set( p.id, { state: 'off', models: [], error: String( e.message || e ) } );
+			// a cloud provider with a saved key whose model list we can't read: offer the models we know it has
+			status.set( p.id, p.cloud && p.models?.length ? { state: 'ok', models: [ ...p.models ], error: String( e.message || e ) } : { state: 'off', models: [], error: String( e.message || e ) } );
 
 		}
 
@@ -57,7 +61,7 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 
 	}
 
-	const refreshAll = () => Promise.all( providers().map( refresh ) );
+	const refreshAll = () => loadKeys().then( () => Promise.all( providers().map( refresh ) ) );
 
 	function isActive( model, pid ) {
 
@@ -163,10 +167,12 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 
 			// Measured launch profiles for this machine (shared/agent-core/model-profiles.json)
 			const prof = profiles();
-			const pm = ( prof?.models || [] ).filter( ( m ) => ! q || ( m.label + ' ' + m.engine ).toLowerCase().includes( q ) );
+			// Elsewhere these rows were measured on the test PC, so only the ones running here are shown.
+			const running = ( m ) => providers().some( ( p ) => p.base === `http://127.0.0.1:${ m.port }/v1` && status.get( p.id )?.state === 'ok' );
+			const pm = ( prof?.models || [] ).filter( ( m ) => ( showAllProfiles || running( m ) ) && ( ! q || ( m.label + ' ' + m.engine ).toLowerCase().includes( q ) ) );
 			if ( pm.length ) {
 
-				list.append( el( 'div', 'pop-section', 'Tuned for this PC' ) );
+				list.append( el( 'div', 'pop-section', showAllProfiles ? 'Tuned for this PC' : 'Measured on the test PC' ) );
 				for ( const m of pm ) list.append( profileRow( m, prof ) );
 
 			}
@@ -187,7 +193,7 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 			if ( ! any ) {
 
 				const waiting = providers().some( ( p ) => status.get( p.id )?.state === 'wait' );
-				list.append( el( 'div', 'modelempty', waiting ? 'Looking for models…' : q ? `No model matches "${ query }".` : 'No provider is connected. Start llama.cpp or Strata, or add an endpoint under Provider.' ) );
+				list.append( el( 'div', 'modelempty', waiting ? 'Looking for models…' : q ? `No model matches "${ query }".` : 'No provider is connected. Start LM Studio, Ollama or llama.cpp, or add an endpoint under Provider.' ) );
 
 			}
 
@@ -202,14 +208,18 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 
 		const list = el( 'div', 'modelresults' );
 		list.append( el( 'div', 'pop-section', 'OpenAI-compatible endpoints' ) );
+		let cloudHeader = false;
 		for ( const p of providers() ) {
+
+			if ( p.cloud && ! cloudHeader ) { cloudHeader = true; list.append( el( 'div', 'pop-section', 'Cloud, with your own API key' ) ); }
 
 			const st = status.get( p.id ) || {};
 			const row = el( 'div', 'model-option-row' );
 			const b = el( 'button', 'modelrow prov' + ( p.base === settings.base ? ' active' : '' ) );
 			const dot = el( 'span', 'dot ' + ( st.state === 'ok' ? 'connected' : st.state === 'wait' ? 'connecting' : '' ) );
 			const text = el( 'span', 'provtext' );
-			text.append( el( 'span', 'lbl', p.name ), el( 'span', 'sub', st.state === 'ok' ? `${ p.note || p.base } · ${ st.models.length } model${ st.models.length === 1 ? '' : 's' }` : st.state === 'wait' ? 'connecting…' : `${ p.note || p.base } · offline` ) );
+			const where = p.cloud ? p.base.replace( /^https?:\/\//, '' ) : p.note || p.base;
+			text.append( el( 'span', 'lbl', p.name ), el( 'span', 'sub', st.state === 'ok' ? `${ where } · ${ st.models.length } model${ st.models.length === 1 ? '' : 's' }` : st.state === 'wait' ? 'connecting…' : st.state === 'nokey' || ( p.cloud && ! keys[ p.id ]?.set ) ? `${ where } · needs an API key` : `${ where } · offline` ) );
 			b.append( dot, text, el( 'i', 'pi pi-check check' + ( p.base === settings.base ? ' on' : '' ) ) );
 			b.title = p.base;
 			b.onclick = () => { if ( st.state === 'ok' && st.models.length ) choose( settings.base === p.base && settings.model ? settings.model : st.models[ 0 ], p.id ); else refresh( p ); };
@@ -225,6 +235,7 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 			}
 
 			list.append( row );
+			if ( p.cloud ) list.append( keyBox( p ) );
 
 		}
 
@@ -250,6 +261,54 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 
 		};
 		body.append( list, add );
+
+	}
+
+	/** The API key line under a cloud provider: masked when saved, a password box when not. */
+	function keyBox( p ) {
+
+		const box = el( 'div', 'keybox' );
+		box.dataset.provider = p.id;
+		const k = keys[ p.id ];
+		const line = el( 'div', 'keyline' );
+		const save = async ( body ) => {
+
+			const r = await fetch( '/api/keys', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { provider: p.id, ...body } ) } ).then( ( x ) => x.json() ).catch( ( e ) => ( { error: e.message } ) );
+			if ( r.error ) { msg.textContent = r.error; return; }
+			keys = r.keys || {};
+			await refresh( p );
+			render();
+
+		};
+		const msg = el( 'span', 'keymsg' );
+		if ( k?.set ) {
+
+			line.append( icon( 'pi-key' ), el( 'span', 'keyset', `Key saved ····${ k.last4 }` ) );
+			const ch = el( 'button', 'keybtn', 'Change' ), rm = el( 'button', 'keybtn', 'Remove' );
+			ch.onclick = () => { keys = { ...keys, [ p.id ]: null }; render(); };
+			rm.onclick = () => save( { remove: true } );
+			line.append( ch, rm );
+
+		} else {
+
+			const form = el( 'form', 'keyform' );
+			const input = el( 'input' );
+			input.type = 'password'; input.autocomplete = 'off'; input.spellcheck = false; input.name = 'k-' + p.id;
+			input.placeholder = p.key_hint || 'API key';
+			const go = el( 'button', 'keybtn', 'Save' ); go.type = 'submit';
+			form.append( icon( 'pi-key' ), input, go );
+			form.onsubmit = ( e ) => { e.preventDefault(); const v = input.value; input.value = ''; if ( v.trim() ) save( { key: v } ); };
+			line.append( form );
+			if ( p.key_url ) { const a = el( 'a', 'keylink', 'Get a key' ); a.href = p.key_url; a.target = '_blank'; a.rel = 'noopener'; line.append( a ); }
+
+		}
+
+		box.append( line );
+		const info = el( 'div', 'keynote' );
+		info.append( el( 'span', p.tested ? 'tested' : 'untested', p.tested ? 'Tested by us' : 'Not tested by us yet' ),
+			el( 'span', null, ` · Your prompts and scene go to ${ p.name }, billed to your key. The key stays on this PC.` ) );
+		box.append( info, msg );
+		return box;
 
 	}
 

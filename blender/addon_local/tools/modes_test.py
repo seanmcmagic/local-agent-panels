@@ -73,7 +73,7 @@ if M:
     for text, want in (("Make a low-poly barrel for my three.js game", ("game_asset", True)),
                        ("export a glb of a sword", ("game_asset", True)),
                        ("make a wooden crate", ("game_asset", False)),
-                       ("make an island with a lighthouse at sunset", ("scene", False))):
+                       ("make an island with a lighthouse at sunset", ("environment", False))):
         got = M.guess(text)
         check(f"guess: {text}", got == want, f"got {got}, want {want}")
 

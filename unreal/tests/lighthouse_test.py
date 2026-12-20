@@ -20,6 +20,8 @@ BRIEF = ("Make a small island with a lighthouse at sunset. Work in stages and ke
          "Look at the scene after each stage and fix what looks wrong.")
 
 lap.STATE["sync"] = True
+if os.environ.get("LAP_STEP_FRAMES"):   # one small frame per level-changing step, for a build video (12-20)
+    lap.STATE["step_frames"] = os.environ["LAP_STEP_FRAMES"]
 lap.STATE["budget_override"] = BUDGET
 s = unreal.get_default_object(unreal.LocalAgentPanelSettings)
 s.set_editor_property("pause_viewport_while_local_model_works", os.environ.get("LAP_PAUSE", "1") == "1")

@@ -25,7 +25,8 @@ CP = {
     "check": 0xE909, "exclamation-triangle": 0xE922, "sparkles": 0xEA31, "arrow-up-right": 0xE9D4,
     "list": 0xE967, "eye": 0xE966, "info-circle": 0xE924, "palette": 0xE995, "video": 0xE962,
     "sun": 0xE9C8, "plus-circle": 0xE90E, "bolt": 0xE9DB, "circle-fill": 0xE9DD, "code": 0xE9E7,
-    "box": 0xE9D9, "circle": 0xE9DC,
+    "box": 0xE9D9, "circle": 0xE9DC, "link": 0xE9C1, "refresh": 0xE938, "play": 0xE9B3, "external-link": 0xE93C,
+    "share-alt": 0xE97A, "check-square": 0xE98C, "stop-square": 0xE9D1,
 }
 
 # (file name, glyph, colour, glyph scale)
@@ -38,6 +39,11 @@ ICONS = [
     ("dot-ok", "circle-fill", OK, 0.42), ("dot-err", "circle-fill", ERR, 0.42),
     ("dot-wait", "circle-fill", WARN, 0.42),
     ("radio-on", "circle-fill", ACCENT, 0.5), ("radio-off", "circle", MUTED, 0.62),
+    # first-run "Connect a model" screen
+    ("link", "link", ACCENT, 0.86), ("refresh", "refresh", "#ffffff", 0.72), ("play", "play", INK, 0.72),
+    ("external-link", "external-link", ACCENT, 0.66),
+    # "Share this build"
+    ("share", "share-alt", ACCENT, 0.74), ("box-on", "check-square", ACCENT, 0.78), ("box-off", "stop-square", MUTED, 0.78),
 ]
 # tool / action icons: accent for cards and activity rows, ink for the composer's icon buttons
 for name in ("list", "eye", "info-circle", "palette", "video", "sun", "plus-circle", "bolt", "code", "box"):

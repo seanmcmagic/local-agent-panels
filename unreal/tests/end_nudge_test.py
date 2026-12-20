@@ -61,7 +61,7 @@ lap.check_online()
 def turn(note):
     SEEN.clear(); STEP["n"] = 0; MODE["note"] = note
     lap.STATE["msgs"].clear()   # each case is its own conversation
-    lap.send("Build a test level in stages.")
+    lap.send("Build a test level in stages: floor, walls, sunset lighting, camera.")
     run = lap.STATE["timings"][-1]
     users = [m.get("content") for m in SEEN[-1]["messages"] if m.get("role") == "user" and isinstance(m.get("content"), str)]
     return run, users

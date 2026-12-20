@@ -12,6 +12,13 @@ import { MODES, modeFromNote } from './modes.js';
 const MODE_GUIDES = Object.fromEntries( MODES.map( ( m ) => [ m.id, m.guide ] ) );
 import { makePad, makeInput } from './gamepad.js';
 import { controlsCheck } from './controls-check.js';
+import { attachAddonApi, rewriteImports } from './addons.js';
+import { createPhysics } from './physics.js';
+
+// Add-ons, fonts and Rapier for game scripts (js/addons.js): from the page's import map, all local, no network.
+const addonDeps = ( vp ) => ( { THREE, renderer: vp.renderer, state: vp.game, createPhysics,
+	importAddon: ( p ) => import( 'three/addons/' + p ), importRapier: () => import( 'rapier' ),
+	fontJSON: ( f ) => fetch( 'vendor/three/fonts/' + f + '.typeface.json' ).then( ( r ) => r.json() ) } );
 
 /** Third-person games: is the hero framed? Null when the scene has no player object. Plain words for the model. */
 function cameraCheck( vp ) {
@@ -258,7 +265,7 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 	const byName = ( n ) => findByName( vp, n );
 	// One game object per viewport, so values a script stores on it (game.score, game.state) are visible to
 	// every later script, playtest watch and the exported game.
-	const game = vp.gameApi ??= {
+	const game = vp.gameApi ??= attachAddonApi( {
 		get playing() { return vp.game.playing; },
 		key: ( k ) => vp.game.keys.has( String( k ).toLowerCase() ),
 		...( ( p ) => {
@@ -295,8 +302,8 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 			return `saved script "${ name }"`;
 
 		},
-	};
-	const src = String( code || '' );
+	}, addonDeps( vp ) );
+	const src = rewriteImports( String( code || '' ) ); // import lines from the official examples work as they are
 	try {
 
 		const fn = new AsyncFunction( 'scene', 'THREE', 'camera', 'renderer', 'controls', 'byName', 'print', 'onFrame', 'game', src );
@@ -636,7 +643,7 @@ export function buildTools( vp, opts = {} ) {
 			name: 'run_js',
 			icon: 'pi-bolt',
 			label: ( a ) => { const m = String( a.code || '' ).match( /name\s*=\s*[`'"]([^`'"$]+)/ ); return m ? `Building the ${ human( m[ 1 ] ) } with code` : 'Building with code'; },
-			description: 'Escape hatch: run JavaScript in the page for anything the other tools cannot do (loops of many objects, custom geometry, fog, shadows, animation). In scope: `scene`, `THREE` (three.js r187), `camera`, `renderer`, `controls` (the orbit controls), `byName(name)`, `print(...)` to send text back, `onFrame((t, dt) => ...)` to animate, and `game` (game.playing, game.key("w"), game.onPlay(fn), game.onStop(fn), game.scripts() lists saved scripts, game.source(name) returns its code, await game.saveScript(name, code) saves an edited version) for play mode. Variables do not carry over between calls: find objects again with byName. Pass `script: "name"` to save the code as a game script: it is kept, re-run after undo, and included in the exported game, so a script must find its objects with byName and only create the ones that are missing. Same name = replace. Top-level await works; a returned value is printed. Batch a whole step into one call (but keep each call under about 150 lines: split a big game into several named scripts), set .name on every object you add, and print what you made. Units are metres, Y up.',
+			description: 'Escape hatch: run JavaScript in the page for anything the other tools cannot do (loops of many objects, custom geometry, fog, shadows, animation). In scope: `scene`, `THREE` (three.js r187), `camera`, `renderer`, `controls` (the orbit controls), `byName(name)`, `print(...)` to send text back, `onFrame((t, dt) => ...)` to animate, and `game` (game.playing, game.key("w"), game.onPlay(fn), game.onStop(fn), game.scripts() lists saved scripts, game.source(name) returns its code, await game.saveScript(name, code) saves an edited version) for play mode. Variables do not carry over between calls: find objects again with byName. Pass `script: "name"` to save the code as a game script: it is kept, re-run after undo, and included in the exported game, so a script must find its objects with byName and only create the ones that are missing. Same name = replace. Top-level await works; a returned value is printed. Official three.js add-ons work with their usual import lines (import { Sky } from "three/addons/objects/Sky.js"); game.physics() gives real physics, game.composer = an EffectComposer turns on post effects (guides: addons, physics, post-effects, sky-and-water, text-3d). Batch a whole step into one call (but keep each call under about 150 lines: split a big game into several named scripts), set .name on every object you add, and print what you made. Units are metres, Y up.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -695,7 +702,11 @@ export function buildTools( vp, opts = {} ) {
 				const objs = sceneSummary( vp ).objects.map( ( o ) => ( { name: o.name, world_box: o.world_box, color: o.color } ) ).filter( ( o ) => o.world_box );
 				const backdrop = a.frame !== false && ! a.camera_position && ! a.camera_target ? vp.backdrops?.() || [] : [];
 				const note = backdrop.length ? { framing: `left ${ backdrop.join( ', ' ) } out of the framing: it wraps around the scene like a sky, so the camera stays inside it` } : {};
-				return { text: JSON.stringify( { camera: cameraPose( vp ), ...note, objects: objs } ), image };
+				const sv = vp.subjectView?.(), warnings = [];
+				if ( sv && sv.share < 0.25 ) warnings.push( `The subject fills only ${ Math.round( sv.share * 100 ) }% of the picture. For the hero shot put the camera low (2-4 m) and closer, so subject_share is 0.4 to 0.6.` );
+				if ( sv && sv.share > 0.85 ) warnings.push( `The subject fills ${ Math.round( sv.share * 100 ) }% of the picture and is probably cut off at the edges: move the camera back until subject_share is 0.4 to 0.6.` );
+				if ( sv && sv.fog_hides ) warnings.push( `The fog hides the subject: the camera is ${ sv.distance } m away. Move closer, or push scene.fog.near and far out (far at least 3x the camera distance).` );
+				return { text: JSON.stringify( { camera: cameraPose( vp ), ...note, ...( sv ? { subject_share: sv.share } : {} ), ...( warnings.length ? { warnings } : {} ), objects: objs } ), image };
 
 			},
 		},
@@ -891,17 +902,18 @@ export function buildTools( vp, opts = {} ) {
 			name: 'docs',
 			icon: 'pi-book',
 			label: ( a ) => a.name ? `Reading the three.js docs: ${ a.name }` : `Searching the three.js docs for "${ a.query || '' }"`,
-			description: 'The official three.js r187 documentation. Pass query (words) to find pages, then name (e.g. "LatheGeometry") to read one page; add focus (a property or topic) to see just that part. Use it whenever you are unsure of a class, a constructor argument or a property. Pages for node/TSL classes (names with Node, NodeMaterial, TSL:) need the WebGPU renderer, which this viewport does not use yet.',
+			description: 'The official three.js r187 documentation, its official examples and its manual. Pass query (words) to find pages, then name (e.g. "LatheGeometry", "webgl_shaders_ocean", "manual: fog") to read one; add focus (a property, function or topic) to see just that part. Use it whenever you are unsure of a class, a constructor argument or a property, and to see how three.js itself does water, sky, bloom, outlines, text or physics (kind "example"). Pages marked WebGPU only, and node/TSL classes, need the WebGPU renderer, which this viewport does not use.',
 			parameters: { type: 'object', properties: {
-				query: { type: 'string', description: 'What to look for, e.g. "rounded box", "spotlight shadow", "instanced mesh".' },
+				query: { type: 'string', description: 'What to look for, e.g. "rounded box", "spotlight shadow", "ocean sky bloom".' },
+				kind: { type: 'string', enum: [ 'all', 'api', 'example', 'manual' ], description: 'Optional: search only class pages (api), official examples or the manual.' },
 				name: { type: 'string', description: 'A page name from a search result.' },
 				focus: { type: 'string', description: 'Optional: a property or topic inside the page.' },
 			} },
 			async run( a ) {
 
-				const u = a.name ? `/api/docs?name=${ encodeURIComponent( a.name ) }&focus=${ encodeURIComponent( a.focus || '' ) }` : `/api/docs?q=${ encodeURIComponent( a.query || '' ) }`;
+				const u = a.name ? `/api/docs?name=${ encodeURIComponent( a.name ) }&focus=${ encodeURIComponent( a.focus || '' ) }` : `/api/docs?q=${ encodeURIComponent( a.query || '' ) }&kind=${ encodeURIComponent( a.kind || '' ) }`;
 				const r = await ( await fetch( u ) ).json();
-				return { text: r.text ? `three.js r187 docs: ${ r.name }\n\n${ r.text }` : JSON.stringify( r ) };
+				return { text: r.text ? `three.js r187 ${ r.kind === 'example' ? 'official example' : r.kind === 'manual' ? 'manual' : 'docs' }: ${ r.name }\n\n${ r.text }` : JSON.stringify( r ) };
 
 			},
 		},

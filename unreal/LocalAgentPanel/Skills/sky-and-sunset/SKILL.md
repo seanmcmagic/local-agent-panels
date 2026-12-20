@@ -98,6 +98,31 @@ print("haze", round(fc.get_editor_property("fog_density"), 3))
 # expect: haze 0.006
 ```
 
+## Warm key, cool fill, rim (optional, after the sun is set)
+The low sun is the warm key light. Two cheap additions separate the subject from the sky (the Unity panel's
+renders found this helps; in Unreal it runs here but the look is **not yet measured**):
+- a cool fill: tint the SkyLight a little blue, so the shadow side is cool, not black;
+- a rim: a weak warm point light behind the subject, away from the camera, so its edge catches light.
+
+```python
+import unreal
+eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+acts = eas.get_all_level_actors()
+sky = next((a for a in acts if isinstance(a, unreal.SkyLight)), None) or eas.spawn_actor_from_class(unreal.SkyLight, unreal.Vector(0, 0, 400))
+sc = sky.get_component_by_class(unreal.SkyLightComponent)
+sc.set_light_color(unreal.LinearColor(0.75, 0.85, 1.0, 1.0))      # cool fill
+sc.set_intensity(1.0)
+rim = eas.spawn_actor_from_class(unreal.PointLight, unreal.Vector(900, 0, 600))   # behind the subject, opposite the camera
+rim.set_actor_label("RimLight")
+rc = rim.get_component_by_class(unreal.PointLightComponent)
+rc.set_intensity(3000.0)
+rc.set_light_color(unreal.LinearColor(1.0, 0.7, 0.45, 1.0))
+rc.set_attenuation_radius(2500.0)
+c = sc.get_editor_property("light_color")
+print("fill blue", c.b > c.r, "rim", rim.get_actor_label())
+# expect: fill blue True rim RimLight
+```
+
 ## Read your look correctly
 - **Orange sky, black ground**: the camera looks down from high up at ground the low sun barely
   lights, or the sun is under the horizon. Fix the angles (sun pitch -4 to -15, camera facing the sun, low camera). Do not raise

@@ -1,0 +1,76 @@
+[
+ {
+  "round": 1,
+  "name": "get_scene",
+  "args": {},
+  "s": 0.001,
+  "error": false,
+  "image": false,
+  "result": "{\"count\":0,\"listed\":0,\"units\":\"metres, Y up, rotation in degrees\",\"objects\":[]}"
+ },
+ {
+  "round": 1,
+  "name": "skill",
+  "args": {
+   "name": "recipes"
+  },
+  "s": 0.031,
+  "error": false,
+  "image": false,
+  "result": "# skill: recipes\n# Recipes (sizes in metres; make each a `group`, then add the parts with `parent`)\r\n\r\nThese are quick block-outs. For a character, vehicle or hero prop that should look good up close, read the `modeling` guide first.\r\n\r\n**Tree** at group position [x, 0, z]: trunk cylinder [0.2, 2] at [0, 1, 0] #6b4423; crown cone [1.2, 3] at [0, 3.3, 0] #3f7a35\r\n(or a sphere [1.3] at [0, 3, 0] for a round tree). Vary the height ±20%.\r\n\r\n**Rock:** sphere [0.6] scaled [1.3, 0.7, 1], rotation [0, random, 0], #8a8a85, roughness 0.95, on_ground.\r\n\r\n**House** (group): walls box [6, 3, 5] at [0, 1.5,"
+ },
+ {
+  "round": 2,
+  "name": "run_js",
+  "args": {
+   "code": "\nconst M=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:0.8,...o});\nfunction mesh(name,geo,mat,pos,parent=scene,rot){const m=new THREE.Mesh(geo,mat);m.name=name;m.position.set(...pos);if(rot)m.rotation.set(...rot.map(d=>d*Math.PI/180));m.castShadow=m.receiveShadow=true;parent.add(m);return m;}\n// sky & fog\nscene.background=new THREE.Color('#f39a6b');\nscene.fog=new THREE.Fog('#f0a070',60,220);\nrenderer.shadowMap.enabled=true;\n// sky dome gradient\nconst skyGeo=new THREE.SphereGeometry(400,32,16);\nconst skyMat=new THREE.ShaderMaterial({side:THREE.BackSide,fog:false,depthWrite:false,uniforms:{},vertexShader:`varying vec3 p;void main(){p=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,fragmentShader:`varying vec3 p;void main(){float h=p.y;vec3 c=mix(vec3(1.,.55,.3),vec3(.98,.75,.45),smoothstep(-.05,.04,h));c=mix(c,vec3(.75,.42,.55),smoothstep(.04,.25,h));c=mix(c,vec3(.22,.2,.42),smoothstep(.25,.7,h));gl_FragColor=vec4(c,1.);}`});\nconst sky=new THREE.Mesh(skyGeo,skyMat);sky.name='sky_dome';scene.add(sky);\n// sun\nconst sun=new THREE.Mesh(new THREE.SphereGeometry(14,32,16),new THREE.MeshBasicMaterial({color:'#ffd27a',fog:false}));sun.name='sun_disc';sun.position.set(-300,25,-200);scene.add(sun);\n// water\nconst water=mesh('sea',new THREE.PlaneGeometry(600,600),M('#3a4f7a',{roughness:0.12,metalness:0.3}),[0,0,0],scene,[-90,0,0]);\n// island\nconst isl=new THREE.Group();isl.name='island';scene.add(isl);\nmesh('island_sand',new THREE.CylinderGeometry(14,16,1,48),M('#dcb98a',{roughness:1}),[0,0.3,0],isl);\nmesh('island_grass',new THREE.CylinderGeometry(10,12.5,1,48),M('#5c8a3c',{roughness:1}),[1,0.8,-1],isl);\nmesh('island_hill',new THREE.SphereGeometry(6,32,16),M('#5c8a3c',{roughness:1}),[2,0.6,-2],isl).scale.set(1.2,0.35,1);\n// rocks\nconst rockMat=M('#7d7670',{roughness:0.95,flatShading:true});\nfor(let i=0;i<14;i++){const a=i/14*Math.PI*2+Math.random()*0.3,r=14.5+Math.random()*1.5;const s=0.5+Math.random()*0.9;\n const rk=mesh('shore_rock_'+i,new THREE.DodecahedronGeometry(s,0),rockMat,[Math.cos(a)*r,0.2,Math.sin(a)*r],isl,[Math.random()*90,Math.random()*360,0]);rk.scale.y=0.6;}\n// trees\nconst trunkM=M('#6b4423'),leafM=M('#2f6a35',{flatShading:true});\n[[-6,1.3,3],[-4,1.3,6],[-7,1.3,-2],[6,1.3,5],[-2,1.3,8]].forEach((p,i)=>{const g=new THREE.Group();g.name='tree_'+i;g.position.set(...p);const s=0.8+Math.random()*0.4;g.scale.setScalar(s);isl.add(g);\n mesh('tree_trunk_'+i,new THREE.CylinderGeometry(0.15,0.22,2,8),trunkM,[0,1,0],g);\n mesh('tree_crown_'+i,new THREE.ConeGeometry(1.1,2.6,8),leafM,[0,3,0],g);\n mesh('tree_crown_top_'+i,new THREE.ConeGeometry(0.8,1.8,8),leafM,[0,4,0],g);});\n// lighthouse\nconst lh=new THREE.Group();lh.name='lighthouse';lh.position.set(3,1.3,-3);isl.add(lh);\nmesh('lh_base',new THREE.CylinderGeometry(2.2,2.6,1,32),M('#9a9a95'),[0,0.5,0],lh);\nmesh('lh_tower',new THREE.CylinderGeometry(1.2,1.8,12,32),M('#f4f1ea'),[0,7,0],lh);\nconst red=M('#c0392b');\n[[3.5,1.71],[7.5,1.51],[11.2,1.32]].forEach(([y,r],i)=>mesh('lh_band_'+i,new THREE.CylinderGeometry(r-0.05,r+0.02,1.2,32),red,[0,y,0],lh));\nmesh('lh_gallery',new THREE.CylinderGeometry(1.8,1.8,0.3,32),M('#333'),[0,13.15,0],lh);\nmesh('lh_rail',new THREE.TorusGeometry(1.75,0.04,6,32),M('#333'),[0,13.9,0],lh,[90,0,0]);\nmesh('lh_lamp_room',new THREE.CylinderGeometry(1.0,1.0,1.6,24),new THREE.MeshStandardMaterial({color:'#fff2c0',emissive:'#ffd98a',emissiveIntensity:2,transparent:true,opacity:0.85}),[0,14.1,0],lh);\nmesh('lh_roof',new THREE.ConeGeometry(1.4,1.4,24),red,[0,15.6,0],lh);\nmesh('lh_finial',new THREE.SphereGeometry(0.18,12,8),M('#333',{metalness:0.8}),[0,16.4,0],lh);\nmesh('lh_door',new THREE.BoxGeometry(0.9,1.8,0.2),M('#5a3a22'),[0,1.9,1.72],lh,[-3,0,0]);\nconst pl=new THREE.PointLight('#ffd98a',60,40);pl.name='lh_lamp_light';pl.position.set(0,14.1,0);lh.add(pl);\n// beam\nconst beamG=new THREE.ConeGeometry(2.5,30,24,1,true);beamG.translate(0,-15,0);beamG.rotateZ(Math.PI/2);\nconst beam=new THREE.Mesh(beamG,new THREE.MeshBasicMaterial({color:'#fff0b0',transparent:true,opacity:0.18,depthWrite:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending}));\nbeam.name='lh_beam';beam.position.set(0,14.1,0);lh.add(beam);\n// lights\nconst dl=new THREE.DirectionalLight('#ffa060',2.2);dl.name='sunset_light';dl.position.set(-60,18,-40);dl.castShadow=true;dl.shadow.mapSize.set(2048,2048);\nObject.assign(dl.shadow.camera,{left:-30,right:30,top:30,bottom:-30,far:200});scene.add(dl);\nconst hl=new THREE.HemisphereLight('#c8789a','#2a3050',0.6);hl.name='dusk_hemi';scene.add(hl);\nprint('done');\n"
+  },
+  "s": 0.013,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"done\",\"object_count\":57,\"scripts\":[]}"
+ },
+ {
+  "round": 3,
+  "name": "run_js",
+  "args": {
+   "code": "onFrame((t)=>{const b=byName('lh_beam');if(b)b.rotation.y=t*0.8;const l=byName('lh_lamp_room');if(l)l.material.emissiveIntensity=1.8+0.4*Math.sin(t*3);});",
+   "script": "beam_spin"
+  },
+  "s": 0.001,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"\",\"object_count\":57,\"saved_as\":\"beam_spin\",\"scripts\":[\"beam_spin\"]}"
+ },
+ {
+  "round": 3,
+  "name": "look",
+  "args": {
+   "camera_position": [
+    30,
+    12,
+    32
+   ],
+   "camera_target": [
+    0,
+    6,
+    -3
+   ]
+  },
+  "s": 0.248,
+  "error": false,
+  "image": true,
+  "result": "{\"camera\":{\"position\":[30,12,32],\"target\":[0,6,-3],\"fov\":50},\"objects\":[{\"name\":\"sky_dome\",\"world_box\":{\"min\":[-400,-400,-400],\"max\":[400,400,400]}},{\"name\":\"sun_disc\",\"world_box\":{\"min\":[-314,11,-214],\"max\":[-286,39,-186]},\"color\":\"#ffd27a\"},{\"name\":\"sea\",\"world_box\":{\"min\":[-300,0,-300],\"max\":[300,0,300]},\"color\":\"#3a4f7a\"},{\"name\":\"island\",\"world_box\":{\"min\":[-25.97,-1.631,-16.385],\"max\":[16.622,17.9,16.478]}},{\"name\":\"island_sand\",\"world_box\":{\"min\":[-16,-0.2,-16],\"max\":[16,0.8,16]},\"color\":\"#dcb98a\"},{\"name\":\"island_grass\",\"world_box\":{\"min\":[-11.5,0.3,-13.5],\"max\":[13.5,1.3,11.5]},\"color"
+ },
+ {
+  "round": 4,
+  "name": "run_js",
+  "args": {
+   "code": "const b=byName('lh_beam');b.material.opacity=0.08;b.material.color.set('#ffe6a0');"
+  },
+  "s": 0.001,
+  "error": false,
+  "image": false,
+  "result": "{\"ok\":true,\"printed\":\"\",\"object_count\":57,\"scripts\":[\"beam_spin\"]}"
+ }
+]

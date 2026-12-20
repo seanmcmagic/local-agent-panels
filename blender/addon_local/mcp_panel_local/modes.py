@@ -12,6 +12,7 @@ import bpy
 
 CARD_WAIT = 20          # seconds before the card starts with its pick
 TRI_BUDGET = 20000      # whole asset; the export-glb guide gives the per-prop numbers
+ENV_TRI_BUDGET = 300000  # whole environment, scattered copies included (a desktop three.js scene; phones want ~100k)
 
 MODES = {
     "scene": {
@@ -38,14 +39,39 @@ MODES = {
                   "overlap 1-2 cm so no gaps show (a lid plank must reach the rails), give each part its own shade "
                   "(+-12-15%), and after building apply at least the nudge step of wear-and-imperfection."),
     },
+    "environment": {
+        "label": "Environment", "sub": "A whole place, real assets", "icon": "sun",
+        "guides": "build-an-environment, scatter-with-geometry-nodes, terrain, real-world-sizes, sky-and-world",
+        "checks": f"triangles under {ENV_TRI_BUDGET // 1000}k (scatter counted), things on the ground, sky and "
+                  "light, the panel frames the camera, export and re-import",
+        "rules": ("MODE: environment (a whole place, for a game or a shot). Read build-an-environment first and "
+                  "follow its stages, writing them into your progress note: 1 ground/terrain, 2 sky (assets tool, "
+                  "an HDRI) and a Sun, 3 ground material (assets tool, a Poly Haven texture), 4 hero props at real "
+                  "size (assets tool: Poly Haven models or the user's own GLBs; or build simple ones), 5 scatter "
+                  "(scatter tool: rocks, trees, plants; keep the area around heroes clear), 6 look, fix the worst "
+                  f"thing. Keep the whole scene under {ENV_TRI_BUDGET:,} triangles (the panel counts scattered "
+                  "copies too). Use the assets and scatter tools instead of downloading or scattering in "
+                  "run_python. Don't spend rounds on the camera: when you finish, the panel frames the camera on "
+                  "the scene, checks it, exports a GLB, imports it back and tells you what to fix."),
+    },
 }
-ORDER = ["game_asset", "scene"]  # tile order on the card
+ORDER = ["game_asset", "environment", "scene"]  # tile order on the card
 LATER = "Sculpting, 2D Animation, Storyboarding, VFX and Video Editing are coming later."
 
-# Named outright: no card. Hinted: the card opens with that tile picked.
-EXPLICIT = {"game_asset": r"three\.?js|\bglb\b|\bgltf\b|game[- ](asset|model|prop|ready)|for (my|a|the) game"}
-HINTS = {"game_asset": r"\b(prop|asset|crate|barrel|chest|sword|axe|shield|weapon|tree|rock|chair|table|"
-                       r"character|creature|low[- ]?poly|lowpoly|vehicle|car|house|tower|fence)s?\b"}
+# Named outright: no card. Hinted: the card opens with that tile picked. Environment words win over the
+# game-asset ones ("a forest level for my game" is a place, not one prop), so environment is checked first.
+EXPLICIT = {
+    "environment": r"\benvironment|\blandscape|\bterrain|\b(game |forest |open )?level\b|\bmap for\b|"
+                   r"\b(forest|woods|jungle|desert|beach|meadow|valley|canyon|mountain|swamp)s?\b.*\b(level|"
+                   r"area|scene|world|map|clearing)\b|\bclearing\b|\bworld for\b",
+    "game_asset": r"three\.?js|\bglb\b|\bgltf\b|game[- ](asset|model|prop|ready)|for (my|a|the) game",
+}
+HINTS = {
+    "environment": r"\b(forest|woods|jungle|island|village|camp ?site|campground|beach|meadow|valley|canyon|"
+                   r"desert|swamp|ruins|graveyard|garden|park|outdoors?|wilderness|oasis|cave entrance)s?\b",
+    "game_asset": r"\b(prop|asset|crate|barrel|chest|sword|axe|shield|weapon|tree|rock|chair|table|"
+                  r"character|creature|low[- ]?poly|lowpoly|vehicle|car|house|tower|fence)s?\b",
+}
 
 
 def guess(text):
@@ -54,10 +80,10 @@ def guess(text):
     for mode, rx in EXPLICIT.items():
         if re.search(rx, t):
             return mode, True
-    for mode, rx in HINTS.items():
-        if re.search(rx, t):
-            return mode, False
-    return "scene", False
+    # hints: the noun that comes first wins ("a barrel for a village game" is a prop, "a village with a well"
+    # is a place)
+    first = sorted((m.start(), mode) for mode, rx in HINTS.items() for m in [re.search(rx, t)] if m)
+    return (first[0][1], False) if first else ("scene", False)
 
 
 # ------------------------------------------------------------ scene state ----
@@ -228,6 +254,51 @@ def shape_problems(meshes):
     return out
 
 
+CLOSED_WORDS = re.compile(r"\b(crate|box|chest|cabinet|trunk|locker|coffer|casket|wardrobe|dresser)s?\b", re.I)
+
+
+def open_sides(meshes, request, need=0.6, grid=9):
+    """For things that should be closed (a crate, a chest, a cabinet): how much of each side stops a ray shot at
+    it from outside. A grid of rays per side, inset 12% from the edges so corner posts alone don't count; a hit
+    only counts within the outer quarter of the depth (a wall, not the far side). Returns problem strings for
+    sides under `need`. The 12-20 Qwen crate (three thin slats a side) was about 30% closed and passed every
+    other check, and the look check said it looked right."""
+    from mathutils import Vector
+    if not CLOSED_WORDS.search(request or "") or not meshes:
+        return []
+    bpy.context.view_layer.update()
+    pts = [o.matrix_world @ Vector(c) for o in meshes for c in o.bound_box]
+    lo, hi = Vector(map(min, *pts)), Vector(map(max, *pts))
+    size = hi - lo
+    deps = bpy.context.evaluated_depsgraph_get()
+    sc = bpy.context.scene
+    names = {o.name for o in meshes}
+    sides = {"front (-Y)": (1, -1), "back (+Y)": (1, 1), "left (-X)": (0, -1), "right (+X)": (0, 1), "top": (2, 1)}
+    out = []
+    for label, (ax, sign) in sides.items():
+        u, v = [a for a in range(3) if a != ax]
+        depth = size[ax]
+        hits = total = 0
+        for i in range(grid):
+            for j in range(grid):
+                p = Vector(lo)
+                p[u] = lo[u] + size[u] * (0.12 + 0.76 * i / (grid - 1))
+                p[v] = lo[v] + size[v] * (0.12 + 0.76 * j / (grid - 1))
+                p[ax] = (hi[ax] + 0.05) if sign > 0 else (lo[ax] - 0.05)
+                d = Vector((0, 0, 0))
+                d[ax] = -sign
+                hit, loc, _n, _i, ob, _m = sc.ray_cast(deps, p, d, distance=0.05 + 0.25 * depth)
+                total += 1
+                if hit and ob is not None and ob.original.name in names:
+                    hits += 1
+        frac = hits / max(total, 1)
+        if frac < need:
+            out.append(f"The {label} side is only {frac:.0%} closed: rays from outside pass through it. A "
+                       f"{CLOSED_WORDS.search(request).group(1)} needs planks or panels edge to edge on every "
+                       "side (small gaps are fine), not a few slats with air between.")
+    return out
+
+
 def frame_for_review(turn=0):
     """Turn the first 3D viewport to a three-quarter view framed on the meshes, with material colours, for the
     look check. Returns what restore_view() needs to put the user's view back.
@@ -248,9 +319,17 @@ def frame_for_review(turn=0):
                     m = sl.material
                     if m and m.name not in mats and m.node_tree:
                         bsdf = next((n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
+                        col = None
                         if bsdf and not bsdf.inputs["Base Color"].is_linked:
+                            col = bsdf.inputs["Base Color"].default_value
+                        elif bsdf:   # a tint mixed in (colour attribute x base): show the base, not grey
+                            src = bsdf.inputs["Base Color"].links[0].from_node
+                            a = next((i for i in src.inputs if i.name == "A" and i.type == "RGBA" and i.enabled
+                                      and not i.is_linked), None) if src.type == "MIX" else None
+                            col = a.default_value if a else None
+                        if col is not None:
                             mats[m.name] = tuple(m.diffuse_color)
-                            m.diffuse_color = tuple(bsdf.inputs["Base Color"].default_value)
+                            m.diffuse_color = tuple(col)
             saved = (space, r3d.view_rotation.copy(), r3d.view_location.copy(), r3d.view_distance,
                      r3d.view_perspective, space.shading.color_type, space.overlay.show_overlays, mats)
             space.shading.color_type = "MATERIAL"
@@ -386,7 +465,7 @@ def asset_roots(objs):
     return [o for o in objs if o.parent is None or o.parent not in objs]
 
 
-def finish_check(export_dir=None, own=None):
+def finish_check(export_dir=None, own=None, request=""):
     """The end-of-build check: budget, materials, transforms, one root with its origin at the base, then export
     to GLB and import it back into a throw-away scene to compare. Returns (problems, report dict)."""
     sc = bpy.context.scene
@@ -400,6 +479,7 @@ def finish_check(export_dir=None, own=None):
     for name, why in material_problems(meshes).items():
         problems.append(f"Material '{name}': {why}.")
     problems += shape_problems(meshes)
+    problems += open_sides(meshes, request)
     objs = [o for o in sc.objects if o.type in ("MESH", "EMPTY")]
     unapplied = [o.name for o in objs if any(abs(v - 1) > 1e-4 for v in o.scale)
                  or any(abs(v) > 1e-4 for v in o.rotation_euler)]
@@ -478,3 +558,320 @@ def reimport(path):
                 except Exception:
                     pass
         bpy.data.scenes.remove(tmp)
+
+
+# ---------------------------------------------------------- environment mode ----
+
+def scene_triangles(sc=None):
+    """(triangles, instanced copies) the scene really draws: every visible mesh, plus every Geometry Nodes or
+    collection instance counted as its own triangles. modes.triangles() reads each object's own mesh, which is
+    empty on a scatter object, so a 140k-triangle rock scatter counted as 0 there."""
+    sc = sc or bpy.context.scene
+    deps = bpy.context.evaluated_depsgraph_get()
+    cache, total, copies = {}, 0, 0
+    for inst in deps.object_instances:
+        ob = inst.object
+        if ob.type != "MESH":
+            continue
+        if not inst.is_instance and not ob.original.visible_get():
+            continue
+        key = ob.original.name if inst.is_instance else ("own", ob.original.name)
+        if key not in cache:
+            try:
+                m = ob.to_mesh()
+                cache[key] = sum(len(p.vertices) - 2 for p in m.polygons)
+                ob.to_mesh_clear()
+            except Exception:
+                cache[key] = 0
+        total += cache[key]
+        copies += 1 if inst.is_instance else 0
+    return total, copies
+
+
+def _visible_meshes(sc=None):
+    sc = sc or bpy.context.scene
+    return [o for o in sc.objects if o.type == "MESH" and o.visible_get() and not o.hide_render]
+
+
+def _is_scatter(o):
+    return any(m.type == "NODES" for m in o.modifiers) and len(o.data.vertices) == 0
+
+
+def ground_objects(sc=None):
+    """Big flat meshes: the ground, terrain, water. A mesh is ground when it is wide (8 m or more) and much
+    wider than tall."""
+    out = []
+    for o in _visible_meshes(sc):
+        d = o.dimensions
+        if _is_scatter(o):
+            continue
+        if max(d.x, d.y) >= 8 and d.z < 0.35 * max(d.x, d.y):
+            out.append(o)
+    return out
+
+
+def hero_objects(sc=None):
+    """Everything that stands on the ground and is not ground, water, scatter or a sky dome."""
+    ground = set(ground_objects(sc))
+    out = []
+    for o in _visible_meshes(sc):
+        if o in ground or _is_scatter(o):
+            continue
+        if max(o.dimensions) > 400:
+            continue                       # sky dome or backdrop
+        out.append(o)
+    return out
+
+
+def world_state(sc=None):
+    """'hdri', 'sky', 'colour' or 'none' for the World; plus whether any light exists."""
+    sc = sc or bpy.context.scene
+    w = sc.world
+    kind = "none"
+    if w and w.node_tree:
+        types_ = {n.type for n in w.node_tree.nodes}
+        out = next((n for n in w.node_tree.nodes if n.type == "OUTPUT_WORLD"), None)
+        if out and out.inputs["Surface"].links:
+            kind = "hdri" if "TEX_ENVIRONMENT" in types_ else "sky" if "TEX_SKY" in types_ else "colour"
+    elif w:
+        kind = "colour"
+    lights = [o for o in sc.objects if o.type == "LIGHT" and o.visible_get()]
+    return kind, lights
+
+
+def floating_or_sunk(heroes, limit=8):
+    """Heroes whose bottom is clearly above the ground under them, or buried more than half their height."""
+    from .assets import ground_z
+    from mathutils import Vector
+    out = []
+    names = {o.name for o in heroes}
+    for o in heroes:
+        if o.parent is not None and o.parent.name in names:
+            continue
+        pts = [o.matrix_world @ Vector(c) for c in o.bound_box]
+        lo = Vector(map(min, *pts))
+        hi = Vector(map(max, *pts))
+        cx, cy = (lo.x + hi.x) / 2, (lo.y + hi.y) / 2
+        gz = ground_z(cx, cy, skip=names)
+        h = max(hi.z - lo.z, 0.01)
+        if lo.z - gz > max(0.15, 0.1 * h):
+            out.append(f"'{o.name}' floats {lo.z - gz:.2f} m above the ground")
+        elif gz - lo.z > 0.5 * h:
+            out.append(f"'{o.name}' is buried {gz - lo.z:.2f} m into the ground")
+        if len(out) >= limit:
+            break
+    return out
+
+
+def env_running_notes(state):
+    """Short notes after a run_python / assets / scatter call in environment mode, each said once until it changes."""
+    seen = state.setdefault("env_seen", {})
+    notes = []
+    tris, copies = scene_triangles()
+    if tris > ENV_TRI_BUDGET:
+        key = math.ceil(tris / 50000)
+        if seen.get("tris") != key:
+            seen["tris"] = key
+            notes.append(f"The scene draws {tris:,} triangles ({copies:,} scattered copies counted); the "
+                         f"environment budget is {ENV_TRI_BUDGET:,}. Lower a scatter's count or max_triangles, or "
+                         "decimate the heaviest model.")
+    else:
+        seen.pop("tris", None)
+    return notes
+
+
+def frame_camera(sc=None, azimuth=None, elevation=None, lens=30.0):
+    """The panel frames the scene camera itself: on the hero objects plus the edge of any clearing a scatter
+    keeps open, from a three-quarter view a little above eye height, stepping back and up until nothing important
+    pokes out or blocks the view. Returns a report dict."""
+    from mathutils import Vector
+    from .assets import ground_z
+    sc = sc or bpy.context.scene
+    heroes = hero_objects(sc)
+    pts = [o.matrix_world @ Vector(c) for o in heroes for c in o.bound_box]
+    ring = max((o for o in _visible_meshes(sc) if _is_scatter(o) and o.get("ring_inner", 0) > 0),
+               key=lambda o: o["ring_inner"], default=None)
+    if ring is not None and pts:
+        return _frame_in_clearing(sc, ring, heroes, pts, azimuth, elevation, lens)
+    if not pts:
+        pts = [o.matrix_world @ Vector(c) for o in ground_objects(sc) for c in o.bound_box] or \
+              [Vector((-5, -5, 0)), Vector((5, 5, 2))]
+    lo, hi = Vector(map(min, *pts)), Vector(map(max, *pts))
+    centre = (lo + hi) / 2
+    radius = max((hi - lo).length / 2, 2.0)
+    cam = sc.camera
+    if cam is None or cam.type != "CAMERA":
+        data = bpy.data.cameras.new("Camera")
+        cam = bpy.data.objects.new("Camera", data)
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+    if azimuth is None:
+        fwd = cam.matrix_world.to_3x3() @ Vector((0, 0, -1))
+        azimuth = math.degrees(math.atan2(-fwd.y, -fwd.x)) if fwd.xy.length > 0.2 else -125.0
+    elev = 14.0 if elevation is None else float(elevation)
+    cam.data.lens = lens
+    cam.data.clip_end = max(cam.data.clip_end, radius * 40, 1000)
+    sc.render.resolution_x, sc.render.resolution_y = max(sc.render.resolution_x, 1280), max(sc.render.resolution_y, 720)
+    aspect = sc.render.resolution_x / sc.render.resolution_y
+    sensor = cam.data.sensor_width
+    half_h = math.atan(sensor / 2 / lens)
+    half_v = math.atan(math.tan(half_h) / aspect)
+    from bpy_extras.object_utils import world_to_camera_view
+    deps = bpy.context.evaluated_depsgraph_get()
+    tries = []
+    dist = radius / math.sin(min(half_h, half_v)) * 1.05
+    for step in range(10):
+        a, e = math.radians(azimuth), math.radians(elev)
+        pos = centre + Vector((math.cos(a) * math.cos(e), math.sin(a) * math.cos(e), math.sin(e))) * dist
+        gz = ground_z(pos.x, pos.y)
+        if pos.z < gz + 1.7:
+            pos.z = gz + 1.7
+        cam.location = pos
+        cam.rotation_euler = (centre - pos).to_track_quat("-Z", "Y").to_euler()
+        bpy.context.view_layer.update()
+        out = []
+        for p in pts:
+            v = world_to_camera_view(sc, cam, p)
+            if v.z <= 0 or not (0.02 <= v.x <= 0.98 and 0.02 <= v.y <= 0.98):
+                out.append(p)
+        # is the view to the centre blocked by something close to the camera (a scattered tree)?
+        hit, loc, _n, _i, obj, _m = sc.ray_cast(deps, pos, (centre - pos).normalized(), distance=(centre - pos).length * 0.7)
+        blocked = bool(hit) and obj is not None and obj.original not in heroes
+        tries.append({"dist": round(dist, 1), "elev": round(elev, 1), "out": len(out), "blocked": blocked})
+        if not out and not blocked:
+            break
+        if out:
+            dist *= 1.15
+        if blocked:
+            elev = min(elev + 7, 55)
+    return {"camera": cam.name, "location": [round(v, 2) for v in cam.location], "look_at": [round(v, 2) for v in centre],
+            "lens_mm": lens, "frames": [o.name for o in heroes][:12], "tries": len(tries),
+            "points_out": tries[-1]["out"], "blocked": tries[-1]["blocked"]}
+
+
+def _aim(cam, pos, target):
+    cam.location = pos
+    cam.rotation_euler = (target - pos).to_track_quat("-Z", "Y").to_euler()
+    bpy.context.view_layer.update()
+
+
+def _frame_in_clearing(sc, ring, heroes, pts, azimuth, elevation, lens):
+    """A clearing ringed by scatter: stand at the clearing's edge, a little above head height, and look across
+    the heroes to the trees on the far side. From outside the ring every shot is trunks."""
+    from mathutils import Vector
+    from bpy_extras.object_utils import world_to_camera_view
+    from .assets import ground_z
+    cx, cy = ring["ring_center"]
+    inner = float(ring["ring_inner"])
+    lo, hi = Vector(map(min, *pts)), Vector(map(max, *pts))
+    target = (lo + hi) / 2
+    cam = sc.camera
+    if cam is None or cam.type != "CAMERA":
+        cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
+        sc.collection.objects.link(cam)
+        sc.camera = cam
+    cam.data.lens = min(lens, 26.0)
+    cam.data.clip_end = max(cam.data.clip_end, 1000)
+    sc.render.resolution_x, sc.render.resolution_y = max(sc.render.resolution_x, 1280), max(sc.render.resolution_y, 720)
+    if azimuth is None:
+        azimuth = -125.0
+    best = None
+    for k, frac in enumerate((0.85, 0.75, 0.65, 0.95)):
+        a = math.radians(azimuth)
+        x, y = cx + math.cos(a) * inner * frac, cy + math.sin(a) * inner * frac
+        h = max(2.2, 0.22 * inner) if elevation is None else max(1.7, math.tan(math.radians(elevation)) * inner * frac)
+        pos = Vector((x, y, ground_z(x, y) + h))
+        _aim(cam, pos, target)
+        out = sum(1 for p in pts if not (world_to_camera_view(sc, cam, p).z > 0 and
+                                          0.02 <= world_to_camera_view(sc, cam, p).x <= 0.98 and
+                                          0.02 <= world_to_camera_view(sc, cam, p).y <= 0.98))
+        if best is None or out < best[0]:
+            best = (out, pos.copy(), frac)
+        if out == 0:
+            break
+    _aim(cam, best[1], target)
+    return {"camera": cam.name, "location": [round(v, 2) for v in cam.location],
+            "look_at": [round(v, 2) for v in target], "lens_mm": cam.data.lens, "frames": [o.name for o in heroes][:12],
+            "tries": k + 1, "points_out": best[0], "blocked": False, "from": f"inside the clearing ({best[2]:.0%} out)"}
+
+
+def follow_view():
+    """Environment mode, while the model works: point the 3D viewport at the whole scene (keeping its angle),
+    in Solid shading with image textures, so someone watching sees each step land. Not in background runs."""
+    from mathutils import Vector
+    if bpy.app.background:
+        return False
+    objs = [o for o in _visible_meshes() if not _is_scatter(o)]
+    if not objs:
+        return False
+    pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
+    lo, hi = Vector(map(min, *pts)), Vector(map(max, *pts))
+    size = (hi - lo)
+    if max(size.x, size.y) > 300:              # a huge ground plane: frame what stands on it instead
+        heroes = hero_objects()
+        if heroes:
+            pts = [o.matrix_world @ Vector(c) for o in heroes for c in o.bound_box]
+            lo, hi = Vector(map(min, *pts)), Vector(map(max, *pts))
+            lo -= Vector((15, 15, 0))
+            hi += Vector((15, 15, 0))
+    for win in bpy.context.window_manager.windows:
+        for area in win.screen.areas:
+            if area.type != "VIEW_3D":
+                continue
+            sp = area.spaces.active
+            r3d = sp.region_3d
+            if r3d.view_perspective == "CAMERA":
+                continue                       # the user (or the model) is looking through the camera
+            if sp.shading.type == "SOLID" and sp.shading.color_type != "TEXTURE":
+                sp.shading.color_type = "TEXTURE"
+            r3d.view_location = (lo + hi) / 2
+            r3d.view_distance = max((hi - lo).length * 0.85, 3.0)
+            area.tag_redraw()
+            return True
+    return False
+
+
+def env_finish_check(export_dir=None, own=None, stem="Environment"):
+    """End of an environment build: budget, ground, sky and light, things floating or buried; then the panel
+    frames the camera, exports the visible scene to GLB (scatter included) and imports it back to compare.
+    Returns (problems, report)."""
+    sc = bpy.context.scene
+    problems, rep = [], {}
+    tris, copies = scene_triangles(sc)
+    rep["triangles"], rep["scattered_copies"] = tris, copies
+    if tris > ENV_TRI_BUDGET:
+        problems.append(f"{tris:,} triangles ({copies:,} scattered copies), over the {ENV_TRI_BUDGET:,} budget. "
+                        "Lower a scatter's count or max_triangles, or decimate the heaviest model.")
+    ground = ground_objects(sc)
+    rep["ground"] = [o.name for o in ground]
+    if not ground:
+        problems.append("There is no ground: add a large ground or terrain mesh (8 m or more across).")
+    kind, lights = world_state(sc)
+    rep["world"], rep["lights"] = kind, len(lights)
+    if kind == "none":
+        problems.append("The World has no sky: use the assets tool to set an HDRI, or a Sky Texture.")
+    if kind not in ("hdri", "sky") and not lights:
+        problems.append("Nothing lights the scene: add a Sun (or set an HDRI with the assets tool).")
+    heroes = hero_objects(sc)
+    rep["heroes"] = [o.name for o in heroes][:20]
+    if not heroes:
+        problems.append("Nothing stands on the ground yet: add the main props or features the request asked for.")
+    problems += floating_or_sunk(heroes)
+    rep["camera"] = frame_camera(sc)
+    folder = export_dir or export_folder()
+    path = free_path(folder, re.sub(r"[^A-Za-z0-9_-]+", "_", stem).strip("_") or "Environment", own)
+    rep["glb"] = path
+    try:
+        bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", export_apply=True, use_visible=True,
+                                  export_gn_mesh=True, export_cameras=True, export_lights=False, export_yup=True)
+        rep["glb_mb"] = round(os.path.getsize(path) / 1e6, 2)
+        r = reimport(path)
+        rep["reimport"] = r
+        if r["meshes"] == 0:
+            problems.append("The exported GLB has no meshes.")
+        elif abs(r["triangles"] - tris) > max(50, 0.02 * tris):
+            problems.append(f"The GLB has {r['triangles']:,} triangles but the scene draws {tris:,}: something "
+                            "did not export as it looks (a hidden part, or an instance type glTF can't carry).")
+    except Exception as e:
+        problems.append(f"Export check failed: {type(e).__name__}: {e}")
+    return problems, rep

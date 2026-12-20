@@ -100,7 +100,7 @@ checks = {
     "3 refresh asked before compacting": any(b.get("tool_choice") == "none" for b in SEEN) and bool(run.get("progress_refreshes")),
     "3 compacted to system + one user message carrying the ticked note": after is not None and "[x] 2. floor and cube" in after["messages"][1]["content"] and "LoopCube" in after["messages"][1]["content"],
     "3 progress rule in the system prompt": "progress tool" in SEEN[0]["messages"][0]["content"],
-    "core copy matches shared/agent-core": all(filecmp.cmp(os.path.join(plug, f), os.path.join(shared, f), shallow=False) for f in ("compact.py", "prompts.json", "model-profiles.json")),
+    "core copy matches shared/agent-core": all(filecmp.cmp(os.path.join(plug, f), os.path.join(shared, f), shallow=False) for f in ("compact.py", "prompts.json", "model-profiles.json", "first_run.py", "providers.json", "demo-scripts.json", "critique.py", "lessons-seed.json")),
 }
 json.dump({"pass": all(checks.values()), "checks": checks,
            "after_compaction": after["messages"][1]["content"] if after else [len(b["messages"]) for b in SEEN], "fake_calls": STEP["n"], "requests": len(SEEN),

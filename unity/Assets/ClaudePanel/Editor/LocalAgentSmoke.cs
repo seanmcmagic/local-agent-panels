@@ -19,8 +19,37 @@ using UnityEngine;
 
 namespace ClaudePanel
 {
+    [InitializeOnLoad]
     public static class LocalAgentSmoke
     {
+        // A play test recompiles the model's scripts mid-run (LocalAgent.Play.cs): the domain reloads, so the
+        // smoke run saves its state before the reload and picks up watching afterwards.
+        const string SmokeKey = "ClaudePanel.Smoke.State";
+
+        static LocalAgentSmoke()
+        {
+            AssemblyReloadEvents.beforeAssemblyReload += () =>
+            {
+                if (_out == null) return;
+                SessionState.SetString(SmokeKey, Json.Write(new Dictionary<string, object>
+                {
+                    ["out"] = _out, ["t0"] = _t0.ToString("o"), ["report"] = Report,
+                    ["befores"] = new List<object> { _backendBefore, _serverBefore, _ctxBefore, _profBefore, _consentBefore },
+                }));
+            };
+            var raw = SessionState.GetString(SmokeKey, "");
+            if (raw.Length == 0) return;
+            SessionState.EraseString(SmokeKey);
+            if (!(Json.Parse(raw) is Dictionary<string, object> d)) return;
+            _out = Json.GetStr(d, "out", null);
+            _t0 = DateTime.Parse(Json.GetStr(d, "t0", DateTime.Now.ToString("o")), null, System.Globalization.DateTimeStyles.RoundtripKind);
+            if (d.TryGetValue("report", out var r) && r is Dictionary<string, object> rd) foreach (var kv in rd) Report[kv.Key] = kv.Value;
+            if (d.TryGetValue("befores", out var b) && b is List<object> bl && bl.Count >= 5)
+            { _backendBefore = bl[0] as string; _serverBefore = bl[1] as string; _ctxBefore = bl[2] as string; _profBefore = bl[3] as string; _consentBefore = bl[4] as string; }
+            Report["reloads"] = (Report.TryGetValue("reloads", out var n) ? Convert.ToInt32(n) : 0) + 1;
+            EditorApplication.update += Watch;
+        }
+
         static DateTime _t0;
         static string _out;
         static readonly Dictionary<string, object> Report = new Dictionary<string, object>();
@@ -66,6 +95,10 @@ namespace ClaudePanel
                     if (prof == null) throw new Exception("no model profile " + args[pi + 1] + " in " + (ModelProfiles.Source ?? "model-profiles.json (not found)"));
                     ModelProfiles.Pick(prof);
                 }
+                var ni = Array.IndexOf(args, "-mcpNoTool");   // tests: leave one tool out (before/after runs)
+                LocalAgent.DisabledTools.Clear();
+                if (ni >= 0 && ni + 1 < args.Length) { foreach (var t in args[ni + 1].Split(',')) LocalAgent.DisabledTools.Add(t.Trim()); Report["disabled_tool"] = args[ni + 1]; }
+                if (Array.IndexOf(args, "-mcpNoLookCheck") >= 0) { LocalAgent.LookCheckForce = false; Report["look_check"] = "off"; }
                 var si = Array.IndexOf(args, "-mcpServer");
                 if (si >= 0 && si + 1 < args.Length) LocalAgent.Server = args[si + 1];
                 var ci = Array.IndexOf(args, "-mcpContext");
@@ -108,6 +141,8 @@ namespace ClaudePanel
                 LocalAgent.NewChat();
                 _t0 = DateTime.Now;
                 if (!LocalAgent.Send(prompt)) throw new Exception("LocalAgent.Send refused the prompt");
+                // Windowed run (no -batchmode): show the panel, so a screen recording sees what a user would.
+                if (!Application.isBatchMode) { LocalPanelWindow.Open(); Report["windowed"] = true; }
                 EditorApplication.update += Watch;
             }
             catch (Exception e)
@@ -118,11 +153,65 @@ namespace ClaudePanel
             }
         }
 
+        // -mcpRecord: a real-time build video. Each time a step lands, an overview frame of the scene is saved with
+        // the wall-clock time and the latest chat line (SmokeOut/rec/frames.tsv); tools/ turn it into an MP4 where
+        // every frame stays up as long as it really did.
+        static bool Recording => Array.IndexOf(Environment.GetCommandLineArgs(), "-mcpRecord") >= 0 || Array.IndexOf(Environment.GetCommandLineArgs(), "-mcpProfile") >= 0;   // live runs always record
+        static int _recSteps = -1, _recN;
+        static double _recLast;
+
+        static void RecordFrame()
+        {
+            if (!Recording || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            var n = LocalAgent.ToolTrace.Count;
+            if (n == _recSteps || EditorApplication.timeSinceStartup - _recLast < 0.25) return;
+            _recSteps = n; _recLast = EditorApplication.timeSinceStartup;
+            var dir = Path.Combine(_out, "rec"); Directory.CreateDirectory(dir);
+            if (_recN == 0) _recN = Directory.GetFiles(dir, "f_*.jpg").Length;   // carry on after a reload
+            var go = new GameObject("__rec_cam") { hideFlags = HideFlags.HideAndDontSave };
+            try
+            {
+                var cam = go.AddComponent<Camera>(); cam.fieldOfView = 50; cam.clearFlags = CameraClearFlags.Skybox;
+                LocalTools.EnablePost(cam);
+                var b = LocalTools.SceneBounds();
+                var radius = Mathf.Max(1f, b.extents.magnitude);
+                var dist = radius / Mathf.Sin(25f * Mathf.Deg2Rad) * 0.95f;
+                cam.transform.position = b.center + new Vector3(-0.8f, 0.7f, -1f).normalized * dist;
+                cam.transform.LookAt(b.center);
+                cam.nearClipPlane = 0.05f; cam.farClipPlane = dist + radius * 4 + 1500;
+                var tex = LocalTools.RenderCam(cam, 960, 540);
+                var file = $"f_{++_recN:0000}.jpg";
+                File.WriteAllBytes(Path.Combine(dir, file), tex.EncodeToJPG(85));
+                UnityEngine.Object.DestroyImmediate(tex);
+                var chat = LocalAgent.Snapshot().LastOrDefault();
+                var line = (chat.Kind + ": " + chat.Text).Replace('\t', ' ').Replace('\n', ' ').Replace('\r', ' ');
+                File.AppendAllText(Path.Combine(dir, "frames.tsv"), $"{file}\t{(DateTime.Now - _t0).TotalSeconds:0.00}\t{ClaudeBridge.Trim(line, 140)}\n");
+            }
+            catch (Exception e) { Debug.Log("[LocalAgentSmoke] record frame failed: " + e.Message); }
+            finally { UnityEngine.Object.DestroyImmediate(go); }
+        }
+
+        static int _viewSteps = -1;
+
+        // Windowed test runs only: keep the Scene view aimed at the whole build so a screen recording shows each step.
+        static void AimSceneView()
+        {
+            if (Application.isBatchMode || LocalAgent.ToolTrace.Count == _viewSteps || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            _viewSteps = LocalAgent.ToolTrace.Count;
+            var sv = SceneView.lastActiveSceneView ?? (SceneView.sceneViews.Count > 0 ? (SceneView)SceneView.sceneViews[0] : null);
+            var sb = LocalTools.SceneBounds();
+            if (sv == null || sb.size.sqrMagnitude < 0.01f) return;
+            sv.LookAt(sb.center, Quaternion.Euler(30f, 40f, 0f), Mathf.Max(2f, sb.extents.magnitude * 1.1f), false, true);
+            sv.Repaint();
+        }
+
         static void Watch()
         {
+            RecordFrame();
+            AimSceneView();
             var secs = (DateTime.Now - _t0).TotalSeconds;
             var timedOut = secs > WatchdogSec;
-            if (LocalAgent.Busy && !timedOut) return;
+            if ((LocalAgent.Busy || LocalAgent.ResumePending || EditorApplication.isCompiling || EditorApplication.isPlayingOrWillChangePlaymode) && !timedOut) return;
             EditorApplication.update -= Watch;
             if (timedOut) LocalAgent.Stop();
 
@@ -138,6 +227,11 @@ namespace ClaudePanel
                 Report["consent"] = LocalAgent.LastRun.Consent;   // spec: every cloud run carries its record (null = a bug)
                 Report["refused"] = LocalAgent.LastRun.Refused.Cast<object>().ToList();
             }
+            Report["auto_frame"] = LocalAgent.LastRun.AutoFrame;
+            Report["play_checks"] = LocalAgent.LastRun.PlayChecks.Cast<object>().ToList();
+            Report["look_checks"] = LocalAgent.LastRun.LookChecks.Cast<object>().ToList();
+            Report["gpu_wait"] = LocalAgent.LastRun.GpuWait;
+            Report["forced_ticks"] = LocalAgent.ForcedTicks;   // keep-ticking while busy (unfocused editor)
             Report["long_build"] = new Dictionary<string, object>
             {
                 ["cutoffs"] = LocalAgent.LastRun.Cutoffs, ["stuck"] = LocalAgent.LastRun.Stuck,

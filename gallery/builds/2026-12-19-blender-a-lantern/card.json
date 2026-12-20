@@ -1,0 +1,42 @@
+{
+  "format": "local-agent-panels/build-card@1",
+  "title": "A lantern (game asset)",
+  "prompt": "Make a lantern for my three.js game",
+  "date": "2026-12-19",
+  "engine": {
+    "name": "Blender",
+    "version": "5.3.1"
+  },
+  "panel": {
+    "name": "blender-local",
+    "version": "0.3.0"
+  },
+  "model": {
+    "name": "Qwen4-35B-A3B (IQ3_XXS)",
+    "where": "local",
+    "provider": "llama.cpp-compatible server (Strata)",
+    "settings": {
+      "context": 524288,
+      "thinking": false
+    }
+  },
+  "numbers": {
+    "rounds": 28,
+    "seconds": 64,
+    "tool_calls": 30,
+    "errors": 0,
+    "guides_read": 6,
+    "objects": 15
+  },
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "vram_gb": 16,
+    "ram_gb": 64
+  },
+  "credits": [],
+  "notes": "Game asset mode, tools/prop_batch.py, 2026-12-19. Passed the finish check first try: 4,584 triangles, 14 meshes, 260 KB GLB, about 0.23 x 0.23 x 0.42 m. Seconds = build time (64.4 s). Picture: the batch's own render of the exported prop.",
+  "files": {
+    "picture": "picture.jpg"
+  },
+  "approved": false
+}

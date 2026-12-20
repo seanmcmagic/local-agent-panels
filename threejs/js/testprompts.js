@@ -4,6 +4,9 @@
 import { runMetrics } from './run-metrics.js';
 import { modeById } from './modes.js';
 
+import { createCritique } from './critique-ui.js';
+import { withLesson } from '/shared/agent-core/critique.mjs';
+
 const el = ( tag, cls, text ) => { const e = document.createElement( tag ); if ( cls ) e.className = cls; if ( text != null ) e.textContent = text; return e; };
 const icon = ( name ) => el( 'i', 'pi ' + name );
 const getJSON = ( u ) => fetch( u ).then( ( r ) => r.json() );
@@ -11,6 +14,8 @@ const fmtTime = ( s ) => s == null ? '' : s < 60 ? `${ Math.round( s ) } s` : `$
 const modelName = ( r ) => r.label || ( r.model || 'model' ).replace( /\.gguf$/i, '' ).replace( /^.*[\\/]/, '' ).slice( 0, 28 );
 
 export function createTestPrompts( { view, agent, vp, settings, setMode, newChat, getMode, sceneCount, onRunStart } ) {
+
+	const critique = createCritique( { settings } );
 
 	const page = el( 'div', 'tp' ); page.hidden = true;
 	const rail = el( 'nav', 'tp-rail' ), main = el( 'div', 'tp-main' );
@@ -49,6 +54,8 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 		rail.append( el( 'h5', null, 'RESULTS' ) );
 		btn( 'compare', 'pi-chart-bar', 'Compare models', new Set( results.map( ( r ) => r.prompt_id ) ).size );
 		btn( 'runs', 'pi-list', 'All runs', results.length );
+		btn( 'pair', 'pi-arrow-right-arrow-left', 'Compare two runs', results.length + cards.length || '' );
+		btn( 'lessons', 'pi-book', 'Proposed lessons', null );
 
 	}
 
@@ -108,6 +115,8 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 		if ( current === 'dataset' ) return drawDataset();
 		if ( current === 'compare' ) return drawCompareAll();
 		if ( current === 'runs' ) return drawRuns();
+		if ( current === 'pair' ) return drawPair();
+		if ( current === 'lessons' ) return critique.lessonsPage( main, { prompts: () => data.prompts.map( ( p ) => ( { id: p.id, title: p.title } ) ), rerun: ( id, lesson ) => runPrompts( [ { id, lesson } ] ) } );
 		const g = data.groups.find( ( x ) => x.id === current );
 		const list = data.prompts.filter( ( p ) => p.group === current );
 		const bar = el( 'div', 'tp-bar' );
@@ -246,6 +255,125 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 
 	}
 
+	// ------------------------------------------------ Compare two runs
+	// Any two runs side by side: Test prompts results, or build cards (card.json + picture.jpg [+ run-log.json],
+	// gallery/FORMAT.md) opened from disk. The numbers are the ones each run recorded; a dash means it wasn't recorded.
+	const cards = [];   // { key, card, pic (object URL), log }
+	const pick = [ null, null ];
+
+	const fromResult = ( r ) => ( { key: 'r:' + ( r.rid || r.at ), label: `${ r.title || r.prompt_id } · ${ modelName( r ) } · ${ new Date( r.at ).toLocaleString( [], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' } ) }`,
+		rid: r.rid, prompt_id: r.prompt_id, lesson_id: r.lesson_id || null, title: r.title || r.prompt_id, model: modelName( r ), where: 'local', rounds: r.rounds, seconds: r.wall_s, tool_calls: r.tool_calls, guides_read: r.guides_read, errors: r.tool_errors, fixes: r.fixes,
+		finished: r.finished, objects: r.objects, pic: r.thumb ? '/results/thumb/' + encodeURIComponent( r.thumb ) : null, prompt: null, steps: r.steps || null, lesson_text: r.lesson_text || null, reference: r.reference || null } );
+	const fromCard = ( x ) => { const c = x.card, n = c.numbers || {}; return { key: x.key, card: c, critKey: [ 'card', c.date, c.title, c.model?.name, n.rounds, n.seconds ].join( ':' ), label: `card: ${ c.title } · ${ c.model?.name } · ${ c.date }`, title: c.title, model: c.model?.name,
+		where: `${ c.model?.where || '?' }${ c.model?.provider ? ' (' + c.model.provider + ')' : '' }`, rounds: n.rounds, seconds: n.seconds, tool_calls: n.tool_calls, guides_read: n.guides_read, errors: n.errors, fixes: n.fixes,
+		finished: null, objects: n.objects, pic: x.pic, prompt: c.prompt, engine: [ c.engine?.name, c.engine?.version ].filter( Boolean ).join( ' ' ),
+		hardware: c.hardware ? [ c.hardware.gpu, c.hardware.vram_gb && c.hardware.vram_gb + ' GB' ].filter( Boolean ).join( ', ' ) : null,
+		// three.js run logs: [{ rounds: [{ tools }] }]; Blender's: { calls: [{ name, ok }] }
+		steps: ! x.log ? null : x.log.calls ? x.log.calls.map( ( t ) => ( { name: t.name, bad: t.ok === false } ) )
+			: ( x.log[ 0 ]?.rounds || [] ).flatMap( ( rd ) => rd.tools || [] ).map( ( t ) => ( { name: t.name, bad: /^Tool failed|error/i.test( String( t.result || '' ).slice( 0, 80 ) ) } ) ) }; };
+
+	async function openCards( files ) {
+
+		// group the picked files by folder: card.json, picture.jpg and run-log.json from the same build go together
+		// (a folder pick gives each file its folder; a plain pick doesn't, so files go with the card.json before them)
+		const byDir = new Map();
+		let seq = 0;
+		for ( const f of files ) {
+
+			const rel = f.webkitRelativePath || '';
+			const d = rel ? rel.split( '/' ).slice( 0, - 1 ).join( '/' ) : 'pick' + ( f.name === 'card.json' ? ++ seq : seq );
+			if ( ! byDir.has( d ) ) byDir.set( d, [] );
+			byDir.get( d ).push( f );
+
+		}
+		for ( const [ d, fs ] of byDir ) {
+
+			const cj = fs.find( ( f ) => f.name === 'card.json' );
+			if ( ! cj ) continue;
+			try {
+
+				const card = JSON.parse( await cj.text() );
+				const picF = fs.find( ( f ) => f.name === ( card.files?.picture || 'picture.jpg' ) ) || fs.find( ( f ) => /\.(jpe?g|png)$/i.test( f.name ) );
+				const logF = fs.find( ( f ) => f.name === ( card.files?.run_log || 'run-log.json' ) );
+				cards.push( { key: 'c:' + d + ':' + cards.length, card, pic: picF ? URL.createObjectURL( picF ) : null, log: logF ? JSON.parse( await logF.text() ) : null } );
+
+			} catch { /* not a card */ }
+
+		}
+
+	}
+
+	function drawPair() {
+
+		const all = [ ...cards.map( fromCard ), ...[ ...results ].reverse().map( fromResult ) ];
+		if ( ! pick[ 0 ] && all[ 0 ] ) pick[ 0 ] = all[ 0 ].key;
+		if ( ! pick[ 1 ] && all[ 1 ] ) pick[ 1 ] = all[ 1 ].key;
+		const bar = el( 'div', 'tp-bar' );
+		bar.append( el( 'span', 'title', 'Compare two runs' ), el( 'span', 'meta', 'Test prompts results, or build cards opened from disk (Share this build, or the gallery)' ), el( 'span', 'spacer' ) );
+		const open = el( 'label', 'tp-btn' ); open.append( icon( 'pi-folder-open' ), 'Open build cards…' );
+		const input = el( 'input' ); input.type = 'file'; input.multiple = true; input.accept = '.json,.jpg,.jpeg,.png'; input.hidden = true; input.id = 'pairFiles';
+		input.onchange = async function () { const before = cards.length; await openCards( [ ...( this?.files || input.files ) ] ); const added = cards.slice( before ).map( fromCard ); if ( added[ 0 ] ) pick[ 0 ] = added[ 0 ].key; if ( added[ 1 ] ) pick[ 1 ] = added[ 1 ].key; drawRail(); main.replaceChildren(); drawPair(); };
+		open.append( input );
+		const openDir = el( 'label', 'tp-btn' ); openDir.append( icon( 'pi-folder-open' ), 'Open a folder of cards…' );
+		const dirIn = el( 'input' ); dirIn.type = 'file'; dirIn.webkitdirectory = true; dirIn.hidden = true; dirIn.onchange = () => { input.onchange.call( dirIn ); };
+		openDir.append( dirIn );
+		bar.append( open, openDir );
+		const body = el( 'div', 'tp-list pair' );
+		if ( all.length < 2 ) { body.append( el( 'div', 'tp-group', 'Two runs are needed: run a test prompt, or open build cards.' ) ); main.append( bar, body ); return; }
+		const sel = ( i ) => { const s = el( 'select', 'pair-pick' ); s.dataset.side = i; for ( const o of all ) { const op = el( 'option', null, o.label ); op.value = o.key; op.selected = o.key === pick[ i ]; s.append( op ); } s.onchange = () => { pick[ i ] = s.value; main.replaceChildren(); drawPair(); }; return s; };
+		const A = all.find( ( o ) => o.key === pick[ 0 ] ) || all[ 0 ], B = all.find( ( o ) => o.key === pick[ 1 ] ) || all[ 1 ];
+		const t = el( 'table', 'pair-table' );
+		const tr = ( label, a, b, better ) => {
+
+			const r = el( 'tr' ); r.append( el( 'th', null, label ) );
+			const fmt = ( v ) => v == null || v === '' ? '–' : v;
+			const ca = el( 'td', null ), cb = el( 'td', null );
+			if ( a instanceof Node ) ca.append( a ); else ca.textContent = fmt( a );
+			if ( b instanceof Node ) cb.append( b ); else cb.textContent = fmt( b );
+			if ( better && a != null && b != null && a !== b ) ( better( a, b ) ? ca : cb ).classList.add( 'better' );
+			r.append( ca, cb ); t.append( r );
+
+		};
+		const lower = ( a, b ) => a < b;
+		const img = ( o ) => { if ( ! o.pic ) return el( 'span', 'dim', 'no picture' ); const i = el( 'img' ); i.src = o.pic; i.alt = o.title; return i; };
+		const head = el( 'tr' ); head.append( el( 'th' ) ); for ( const i of [ 0, 1 ] ) { const h = el( 'th' ); h.append( sel( i ) ); head.append( h ); } t.append( head );
+		tr( '', img( A ), img( B ) );
+		// Character mode "Build from my picture": the user's reference picture, beside the result above.
+		if ( A.reference || B.reference ) { const ref = ( o ) => { if ( ! o.reference ) return el( 'span', 'dim', 'no reference' ); const i = el( 'img' ); i.src = o.reference; i.alt = 'reference picture'; return i; }; tr( 'Reference picture', ref( A ), ref( B ) ); }
+		tr( 'Model', A.model, B.model );
+		tr( 'Where', A.where, B.where );
+		if ( A.engine || B.engine ) tr( 'Engine', A.engine, B.engine );
+		if ( A.hardware || B.hardware ) tr( 'Hardware', A.hardware, B.hardware );
+		tr( 'Rounds', A.rounds, B.rounds, lower );
+		tr( 'Time', fmtTime( A.seconds ) || null, fmtTime( B.seconds ) || null );
+		t.lastChild.children[ A.seconds < B.seconds ? 1 : 2 ]?.classList.toggle( 'better', A.seconds != null && B.seconds != null && A.seconds !== B.seconds );
+		tr( 'Tool calls', A.tool_calls, B.tool_calls );
+		tr( 'Guides read', A.guides_read, B.guides_read );
+		tr( 'Errors', A.errors, B.errors, lower );
+		tr( 'Fixed', A.fixes, B.fixes );
+		tr( 'Objects', A.objects, B.objects );
+		if ( A.finished != null || B.finished != null ) tr( 'Finished', A.finished == null ? null : A.finished ? 'yes' : 'no', B.finished == null ? null : B.finished ? 'yes' : 'no' );
+		if ( A.steps || B.steps ) {
+
+			const steps = ( o ) => { const d = el( 'div', 'pair-steps' ); if ( ! o.steps ) { d.append( el( 'span', 'dim', 'no run log' ) ); return d; } o.steps.forEach( ( s, i ) => d.append( el( 'span', s.bad ? 'bad' : '', `${ i + 1 }. ${ s.name }` ) ) ); return d; };
+			tr( 'Steps', steps( A ), steps( B ) );
+
+		}
+
+		if ( A.prompt || B.prompt ) tr( 'Prompt', A.prompt, B.prompt );
+		if ( A.lesson_text || B.lesson_text ) tr( 'Lesson used', A.lesson_text, B.lesson_text );
+		// Critique: a friendly review of each run by a reviewer model (critique-ui.js)
+		const runFor = ( o ) => async () => ( { prompt: o.prompt || ( o.prompt_id ? ( await getJSON( '/api/tests/item?id=' + encodeURIComponent( o.prompt_id ) ).catch( () => null ) )?.text : null ),
+			numbers: { rounds: o.rounds, seconds: o.seconds, tool_calls: o.tool_calls, errors: o.errors, fixes: o.fixes, guides_read: o.guides_read, objects: o.objects },
+			finished: o.finished, steps: o.steps, images: o.pic ? [ o.pic ] : [], model: o.model, engine: o.engine || 'three.js' } );
+		tr( 'Critique', critique.panel( runFor( A ), A.critKey || A.key, { card: A.card, pic: A.pic } ), critique.panel( runFor( B ), B.critKey || B.key, { card: B.card, pic: B.pic } ) );
+		body.append( t );
+		const prove = critique.proveRow( A, B );
+		if ( prove ) body.append( prove );
+		main.append( bar, body );
+
+	}
+
 	function drawRuns() {
 
 		const bar = el( 'div', 'tp-bar' );
@@ -336,20 +464,22 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 
 			while ( queue.length ) {
 
-				const id = queue.shift();
+				const job = queue.shift();
+				const id = job?.id || job, lesson = job?.lesson || null;   // { id, lesson }: a rerun with one lesson added
 				const it = await getJSON( '/api/tests/item?id=' + encodeURIComponent( id ) );
 				if ( ! it?.text ) continue;
-				if ( agent.busy ) { queue.unshift( id ); await new Promise( ( r ) => setTimeout( r, 1000 ) ); continue; }
+				if ( agent.busy ) { queue.unshift( job ); await new Promise( ( r ) => setTimeout( r, 1000 ) ); continue; }
 				newChat();
 				setMode( it.mode || 'auto' );
 				onRunStart?.( it );
 				const n0 = agent.log.length, t0 = performance.now();
 				let error = null, run = null;
-				try { run = await agent.run( it.text ); } catch ( e ) { error = String( e.message || e ); }
+				try { run = await agent.run( lesson ? withLesson( it.text, lesson ) : it.text ); } catch ( e ) { error = String( e.message || e ); }
 				const runs = agent.log.slice( n0 );
 				const m = runMetrics( { runs, progress: vp.progress || '', server: agent.server, settings, wall_s: + ( ( performance.now() - t0 ) / 1000 ).toFixed( 1 ), objects: sceneCount(), ok: !! run?.ok, error: error || agent.lastError || null } );
 				const thumb = vp.capture( { width: 640, height: 400, type: 'image/jpeg', quality: 0.82 } );
-				await fetch( '/api/results', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { prompt_id: it.id, title: it.title, mode: getMode(), budget: settings.contextPreset, label: settings.label || null, source: 'panel', ...m, thumb } ) } );
+				await fetch( '/api/results', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { prompt_id: it.id, title: it.title, mode: getMode(), budget: settings.contextPreset, label: settings.label || null, source: 'panel', ...m, thumb,
+					lesson_id: lesson?.id || null, lesson_text: lesson?.text || null, steps: stepsOf( runs ) } ) } );
 				if ( ! page.hidden ) await refresh();
 
 			}
@@ -357,6 +487,10 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 		} finally { running = false; }
 
 	}
+
+	// tool calls in order, for Compare runs and the reviewer (the run log's rounds -> tools)
+	const stepsOf = ( runs ) => runs.flatMap( ( r ) => r.rounds || [] ).flatMap( ( rd ) => rd.tools || [] ).slice( 0, 200 )
+		.map( ( t ) => ( { name: t.name, bad: /^Tool failed|error/i.test( String( t.result || '' ).slice( 0, 80 ) ) } ) );
 
 	return { show, refresh, runPrompts };
 

@@ -79,6 +79,10 @@ print("glow", mel.get_material_instance_scalar_parameter_value(lamp, "Glow"), a.
 Or with the panel's tool: `set_material label=LampGlass material=/Game/LocalAgent/Materials/MI_LampGlow`.
 
 ## Water that reflects a sunset sky
+
+Use the plane and the water material below for the sea. Unreal's Water plugin ocean is switched off in this panel
+(MEASURED 12-20). Headless it renders near-black. In a visible editor it draws waves, but the sea near the island
+stays black.
 A plain dark-blue plane renders almost black under a low sun (lighthouse run 4: the sea was 1-3 of 255).
 Real water at a grazing angle mirrors the sky, so give the sea its own material: a smooth dark base, plus a
 glow toward the sky colour that grows toward the horizon (a Fresnel term, strongest where you look along the
@@ -106,9 +110,10 @@ else:
     deep = vec("DeepColor", (0.02, 0.07, 0.1), 0)
     sky = vec("SkyColor", (1.0, 0.55, 0.3), 200)
     rough = scalar("Roughness", 0.06, 400)
-    glow = scalar("SkyGlow", 1.0, 500)
-    fres = mel.create_material_expression(water, unreal.MaterialExpressionFresnel, -700, 600)
-    fres.set_editor_property("exponent", 4.0)
+    glow = scalar("SkyGlow", 0.5, 500)
+    power = scalar("FresnelPower", 8.0, 700)   # higher keeps the sky glow nearer the horizon
+    fres = mel.create_material_expression(water, unreal.MaterialExpressionFresnel, -500, 600)
+    mel.connect_material_expressions(power, "", fres, "ExponentIn")
     m1 = mel.create_material_expression(water, unreal.MaterialExpressionMultiply, -400, 300)
     mel.connect_material_expressions(sky, "", m1, "A")
     mel.connect_material_expressions(fres, "", m1, "B")
@@ -121,7 +126,7 @@ else:
     mel.recompile_material(water)
     unreal.EditorAssetLibrary.save_asset(path)
 print("water", sorted(str(n) for n in mel.get_vector_parameter_names(water)), sorted(str(n) for n in mel.get_scalar_parameter_names(water)))
-# expect: water ['DeepColor', 'SkyColor'] ['Roughness', 'SkyGlow']
+# expect: water ['DeepColor', 'SkyColor'] ['FresnelPower', 'Roughness', 'SkyGlow']
 ```
 
 Then an instance on a sea that reaches the horizon (basic plane scale 2000 or more):
@@ -148,8 +153,19 @@ print("sea", sea.static_mesh_component.get_material(0).get_name(), round(sea.get
 # expect: sea MI_Sea 2000
 ```
 
-Measured (water check, sun pitch -6, low camera; brightness of the open sea, of 255): plain dark-blue plane 0.9,
-SkyGlow 1 15, SkyGlow 2 52 (too bright: it reads as sand). Use SkyGlow 1 at sunset, 0.5 by day, 0 at night.
+**The far sea must not be brighter than the sky just above the horizon**, or it reads as sand (lighthouse run 7).
+Measured (water sweep 12-20, sun pitch -6 at 12 lux, fog 0.008, low camera; brightness of 255 in the open sea):
+
+| SkyGlow, FresnelPower | sky above horizon | far sea | near sea | reads as |
+|---|---|---|---|---|
+| plain dark plane | 47 | 0.5 | 0.1 | black hole |
+| 1, 4 (old default) | 47 | 116 | 8 | sand: brighter than the sky |
+| 0.5, 4 | 47 | 59 | 1 | still a little bright |
+| **0.5, 8 (default)** | 47 | 48 | 0.1 | water: a bright band at the horizon, dark under you |
+| 1, 8 | 47 | 102 | 0.2 | bright band |
+
+Use SkyGlow 0.5 and FresnelPower 8 at sunset. Check with look: compare the sea just under the horizon with the
+sky just above it; if the sea is brighter, halve SkyGlow.
 
 ## Good values
 | Look | Color | Roughness | Metallic | Glow |

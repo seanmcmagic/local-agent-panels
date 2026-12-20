@@ -9,7 +9,9 @@
 <script type="importmap">
 { "imports": {
     "three": "./vendor/three/three.module.js",
-    "three/addons/": "./vendor/three/addons/"
+    "three/addons/": "./vendor/three/addons/",
+    "rapier": "./vendor/rapier/rapier.js",
+    "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs": "./vendor/rapier/rapier.js"
 } }
 </script>
 </head>
@@ -27,7 +29,9 @@
         <div class="note">three.js Local Agent Panel: a local model builds scenes and games with tools you can watch. MIT licence.</div>
         <h4>Credits</h4>
         <div class="note credits">
-          <div><a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> r187 (MIT, © 2010-2026 three.js authors)</div>
+          <div><a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> r187 with its add-ons, examples and manual (MIT, © 2010-2026 three.js authors)</div>
+          <div><a href="https://rapier.rs" target="_blank" rel="noopener">Rapier</a> 0.21 physics (Apache-2.0, © Dimforge)</div>
+          <div>Fonts: MgOpen (MAGENTA), Gentilis (SIL OFL), Droid (Apache-2.0), M PLUS Rounded (SIL OFL)</div>
           <div><a href="https://www.electronjs.org" target="_blank" rel="noopener">Electron</a> in the desktop app (MIT, © Electron contributors and GitHub Inc.)</div>
           <div>Dataset: <a href="https://huggingface.co/datasets/ccore/ThreeJS-3D-Scenes" target="_blank" rel="noopener">ccore/ThreeJS-3D-Scenes</a> (MIT, © 2026 CCORE)</div>
           <div><a href="https://github.com/primefaces/primeicons" target="_blank" rel="noopener">PrimeIcons</a> (MIT, © PrimeTek)</div>
@@ -50,6 +54,7 @@
     </div>
     <div class="log" id="log"></div>
     <div class="working" id="working" hidden>Working…</div>
+    <div class="gpu-wait" id="gpuWait" hidden></div>
     <div class="composer">
       <div class="slash" id="slash" hidden></div>
       <div class="modemenu" id="modeMenu" hidden></div>

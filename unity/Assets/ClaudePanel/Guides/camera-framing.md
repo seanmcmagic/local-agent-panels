@@ -8,7 +8,8 @@
   60 to 80 for a map-like top view. Turn 30 to 45 degrees off the subject's front so you see two sides.
 - Field of view 40 to 60. Near clip 0.1 to 0.3, far clip a little past the farthest thing you want;
   with a 2 km sea or ground reaching the horizon use 1500 (guide lighting-and-sky).
-- Leave headroom: the subject should fill about two thirds of the frame height.
+- The subject should fill about 85% of the frame (width or height, whichever is tighter). A small island
+  in a big dark sea looks empty: move closer rather than show more sea.
 - Check with look view "game" (that is the shot the player sees). One flat colour means the camera
   is inside something or facing away.
 
@@ -32,7 +33,8 @@ camGo.tag = "MainCamera";
 var cam = camGo.GetComponent<Camera>();
 cam.fieldOfView = 50f;
 float radius = Mathf.Max(1f, box.extents.magnitude);
-float dist = radius / Mathf.Sin(cam.fieldOfView * 0.5f * Mathf.Deg2Rad) * 1.05f;
+// The bounding sphere just fits the frame, so the subject fills about 85% of it.
+float dist = radius / Mathf.Sin(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
 // Pitch 28 = looking down 28 degrees; yaw 220 = standing front-left of the subject.
 camGo.transform.position = box.center + Quaternion.Euler(28f, 220f, 0f) * new Vector3(0f, 0f, -dist);
 camGo.transform.LookAt(box.center);
@@ -40,6 +42,11 @@ cam.nearClipPlane = 0.2f; cam.farClipPlane = dist + radius * 6f;
 print("camera at " + camGo.transform.position + " looking at " + box.center + ", distance " + dist.ToString("0.0"));
 ```
 (The first lines make a demo sea and hut; leave them out in a real scene.)
+
+## Final check (do this before you say done)
+look view "game", then name up to three defects and fix them: subject smaller than about two thirds of
+the frame (move closer), too dark (fix the key light), parts floating or sunk, a part hidden behind
+another. Look again after fixing.
 
 ## Several shots
 Make one camera per shot ("CamOverview", "CamJetty"), keep only one tagged MainCamera, and switch by

@@ -23,7 +23,9 @@ export const MODES = [
 ];
 export const SCENE_ONLY = { id: 'scene', name: 'Scene only', icon: 'pi-image', line: 'Not a game: just build the scene.' };
 export const AUTO = { id: 'auto', name: 'Let the model choose', icon: 'pi-sparkles', line: 'The model picks the camera that fits.' };
-export const ALL_MODES = [ ...MODES, SCENE_ONLY, AUTO ];
+// Character mode (js/character.js): not a game camera; the model shapes a character in the Humanoit editor.
+export const CHARACTER = { id: 'character', name: 'Character (Humanoit)', icon: 'pi-user-edit', line: 'Shape a realistic adult character in Humanoit, then bring it into the scene.' };
+export const ALL_MODES = [ ...MODES, SCENE_ONLY, AUTO, CHARACTER ];
 export const modeById = ( id ) => ALL_MODES.find( ( m ) => m.id === id ) || null;
 
 const GAME_WORDS = /\b(game|playable|play as|player|you (control|play|steer|drive|fly|run|jump)|level\b|levels\b|score|enemies|enemy|boss|lives\b|win\b|lose\b|collect\w*|shoot\w*|platformer|shooter|racer|puzzle|arcade|controls?\b|wasd|gamepad|joystick|respawn|checkpoint|power-?ups?|high ?score|game over)/i;
@@ -64,7 +66,7 @@ export function decideMode( text ) {
 /** The lines added to the system prompt for a chosen mode. */
 export function modeInstructions( id ) {
 
-	if ( ! id || id === 'scene' ) return '';
+	if ( ! id || id === 'scene' || id === 'character' ) return ''; // character: js/character.js characterInstructions
 	if ( id === 'auto' ) return 'Game mode: you choose. Pick the camera mode that fits the request (first-person, third-person, top-down, side-scroller, isometric or racing), write it in the progress note ("Mode: ..."), read that mode\'s guide (mode-first-person, third-person-camera, mode-top-down, mode-side-scroller, mode-isometric, mode-racing) and save its rig as your camera script before building gameplay. Controls: every input comes from game.actions() and movement from game.moveVector(camera); never write your own axis or sign math (controls guide). After the camera stage and after any movement change, run game {action:"controls"} and fix what it reports until it passes.';
 	const m = modeById( id );
 	return `Game mode: ${ m.name }. Before building gameplay, read the ${ m.guide } guide and save its rig (camera, controls and gamepad) as your "camera" script; change only its numbers. Name the hero "player". Your progress note starts with "Mode: ${ m.name }" and has a stage "Camera and controls (${ m.name.toLowerCase() } rig)" first. When a game playtest returns camera_check problems, fix the camera before anything else. Controls: every input comes from game.actions() and movement from game.moveVector(camera); never write your own axis or sign math (controls guide). After the camera stage and after any movement change, run game {action:"controls"} and fix what it reports until it passes.`;

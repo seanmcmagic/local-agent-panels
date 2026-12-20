@@ -36,6 +36,9 @@ let hud = document.getElementById('hud-score'); if (!hud) { hud = document.creat
 hud.style.cssText = 'position:fixed;top:12px;right:16px;color:#fff;font:600 20px system-ui;z-index:10;pointer-events:none'; game.ui.append(hud); }
 ```
 
+**Physics:** for things that fall, stack, bounce, get knocked over or pushed, use real physics: `const physics = await game.physics()`
+in a saved script (guide `physics`). It runs only in play mode and Stop resets every body.
+
 **Sound:** Web Audio, made in code: `const ac = new AudioContext(); const o = ac.createOscillator(); ...`. Create it on the first key press.
 
 **Play your own game after every gameplay stage.** This is how you find out what the game really feels like:

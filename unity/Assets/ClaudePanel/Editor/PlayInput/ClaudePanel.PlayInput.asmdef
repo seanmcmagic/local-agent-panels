@@ -1,0 +1,27 @@
+{
+    "name": "ClaudePanel.PlayInput",
+    "rootNamespace": "ClaudePanel",
+    "references": [
+        "ClaudePanel.Editor",
+        "Unity.InputSystem"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "PANEL_INPUTSYSTEM"
+    ],
+    "versionDefines": [
+        {
+            "name": "com.unity.inputsystem",
+            "expression": "1.0.0",
+            "define": "PANEL_INPUTSYSTEM"
+        }
+    ],
+    "noEngineReferences": false
+}

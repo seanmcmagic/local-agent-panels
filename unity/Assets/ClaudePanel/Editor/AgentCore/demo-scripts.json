@@ -1,0 +1,369 @@
+{
+ "_about": "The 'Try it without a model' demo. A scripted OpenAI-compatible model (first_run.py / first-run.mjs) answers each chat request with the next tool call below, then the final reply, so the panel's real agent loop and real tools run with no AI behind them. One list per app, because each app has its own tools. The demo ignores what the user typed and always builds the same scene.",
+ "model_id": "demo-scripted",
+ "request": "Build a wooden table with four legs and a red mug on top, lit like late afternoon.",
+ "threejs": {
+  "steps": [
+   [
+    "progress",
+    {
+     "text": "# Goal: table with a mug (scripted demo)\n- [ ] floor and table\n- [ ] mug\n- [ ] warm light and a look"
+    }
+   ],
+   [
+    "get_scene",
+    {}
+   ],
+   [
+    "add_object",
+    {
+     "type": "plane",
+     "name": "floor",
+     "size": [
+      12,
+      12
+     ],
+     "color": "#3a3a40",
+     "roughness": 0.9
+    }
+   ],
+   [
+    "add_object",
+    {
+     "type": "box",
+     "name": "table_top",
+     "size": [
+      2,
+      0.08,
+      1
+     ],
+     "position": [
+      0,
+      0.76,
+      0
+     ],
+     "color": "#8b5a2b",
+     "roughness": 0.55
+    }
+   ],
+   [
+    "run_js",
+    {
+     "code": "for (const [x,z] of [[-0.9,-0.4],[0.9,-0.4],[-0.9,0.4],[0.9,0.4]]) { const m = new THREE.Mesh(new THREE.BoxGeometry(0.08,0.72,0.08), byName('table_top').material); m.name = `leg_${x>0?'r':'l'}${z>0?'f':'b'}`; m.position.set(x,0.36,z); m.castShadow = true; scene.add(m); } return '4 legs'"
+    }
+   ],
+   [
+    "progress",
+    {
+     "text": "# Goal: table with a mug (scripted demo)\n- [x] floor and table\n- [ ] mug\n- [ ] warm light and a look"
+    }
+   ],
+   [
+    "add_object",
+    {
+     "type": "cylinder",
+     "name": "mug",
+     "size": [
+      0.05,
+      0.11
+     ],
+     "position": [
+      0.35,
+      0.855,
+      0.1
+     ],
+     "color": "#c0392b",
+     "roughness": 0.35,
+     "on_ground": false
+    }
+   ],
+   [
+    "add_object",
+    {
+     "type": "torus",
+     "name": "mug_handle",
+     "size": [
+      0.032,
+      0.009
+     ],
+     "position": [
+      0.4,
+      0.86,
+      0.1
+     ],
+     "color": "#c0392b"
+    }
+   ],
+   [
+    "add_object",
+    {
+     "type": "directional_light",
+     "name": "sun",
+     "position": [
+      -4,
+      3.5,
+      3
+     ],
+     "intensity": 3,
+     "color": "#ffd6a0"
+    }
+   ],
+   [
+    "progress",
+    {
+     "text": "# Goal: table with a mug (scripted demo)\n- [x] floor and table\n- [x] mug\n- [x] warm light and a look"
+    }
+   ],
+   [
+    "look",
+    {}
+   ]
+  ],
+  "reply": "Built a 2 × 1 m wooden table on four legs with a red mug on top, lit by a low warm sun. This was the scripted demo: a real model reads your request and decides these steps itself.",
+  "followups": [
+   "Add a chair beside the table",
+   "Make the light cooler, like morning",
+   "Put a book next to the mug"
+  ]
+ },
+ "python_bpy": {
+  "steps": [
+   [
+    "progress",
+    {
+     "text": "# Goal: table with a mug (scripted demo)\n- [ ] floor and table\n- [ ] mug\n- [ ] warm light and a look"
+    }
+   ],
+   [
+    "get_scene",
+    {}
+   ],
+   [
+    "run_python",
+    {
+     "code": "import bpy\nfor o in [o for o in bpy.data.objects if o.name.startswith('demo_')]:\n    bpy.data.objects.remove(o)\nwood = bpy.data.materials.get('demo_wood') or bpy.data.materials.new('demo_wood')\nwood.use_nodes = True\nnext(n for n in wood.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'].default_value = (0.36, 0.2, 0.09, 1)\nbpy.ops.mesh.primitive_plane_add(size=12)\nbpy.context.object.name = 'demo_floor'\nbpy.ops.mesh.primitive_cube_add(location=(0, 0, 0.76))\ntop = bpy.context.object\ntop.name = 'demo_table_top'\ntop.scale = (1, 0.5, 0.04)\ntop.data.materials.append(wood)\nfor x, y in [(-0.9, -0.4), (0.9, -0.4), (-0.9, 0.4), (0.9, 0.4)]:\n    bpy.ops.mesh.primitive_cube_add(location=(x, y, 0.36))\n    leg = bpy.context.object\n    leg.name = 'demo_leg'\n    leg.scale = (0.04, 0.04, 0.36)\n    leg.data.materials.append(wood)\nprint('floor, table top and 4 legs')"
+    }
+   ],
+   [
+    "progress",
+    {
+     "text": "# Goal: table with a mug (scripted demo)\n- [x] floor and table\n- [ ] mug\n- [ ] warm light and a look"
+    }
+   ],
+   [
+    "run_python",
+    {
+     "code": "import bpy\nred = bpy.data.materials.get('demo_red') or bpy.data.materials.new('demo_red')\nred.use_nodes = True\nnext(n for n in red.node_tree.nodes if n.type == 'BSDF_PRINCIPLED').inputs['Base Color'].default_value = (0.6, 0.06, 0.04, 1)\nbpy.ops.mesh.primitive_cylinder_add(radius=0.05, depth=0.11, location=(0.35, 0.1, 0.855))\nmug = bpy.context.object\nmug.name = 'demo_mug'\nmug.data.materials.append(red)\nbpy.ops.mesh.primitive_torus_add(major_radius=0.032, minor_radius=0.009, location=(0.4, 0.1, 0.86), rotation=(1.5708, 0, 0))\nh = bpy.context.object\nh.name = 'demo_mug_handle'\nh.data.materials.append(red)\nprint('mug with handle')"
+    }
+   ],
+   [
+    "run_python",
+    {
+     "code": "import bpy\nbpy.ops.object.light_add(type='SUN', location=(-4, -3, 3.5))\nsun = bpy.context.object\nsun.name = 'demo_sun'\nsun.data.energy = 3\nsun.data.color = (1.0, 0.84, 0.63)\nsun.rotation_euler = (0.9, 0, -0.9)\nprint('warm low sun')"
+    }
+   ],
+   [
+    "progress",
+    {
+     "text": "# Goal: table with a mug (scripted demo)\n- [x] floor and table\n- [x] mug\n- [x] warm light and a look"
+    }
+   ],
+   [
+    "look",
+    {}
+   ]
+  ],
+  "reply": "Built a 2 × 1 m wooden table on four legs with a red mug on top, lit by a low warm sun. This was the scripted demo: a real model reads your request and decides these steps itself.",
+  "followups": [
+   "Add a chair beside the table",
+   "Make the light cooler, like morning",
+   "Put a book next to the mug"
+  ]
+ },
+ "unity": {
+  "steps": [
+   [
+    "progress",
+    {
+     "text": "# Goal: table with a mug (scripted demo)\n- [ ] floor and table\n- [ ] mug\n- [ ] warm light and a look"
+    }
+   ],
+   [
+    "get_scene",
+    {}
+   ],
+   [
+    "create_object",
+    {
+     "kind": "plane",
+     "name": "floor",
+     "scale": [
+      1.2,
+      1,
+      1.2
+     ],
+     "color": "#3a3a40"
+    }
+   ],
+   [
+    "create_object",
+    {
+     "kind": "cube",
+     "name": "table_top",
+     "position": [
+      0,
+      0.76,
+      0
+     ],
+     "scale": [
+      2,
+      0.08,
+      1
+     ],
+     "color": "#8b5a2b"
+    }
+   ],
+   [
+    "create_object",
+    {
+     "kind": "cube",
+     "name": "leg_lb",
+     "position": [
+      -0.9,
+      0.36,
+      -0.4
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      0.08
+     ],
+     "color": "#8b5a2b"
+    }
+   ],
+   [
+    "create_object",
+    {
+     "kind": "cube",
+     "name": "leg_rb",
+     "position": [
+      0.9,
+      0.36,
+      -0.4
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      0.08
+     ],
+     "color": "#8b5a2b"
+    }
+   ],
+   [
+    "create_object",
+    {
+     "kind": "cube",
+     "name": "leg_lf",
+     "position": [
+      -0.9,
+      0.36,
+      0.4
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      0.08
+     ],
+     "color": "#8b5a2b"
+    }
+   ],
+   [
+    "create_object",
+    {
+     "kind": "cube",
+     "name": "leg_rf",
+     "position": [
+      0.9,
+      0.36,
+      0.4
+     ],
+     "scale": [
+      0.08,
+      0.72,
+      0.08
+     ],
+     "color": "#8b5a2b"
+    }
+   ],
+   [
+    "progress",
+    {
+     "text": "# Goal: table with a mug (scripted demo)\n- [x] floor and table\n- [ ] mug\n- [ ] warm light and a look"
+    }
+   ],
+   [
+    "create_object",
+    {
+     "kind": "cylinder",
+     "name": "mug",
+     "position": [
+      0.35,
+      0.855,
+      0.1
+     ],
+     "scale": [
+      0.1,
+      0.055,
+      0.1
+     ],
+     "color": "#c0392b"
+    }
+   ],
+   [
+    "create_object",
+    {
+     "kind": "directional_light",
+     "name": "sun",
+     "rotation": [
+      25,
+      -40,
+      0
+     ],
+     "color": "#ffd6a0",
+     "intensity": 1.2
+    }
+   ],
+   [
+    "create_object",
+    {
+     "kind": "camera",
+     "name": "demo_camera",
+     "position": [
+      2.4,
+      1.7,
+      -2.4
+     ],
+     "look_at": "table_top"
+    }
+   ],
+   [
+    "progress",
+    {
+     "text": "# Goal: table with a mug (scripted demo)\n- [x] floor and table\n- [x] mug\n- [x] warm light and a look"
+    }
+   ],
+   [
+    "look",
+    {
+     "view": "game"
+    }
+   ]
+  ],
+  "reply": "Built a 2 × 1 m wooden table on four legs with a red mug on top, lit by a low warm sun. This was the scripted demo: a real model reads your request and decides these steps itself.",
+  "followups": [
+   "Add a chair beside the table",
+   "Make the light cooler, like morning",
+   "Put a book next to the mug"
+  ]
+ }
+}

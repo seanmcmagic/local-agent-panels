@@ -1,0 +1,44 @@
+{
+  "format": "local-agent-panels/build-card@1",
+  "title": "Lighthouse island at sunset (URP)",
+  "prompt": "Make a small island with a lighthouse at sunset. Build it in stages and keep your progress notes up to date: 1) a sand island on a sea plane with a few rocks; 2) a striped lighthouse (base, tower, gallery, lamp room with a point light, roof); 3) a small keeper's cottage with a door and two windows, and a wooden jetty with posts; 4) three palm trees (trunk segments and leaves); 5) a warm low sun (directional light), orange sky colour, and a camera framing the whole island. Look after each stage and fix what looks wrong.",
+  "date": "2026-12-20",
+  "engine": {
+    "name": "Unity",
+    "version": "6000.7.1f1 URP"
+  },
+  "panel": {
+    "name": "unity-local",
+    "version": null
+  },
+  "model": {
+    "name": "Qwen4-35B-A3B (IQ3_XXS)",
+    "where": "local",
+    "provider": "llama.cpp-compatible server (Strata)",
+    "settings": {
+      "context": 32768,
+      "thinking": false,
+      "preset": "small"
+    }
+  },
+  "numbers": {
+    "rounds": 37,
+    "seconds": 79,
+    "tool_calls": 59,
+    "errors": 1,
+    "fixes": 1,
+    "guides_read": 1,
+    "objects": 73
+  },
+  "hardware": {
+    "gpu": "NVIDIA GeForce RTX 5080",
+    "vram_gb": 16,
+    "ram_gb": 64
+  },
+  "credits": [],
+  "notes": "LocalAgentSmoke in batch mode with graphics, 2026-12-20 (run 32). 5/5 stages, 0 console errors at the end. Errors = failed tool calls: one run_csharp compile error (DestroyImmediate), fixed on the next call. Picture: the panel's overview look of the final scene (768 x 432).",
+  "files": {
+    "picture": "picture.jpg"
+  },
+  "approved": false
+}

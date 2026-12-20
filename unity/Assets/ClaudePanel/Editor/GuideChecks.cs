@@ -17,7 +17,11 @@ namespace ClaudePanel
 {
     public static class GuideChecks
     {
-        static readonly Regex Block = new Regex(@"```csharp\s*\n(.*?)```", RegexOptions.Singleline);
+        // ```csharp runs everywhere; ```csharp-urp / ```csharp-builtin only in that render pipeline;
+        // ```csharp-probuilder only where the ProBuilder package is installed.
+        static readonly Regex Block = new Regex(@"```csharp(-urp|-builtin|-probuilder)?\s*\n(.*?)```", RegexOptions.Singleline);
+        static bool HasProBuilder => Type.GetType("UnityEngine.ProBuilder.ProBuilderMesh, Unity.ProBuilder") != null;
+        static bool Urp => UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
         // A whole script file the guide tells the agent to write into Assets: compiled, not run.
         static readonly Regex ScriptBlock = new Regex(@"```csharp-script\s*\n(.*?)```", RegexOptions.Singleline);
         // Deprecated API (CS0618) fails the check, so a guide never teaches what 6.7 marks obsolete.
@@ -29,7 +33,7 @@ namespace ClaudePanel
         public static void Run()
         {
             var fails = new List<string>();
-            int blocks = 0;
+            int blocks = 0, skipped = 0;
             var before = new HashSet<string>(AssetDatabase.GetAllAssetPaths());
             // The strict check must itself work: an obsolete call has to fail it.
             var probe = CSharpRunner.Run("var c = Object.FindObjectsOfType<Camera>(); print(c.Length);", false, Strict);
@@ -48,10 +52,18 @@ namespace ClaudePanel
                 int i = 0;
                 foreach (Match m in Block.Matches(text))
                 {
-                    i++; blocks++;
+                    i++;
+                    var tag = m.Groups[1].Value;
+                    if ((tag == "-urp" && !Urp) || (tag == "-builtin" && Urp) || (tag == "-probuilder" && !HasProBuilder))
+                    {
+                        Debug.Log($"[GuideChecks] SKIP {kv.Key} block {i} (csharp{tag}; this project is {(Urp ? "URP" : "Built-in")})");
+                        skipped++;
+                        continue;
+                    }
+                    blocks++;
                     EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
                     var errs0 = ClaudeBridge.ErrorCount;
-                    var r = CSharpRunner.Run(m.Groups[1].Value, false, Strict);
+                    var r = CSharpRunner.Run(m.Groups[2].Value, false, Strict);
                     var newErrs = ClaudeBridge.ErrorCount - errs0;
                     var ok = r.Ok && newErrs == 0;
                     Debug.Log($"[GuideChecks] {(ok ? "PASS" : "FAIL")} {kv.Key} block {i} ({Math.Round(r.CompileMs)} ms compile): " +
@@ -61,15 +73,23 @@ namespace ClaudePanel
                     // save what the block made so a person or the agent can look: SmokeOut/guides/<guide>_<n>.jpg
                     if (ok && SystemInfo.graphicsDeviceType != UnityEngine.Rendering.GraphicsDeviceType.Null)
                     {
-                        // No camera of its own (a sky or light example): look at the horizon instead of down at the ground.
+                        // No camera and nothing to see (a sky or light example): look at the horizon, not down at the
+                        // ground. Objects but no camera: the overview frames them.
                         GameObject tmp = null;
-                        if (!Camera.main)
+                        var hasObjects = Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude).Length > 0;
+                        if (!Camera.main && !hasObjects)
                         {
                             tmp = new GameObject("__guide_cam", typeof(Camera)) { tag = "MainCamera" };
+                            LocalTools.EnablePost(tmp.GetComponent<Camera>());
                             tmp.transform.position = new Vector3(0, 2, -12);
                             tmp.transform.rotation = Quaternion.Euler(-4, 150, 0);   // toward the guides' sun side (yaw -40 + 180 + 10)
                         }
-                        var look = LocalTools.Call("look", new Dictionary<string, object> { ["view"] = "game" });
+                        var look = LocalTools.Call("look", new Dictionary<string, object> { ["view"] = Camera.main ? "game" : "scene" });
+                        if (look.Magenta > 0.01f)
+                        {
+                            fails.Add($"{kv.Key} block {i}: {look.Magenta * 100:0}% magenta in the render (a shader this pipeline lacks)");
+                            Debug.Log($"[GuideChecks] FAIL {kv.Key} block {i}: render is {look.Magenta * 100:0}% magenta");
+                        }
                         if (tmp != null) Object.DestroyImmediate(tmp);
                         var src = (look.ImagePath ?? "").Split(new[] { " (" }, StringSplitOptions.None)[0];
                         if (look.Ok && File.Exists(src))
@@ -93,7 +113,7 @@ namespace ClaudePanel
                 .OrderByDescending(p => p.Length).ToList();
             foreach (var p in made) AssetDatabase.DeleteAsset(p);
             Debug.Log($"[GuideChecks] cleaned up {made.Count} assets: {string.Join(", ", made)}");
-            Debug.Log($"[GuideChecks] {blocks} code blocks; {(fails.Count == 0 ? "all passed" : fails.Count + " failed:\n" + string.Join("\n", fails))}");
+            Debug.Log($"[GuideChecks] {(Urp ? "URP" : "Built-in")}: {blocks} code blocks run, {skipped} skipped (other pipeline or package missing); {(fails.Count == 0 ? "all passed" : fails.Count + " failed:\n" + string.Join("\n", fails))}");
             EditorApplication.Exit(fails.Count == 0 ? 0 : 1);
         }
     }

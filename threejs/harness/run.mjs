@@ -4,7 +4,7 @@
 //   node harness/run.mjs --descriptor harness/descriptors/table-and-mug.txt
 //   node harness/run.mjs --descriptor "Build a snowman" --base http://127.0.0.1:8080/v1
 //   node harness/run.mjs --mock [empty|picker]  (no model: the scripted demo, the empty chat or the picker)
-//   node harness/run.mjs --page exports/my-game.html [--keys w,space --wait 4]  (smoke-test an exported game)
+//   node harness/run.mjs --page exports/my-game.html [--keys w,space --wait 4] [--check "<js>"]  (smoke-test an exported game; --check reads window.__game)
 //   node harness/run.mjs --page exports/my-game.html --controls [--mode third-person] [--actions a,b] [--pre "<js>"]  (controls check: js/controls-check.js)
 //   node harness/run.mjs --eval "(await import('/tests/rigs.page.js')).testRigs()"  (run a page test in the empty panel)
 //
@@ -14,7 +14,7 @@
 // scene.json (three.js scene.toJSON()), summary.json (objects with world boxes),
 // log.json (every model round and tool call, timings, server info), console.txt.
 //
-// Options: --descriptor <file or text>  --out <dir>  --base <url>  --model <id>  --thinking
+// Options: --descriptor <file or text>  --image <picture, Character mode>  --out <dir>  --base <url>  --model <id>  --thinking
 //          --rounds <n>  --vision auto|on|off  --timeout <minutes, default 20>  --chrome <path>
 //          --size <w>x<h> (viewport, default 1400x860)  --gpu (use the GPU for WebGL)
 //          --label <text> (model name shown in the panel)  --credit <text> (line in the viewport corner)
@@ -142,6 +142,8 @@ async function main() {
 	if ( typeof o.label === 'string' ) settings.label = o.label;
 	if ( typeof o.credit === 'string' ) settings.credit = o.credit;
 	if ( o.context ) settings.contextPreset = String( o.context );
+	// Character mode "Build from my picture": --image <file> attaches a reference picture to the request.
+	if ( typeof o.image === 'string' ) settings.image = `data:image/${ /\.png$/i.test( o.image ) ? 'png' : /\.webp$/i.test( o.image ) ? 'webp' : 'jpeg' };base64,` + fs.readFileSync( o.image ).toString( 'base64' );
 	settings.mode = typeof o.mode === 'string' ? o.mode : 'auto';
 	if ( o.demo ) settings.demo = { introMs: 2500, typeMs: + o[ 'type-ms' ] || 28, outroMs: 7000 };
 
@@ -242,6 +244,10 @@ async function main() {
 			})()` } );
 			res.framing = fr.result?.value ?? { error: fr.exceptionDetails?.text };
 			if ( res.framing && res.framing.ok === false ) res.ok = false;
+			if ( typeof o.check === 'string' ) { // --check "<js expression>": read the game's state (window.__game) after the run
+				const c = await cdp.send( 'Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(async () => ( ${ o.check } ))()` } );
+				res.check = c.exceptionDetails ? { error: c.exceptionDetails.exception?.description || c.exceptionDetails.text } : c.result.value;
+			}
 
 		} else if ( mock ) {
 
@@ -347,7 +353,7 @@ async function main() {
 	fs.writeFileSync( path.join( out, 'console.txt' ), consoleLines.join( '\n' ) + '\n' );
 	const n = res?.summary?.count ?? 0;
 	if ( res?.framing ) fs.writeFileSync( path.join( out, 'framing.json' ), JSON.stringify( res.framing, null, 1 ) );
-	console.log( JSON.stringify( { ok: !! res?.ok && ! failure, out, wall_s: wall, objects: n, error: res?.error || failure || null, ...( res?.framing ? { framing: res.framing } : {} ), ...( res && 'eval' in res ? { eval: res.eval } : {} ), ...( res?.controls ? { controls: res.controls } : {} ) } ) );
+	console.log( JSON.stringify( { ok: !! res?.ok && ! failure, out, wall_s: wall, objects: n, error: res?.error || failure || null, ...( res?.framing ? { framing: res.framing } : {} ), ...( res && 'eval' in res ? { eval: res.eval } : {} ), ...( res?.controls ? { controls: res.controls } : {} ), ...( res && 'check' in res ? { check: res.check } : {} ) } ) );
 	// exit explicitly: the page server and DevTools socket would otherwise keep the process (and a GPU lock) alive
 	process.exit( res?.ok && ! failure ? 0 : 1 );
 

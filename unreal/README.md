@@ -14,6 +14,90 @@ Slate tab (C++, draws only)  <-- LocalAgentPanelLibrary -->  local_agent_panel.p
    composer + model name
 ```
 
+## v0.2.0: live in a visible editor, scatter, MetaHumans, your own meshes, look check, first-run screen (2026-12-20, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
+
+Pictures: `shots/water_plane_vs_plugin_ocean.png`, `shots/unreal_firstrun_setup.jpg`. Video:
+`docs/first-run/unreal_firstrun.mp4`. Run 11's pictures and its real-time video are not included, because they show
+a MetaHuman from Epic's library.
+
+| | Run 9 (headless) | Run 10 (headless, ocean offered) | Run 11 (windowed, recorded live) |
+|---|---|---|---|
+| Rounds / time | 67 / 309 s | 141 / 622 s, cut off | 96 / 281 s |
+| Stages | 4/4 | unfinished | 5/5, including a MetaHuman keeper on the dock |
+| Tool errors | 20 | 35 run_python errors | 0 |
+
+All MEASURED. Run 11 had a fifth stage (the keeper) and ran in a visible editor, so it is not a like-for-like
+comparison with run 9.
+
+- **Live view, now seen on screen:** in run 11 the viewport updated as each step landed, beside the panel.
+- **scatter tool:** Unreal's PCG behind one call, with a budget of at most 2000 instances (`scatter_test` 8/8). Pitfalls
+  found on the way (MEASURED): the commandlet's untitled world has no collision; the sampler grid is world-aligned in
+  z; a commandlet never ticks, so tests pump it (`LocalAgentPanelLibrary.PumpEngine`).
+- **MetaHumans:** `spawn_actor` takes a Blueprint path. The `characters` guide finds the project's MetaHumans and
+  forbids real people's likeness and minors (`blueprint_spawn_test` 2/2).
+- **Your own Fab / Megascans meshes:** the `project-assets` guide. The panel ships none and downloads none. A mesh's
+  bottom goes at the given z (`project_assets_test` 5/5).
+- **End-of-run look check** (two looks, up to 3 problems, then the model fixes them). It ran in run 11: the lamp did not
+  glow, the grass was missing and the boat was missing. The model then worked on all three: it raised and greened the grass, made the lamp glow and moved the boat to the dock. The final frame shows the lamp glowing; the grass and boat are too small at that distance to judge.
+- **"Waiting for the GPU" note** in the chat and on the setup screen (`gpu_note_test` 6/6).
+- **Critique** ([docs/CRITIQUE.md](../docs/CRITIQUE.md)): after a run, type `/critique`.
+  - The local model writes a friendly review: What worked, Try next, Guide idea, no scores.
+  - It reviews a fresh look at the level, the prompt, the numbers, the steps and the final reply.
+  - `/lesson` keeps the guide idea as a proposed lesson.
+  - Saved in `Saved/LocalAgentPanel/` (`critiques.jsonl`, `lessons.local.json`).
+  - Chat commands, so the C++ tab needed no rebuild (`critique_test` 10/10 with a fake reviewer).
+- **First-run "Connect a model" screen:** the same flow and words as the other three panels (`firstrun_test` 14/14).
+  The header now reads "Unreal Local MCP Panel".
+- **Water plugin ocean: off for the model.** Run 10 offered it, and the model fought a near-black sea for 83 calls.
+  In the visible editor it draws waves (far sea 53 against a sky of 80), but the sea near the island is still black
+  (0.1). Opt in with `STATE["water_ocean"]` (`ocean_gate_test` 3/3).
+
+## Watching it build, water that reads as water, guides from the model's own traps (2026-12-20, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
+Learned first from three Stefan (3D AI) Unreal videos, watched with English captions. His live feel comes from the editor
+changing beside the chat, plus frequent render-and-look checks. His local-model setup is one Python tool plus a guide of
+exact API calls and traps, with small, fully specified steps. His tool add-on (VibeUE) needs an API key from a website,
+so it was not used. The connection stays the panel's own Python tools and MCP endpoint. Epic's 5.9 MCP toolsets are not
+callable from Python and add nothing for a local loop.
+
+- **Each step shows in the editor** (`_show_step`):
+  - A tool that changes the level selects what changed, so it gets the editor's outline, and redraws the viewport once.
+    The viewport stays paused while the model thinks, as LESSONS #7 says.
+  - When the change is out of view, the viewport moves to frame the build.
+  - `live_view_test` passes 8/8 with stand-ins (it fails on the code before). A headless commandlet has no selection and
+    no level viewport (MEASURED), so **the on-screen effect is not yet checked**.
+- **Water sweep** (GPU, `tests/water_sweep.py`, frames in `tests/results/water_sweep/`):
+  - The old default made the far sea 116 against a sky of 47, so it read as sand.
+  - SkyGlow 0.5 with the new FresnelPower parameter at 8 gives 48 against 47.
+- **Guides:**
+  - A wrong-call → right-call table built from the model's own "Known bugs" notes in runs 3-7.
+  - A round, layered island and a plane sea; run 7's island and sea were both cubes.
+  - Four questions to check after every look.
+  - A cool fill and rim light (the look is not measured).
+  - The subject should fill 70-85% of the frame.
+- **Build video:** `tests/results/build_video/run8_build_timelapse.mp4`, 19 s. It is a **time-lapse slideshow** of run 8's
+  153 step frames at 8 frames a second, one frame per step, not real time.
+
+| MEASURED | run 7 | run 8 (guides + step view + step frames) | run 9 (+ reminder and props fixes, no step frames) |
+|---|---|---|---|
+| ended | model, all 4 stages | **200-round cap** | model, all 4 stages |
+| rounds / time | 105 / 217 s | 200 / 769 s | 67 / 309 s |
+| tool errors | 24 | 76 | 20 |
+| looks with a warning | 10 of 10 | 45 of 45 | **2 of 10** |
+| decode median | 293 tok/s | 215 | 186 |
+| final frame | sea like sand, island a block, dock out of view | orange sea (sun pushed to 150 lux) | blue sea, round island, dock and boat in view |
+
+- **Run 8 went wrong for two reasons:**
+  - The new end-of-turn reminder pushed "Final polish", a stage the model made up, and that cost its last 48 rounds.
+    The reminder now fires only for stages that share a word with the request.
+  - The "washed out" and "ground black" warnings swung the model between too bright and too dark (LESSONS #14).
+  - Half-sunk shore rocks were reported as hidden. Props under 1 m are no longer listed as hidden.
+- **Decode got slower in both runs.** It was not the step frames: run 9 had none and was slower still. It was not the
+  prompt length either: about 5,700 against 6,000 tokens, with the same draft acceptance. INFERRED, about 50%: other
+  programs on the GPU (an open Blender 5.3, Chrome, another app).
+- **Open:**
+  - Run 9 never used the water material; its plain blue sea looks right under a sun at pitch -10.
+  - A bright slab at the left edge of runs 8 and 9 is not explained yet.
+
 ## Lighthouse run 7: all stages finished (2026-12-19, 11:23 pm, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
 Same brief, budget and route (LAP_TAG=run7, code at a5afbdd). Log: `tests/results/lighthouse_2026-12-19_run7.json`.
 Before/after: `shots/lighthouse_run6_vs_run7.png`.
@@ -43,7 +127,7 @@ Before/after: `shots/lighthouse_run6_vs_run7.png`.
 
 ## Lighthouse run 6: one warning per look (2026-12-19, 11:09 pm, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
 Same brief, budget and route (LAP_TAG=run6, code at 205517d). Log: `tests/results/lighthouse_2026-12-19_run6.json`.
-Before/after: `shots/lighthouse_run5_vs_run6.png`. The shared rule this tests is LESSONS #14, "every warning is a task to a local model".
+Before/after: `tests/results/lighthouse_frames/` (the run 5 vs 6 picture was removed to keep five photos). The shared rule this tests is LESSONS #14, "every warning is a task to a local model".
 
 | MEASURED | run 5 | run 6 |
 |---|---|---|

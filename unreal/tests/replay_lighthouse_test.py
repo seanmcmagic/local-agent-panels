@@ -296,6 +296,29 @@ def run6_frame():
 check("(o) run 6's whole scene (a 28 m lighthouse, dock, boat) fits the default framing: every top and bottom in frame",
       lambda: run6_frame()[0] == 0)
 
+def nudge_for(tag):
+    run = json.load(open(os.path.join(HERE, "results", "lighthouse_2026-12-19_%s.json" % tag), encoding="utf-8"))
+    try:
+        return checks_mod.unfinished_nudge(run["run"]["progress"], run["run"]["request"])
+    except TypeError:
+        return checks_mod.unfinished_nudge(run["run"]["progress"])
+
+
+check("(p) the end reminder still fires for a stage the user asked for (run 6: Sunset lighting)",
+      lambda: nudge_for("run6").startswith("Stage 4 (Sunset lighting)"))
+def run8_at_152():
+    run = json.load(open(os.path.join(HERE, "results", "lighthouse_2026-12-19_run8.json"), encoding="utf-8"))
+    note = "\n".join("[x] %d) stage" % i for i in range(8)) + "\n[ ] 8) Final polish: check everything, fix what looks off"
+    assert run["run"]["end_nudge"]["text"].startswith("Stage 8 (Final polish)")   # what the panel said at round 152
+    try:
+        return checks_mod.unfinished_nudge(note, run["run"]["request"])
+    except TypeError:
+        return checks_mod.unfinished_nudge(note)
+
+
+check("(p) the end reminder does not push a stage the model invented (run 8 at round 152: Final polish)",
+      lambda: run8_at_152() == "")
+
 passed = sum(1 for k, v in checks.items() if v is True)
 total = sum(1 for k in checks if not k.endswith("(error)"))
 for k, v in checks.items():

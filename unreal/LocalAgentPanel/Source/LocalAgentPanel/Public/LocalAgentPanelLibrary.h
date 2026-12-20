@@ -24,6 +24,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LocalAgentPanel")
 	static void SetStatus(const FString& Status, const FString& Model);
 
+	/** First-run screen content (JSON from local_agent_panel.setup_model); "{}" = the normal empty chat. */
+	UFUNCTION(BlueprintCallable, Category = "LocalAgentPanel")
+	static void SetSetup(const FString& Json);
+
 	/** Next command from the UI ("send:<text>", "stop", "new"), or empty. */
 	UFUNCTION(BlueprintCallable, Category = "LocalAgentPanel")
 	static FString TakeCommand();
@@ -38,6 +42,12 @@ public:
 	/** Finish pending shader/asset compilation and flush the render thread (so a capture is not black). */
 	UFUNCTION(BlueprintCallable, Category = "LocalAgentPanel")
 	static void FinishCompilation();
+
+	/** Tick the editor world for about Seconds (at most 600 ticks), as PCG's own commandlet builder does, so async editor
+	 *  work such as PCG generation can finish in a headless commandlet. Returns the number of ticks. Tests only: a live
+	 *  editor ticks by itself. */
+	UFUNCTION(BlueprintCallable, Category = "LocalAgentPanel")
+	static int32 PumpEngine(float Seconds);
 
 	/** Draw the panel widget offscreen into a PNG (no window needed). False if Slate rendering is unavailable. */
 	UFUNCTION(BlueprintCallable, Category = "LocalAgentPanel")

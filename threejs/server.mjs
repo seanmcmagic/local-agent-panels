@@ -9,13 +9,36 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { loadDocs, searchDocs, getDoc, trimDoc } from './docs-search.mjs';
-import { refHtml, thumbBytes, loadTests, testItem, dataset, datasetQuery, readResults, addResult, thumbPath, resultFile, DATASET } from './testlib.mjs';
+import { loadDocs, loadRecipes, searchDocs, getDoc, trimDoc } from './docs-search.mjs';
+import { createHumanoitLink, handleHumanoit, createMatureStore, filterLlmBody } from './humanoit.mjs';
+import { loadProviders, gpuInfo, tierFor, demoRoute, gpuLock } from '../shared/agent-core/first-run.mjs';
+import { buildCard, runNumbers, runLog, writeCard, privateWords } from '../shared/agent-core/share-card.mjs';
+import { createLessonStore } from '../shared/agent-core/critique.mjs';
+import os from 'node:os';
+import { createKeyStore, cloudPresetFor, adaptBody } from './cloud-keys.mjs';
+import { refHtml, thumbBytes, loadTests, testItem, dataset, datasetQuery, readResults, addResult, thumbPath, resultFile, DATASET, DATA } from './testlib.mjs';
 
 const ROOT = path.dirname( fileURLToPath( import.meta.url ) );
-const VERSION = '0.1.1';
+const VERSION = '0.2.0';
 let DOCS = null; // official three.js r187 docs, loaded on first use
+const AGENT_CORE = path.join( ROOT, '..', 'shared', 'agent-core' );
 const EXPORTS = path.resolve( process.env.THREEJS_PANEL_EXPORTS || path.join( ROOT, 'exports' ) );
+// "Share this build" card folders (gallery/FORMAT.md). Not served: you copy one into gallery/ yourself.
+// Cloud API keys (cloud-keys.mjs): outside the served folders, on this PC only.
+const cloudKeys = createKeyStore( path.resolve( process.env.THREEJS_PANEL_KEYS || path.join( os.homedir(), '.local-agent-panels', 'cloud-keys.json' ) ) );
+// Files the page must never be able to fetch: machine-local lists and anything key-like.
+// Extra cloud presets for tests only (THREEJS_PANEL_CLOUD_TEST, a JSON array): a fake provider on a local port.
+const EXTRA_CLOUD = ( () => { try { return JSON.parse( process.env.THREEJS_PANEL_CLOUD_TEST || '[]' ); } catch { return []; } } )();
+// A key is only used for a page served as this PC itself: a DNS-rebinding page arrives under another host name.
+const LOCAL_HOST = ( req ) => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test( req.headers.host || '' );
+const CRITIQUES = path.join( DATA, 'critiques.jsonl' );
+const readCritiques = () => { try { return fs.readFileSync( CRITIQUES, 'utf8' ).split( '\n' ).filter( Boolean ).map( ( l ) => JSON.parse( l ) ); } catch { return []; } };
+const lessons = createLessonStore( path.join( DATA, 'lessons.local.json' ), path.join( ROOT, '..', 'shared', 'agent-core', 'lessons-seed.json' ), { fs, path } );
+const PRIVATE_FILE = /(\.local\.json|keys?\.json|\.env|\.token)$/i;
+// Character mode (humanoit.mjs). Mature mode is a per-install consent setting, off by default.
+const MATURE = createMatureStore( path.join( DATA, 'character-mature.local.json' ) );
+const HUMANOIT = createHumanoitLink( { log: ( l ) => console.log( l ), mature: () => MATURE.on } );
+const SHARES = path.resolve( process.env.THREEJS_PANEL_SHARES || path.join( ROOT, 'shares' ) );
 const MODELS = path.resolve( process.env.THREEJS_PANEL_MODELS || path.join( ROOT, 'models' ) );
 const TYPES = {
 	'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -126,14 +149,29 @@ async function proxy( req, res, url, root ) {
 
 	let base;
 	try { base = new URL( url.searchParams.get( 'base' ) || 'http://127.0.0.1:8080/v1' ); } catch { return send( res, 400, { error: 'bad base URL' } ); }
-	if ( ! isLoopback( base ) && process.env.ALLOW_REMOTE_LLM !== '1' ) return send( res, 403, { error: 'non-loopback backend refused; set ALLOW_REMOTE_LLM=1 to allow' } );
+	const cloud = cloudPresetFor( [ ...( loadProviders( AGENT_CORE ).cloud_presets || [] ), ...EXTRA_CLOUD ], base.href );
+	if ( ! cloud && ! isLoopback( base ) && process.env.ALLOW_REMOTE_LLM !== '1' ) return send( res, 403, { error: 'non-loopback backend refused; set ALLOW_REMOTE_LLM=1 to allow' } );
 	const sub = url.pathname.replace( /^\/llm(root)?/, '' );
 	let basePath = base.pathname.replace( /\/$/, '' );
 	if ( root ) basePath = basePath.replace( /\/v1$/, '' );
 	const target = new URL( base.origin + basePath + sub );
-	const body = req.method === 'POST' ? await readBody( req ) : undefined;
+	let body = req.method === 'POST' ? await readBody( req ) : undefined;
+	// Mature mode: the model gets no pictures but Humanoit's own captures (no user photos), whatever the page sends.
+	if ( body && MATURE.on ) { const f = filterLlmBody( body, HUMANOIT.seen ); body = f.buf; if ( f.stripped ) console.log( `[mature] removed ${ f.stripped } picture(s) from a model request` ); }
 	const headers = { 'Content-Type': 'application/json' };
 	if ( process.env.LLM_API_KEY ) headers.Authorization = 'Bearer ' + process.env.LLM_API_KEY;
+	if ( cloud ) {
+
+		// Only the panel's own page (same origin) may use a saved key; an exported game is served sandboxed, so its
+		// requests carry Origin: null and are refused here.
+		const origin = req.headers.origin;
+		if ( ! LOCAL_HOST( req ) || ( origin && origin !== `http://${ req.headers.host }` ) ) return send( res, 403, { error: 'a cloud key is only used for the panel itself' } );
+		const key = cloudKeys.get( cloud.id );
+		if ( ! key && ! process.env.LLM_API_KEY ) return send( res, 401, { error: `no API key saved for ${ cloud.name }: add one in the model picker (Provider tab)` } );
+		if ( key ) headers.Authorization = 'Bearer ' + key;
+		body = body && adaptBody( cloud, body );
+
+	}
 	try {
 
 		const r = await fetch( target, { method: req.method, headers, body } );
@@ -195,6 +233,108 @@ export function createServer() {
 		const p = url.pathname;
 		try {
 
+			if ( p.startsWith( '/humanoit/' ) ) return await handleHumanoit( HUMANOIT, req, res, url, { send, readBody, serveFile, exportsDir: EXPORTS, modelsDir: MODELS, mature: MATURE } );
+			// "Try it without a model": a scripted OpenAI-compatible model (shared/agent-core/demo-scripts.json).
+			if ( p.startsWith( '/demo/' ) ) {
+
+				const out = demoRoute( AGENT_CORE, 'threejs', p.slice( '/demo'.length ), req.method === 'POST' ? JSON.parse( String( await readBody( req ) ) || '{}' ) : null );
+				return out ? send( res, 200, out ) : send( res, 404, { error: 'not a demo path' } );
+
+			}
+
+			// First-run setup: the servers to try, in order, and a model suggestion for this GPU.
+			// THREEJS_PANEL_DETECT (comma-separated /v1 URLs, may be empty) replaces the list, for tests and recordings.
+			if ( p === '/api/firstrun' ) {
+
+				const prov = loadProviders( AGENT_CORE );
+				const env = process.env.THREEJS_PANEL_DETECT;
+				const detect = env != null ? env.split( ',' ).map( ( b ) => b.trim() ).filter( Boolean ) : prov.detect_order.map( ( id ) => prov.presets.find( ( x ) => x.id === id )?.base ).filter( Boolean );
+				const gpu = process.env.THREEJS_PANEL_GPU ? JSON.parse( process.env.THREEJS_PANEL_GPU ) : await gpuInfo();
+				return send( res, 200, { ...prov, cloud_presets: [ ...( prov.cloud_presets || [] ), ...EXTRA_CLOUD ], detect, gpu, tier: tierFor( prov, gpu?.vram_gb ) } );
+
+			}
+
+			// Cloud API keys: the page can save or remove one, and see only whether it is set and its last four characters.
+			if ( p === '/api/keys' ) {
+
+				const origin = req.headers.origin;
+				if ( ! LOCAL_HOST( req ) ) return send( res, 403, { error: 'keys are only shown to the panel on this PC' } );
+				if ( req.method !== 'GET' && origin !== `http://${ req.headers.host }` ) return send( res, 403, { error: 'keys can only be changed from the panel' } );
+				const known = [ ...( loadProviders( AGENT_CORE ).cloud_presets || [] ), ...EXTRA_CLOUD ].map( ( x ) => x.id );
+				if ( req.method === 'POST' ) {
+
+					const b = JSON.parse( String( await readBody( req, 64 * 1024 ) ) || '{}' );
+					if ( ! known.includes( b.provider ) ) return send( res, 400, { error: 'unknown provider' } );
+					if ( b.remove ) cloudKeys.remove( b.provider );
+					else if ( ! cloudKeys.set( b.provider, b.key ) ) return send( res, 400, { error: 'that does not look like an API key' } );
+
+				}
+
+				return send( res, 200, { keys: cloudKeys.masked() } );
+
+			}
+
+			// "Waiting for the GPU" note: who holds this PC's shared GPU lock, if it has one (AGENT_GPU_LOCK or
+			// providers.local.json gpu_lock). Only the holder's name and time leave the server, never the file path.
+			if ( p === '/api/gpulock' ) {
+
+				const g = gpuLock( AGENT_CORE );
+				return send( res, 200, { held: g.held, holder: g.holder, since: g.since } );
+
+			}
+
+			// "Share this build": the page sends the run and a viewport picture; the card is built from an allow-list,
+			// scrubbed, leak-checked and written to SHARES. Keys, paths and user names never get in (share-card.mjs).
+			if ( p === '/api/share' && req.method === 'POST' ) {
+
+				const b = JSON.parse( String( await readBody( req, 40 * 1024 * 1024 ) ) || '{}' );
+				if ( MATURE.on || ( b.runs || [] ).some( ( r ) => r?.mature ) ) return send( res, 403, { ok: false, error: 'Mature builds are never shared to the gallery.' } );
+				const prov = loadProviders( AGENT_CORE );
+				const local = JSON.parse( ( () => { try { return fs.readFileSync( path.join( AGENT_CORE, 'providers.local.json' ), 'utf8' ); } catch { return '{}'; } } )() );
+				const words = privateWords( AGENT_CORE ), secrets = cloudKeys.all();
+				const preset = [ ...prov.presets, ...( prov.cloud_presets || [] ), ...EXTRA_CLOUD ].find( ( x ) => x.id === b.provider ) || {};
+				const where = preset.cloud ? 'cloud' : 'local';
+				const port = ( () => { try { return + new URL( b.base || preset.base || '' ).port; } catch { return 0; } } )();
+				const provider = where === 'cloud' ? preset.name : port === 1234 ? 'LM Studio' : port === 11434 ? 'Ollama' : b.demo ? 'scripted demo' : 'llama.cpp-compatible server';
+				const id = String( b.model || '' ).split( /[\\/]/ ).pop().replace( /\.gguf$/i, '' );
+				const gpu = where === 'local' ? await gpuInfo() : null;
+				const runs = Array.isArray( b.runs ) ? b.runs : [];
+				const card = buildCard( {
+					title: b.title, prompt: b.prompt, engine: { name: 'three.js', version: 'r' + ( b.three || '' ) }, panel: { name: 'threejs', version: VERSION },
+					model: { name: ( local.share_names || {} )[ id ] || id, where, provider,
+						settings: Object.fromEntries( Object.entries( b.settings || {} ).filter( ( [ k ] ) => ! ( preset.omit || [] ).includes( k ) ) ) },   // what the provider actually got
+					numbers: runNumbers( runs.at( - 1 ) || {} ), objects: b.objects,
+					hardware: gpu ? { gpu: gpu.name, vram_gb: gpu.vram_gb, ram_gb: Math.round( os.totalmem() / 2 ** 30 ) } : null,
+					files: { picture: 'picture.jpg', run_log: b.include_log ? 'run-log.json' : null },
+				}, new Date(), { secrets, words } );
+				const pic = /^data:image\/jpeg;base64,/.test( b.picture || '' ) ? Buffer.from( b.picture.split( ',' )[ 1 ], 'base64' ) : null;
+				if ( ! pic ) return send( res, 400, { error: 'the picture must be a JPEG data URL' } );
+				fs.mkdirSync( SHARES, { recursive: true } );
+				const out = writeCard( SHARES, card, { 'picture.jpg': pic, 'run-log.json': b.include_log ? runLog( runs, secrets, words ) : null }, { words, secrets } );
+				return out.ok ? send( res, 200, { ok: true, name: out.name, folder: out.dir, card } ) : send( res, 422, { ok: false, leaks: out.leaks } );
+
+			}
+
+			// A copy of a build card with its critique on it (the user pressed the button): the card goes through the
+			// same allow-list and leak check as Share this build, into the same shares folder, still unapproved.
+			if ( p === '/api/share/with-critique' && req.method === 'POST' ) {
+
+				if ( MATURE.on ) return send( res, 403, { ok: false, error: 'Mature builds are never shared to the gallery.' } );
+
+				if ( ! LOCAL_HOST( req ) || req.headers.origin !== `http://${ req.headers.host }` ) return send( res, 403, { error: 'only the panel on this PC' } );
+				const b = JSON.parse( String( await readBody( req, 20 * 1024 * 1024 ) ) || '{}' );
+				const words = privateWords( AGENT_CORE ), secrets = cloudKeys.all();
+				const c = b.card || {};
+				if ( ! b.critique || c.format !== 'local-agent-panels/build-card@1' ) return send( res, 400, { error: 'a build card and a critique are needed' } );
+				const card = buildCard( { ...c, objects: c.numbers?.objects, files: { picture: 'picture.jpg' }, critique: b.critique }, c.date ? new Date( c.date ) : new Date(), { secrets, words } );
+				const pic = /^data:image\/jpeg;base64,/.test( b.picture || '' ) ? Buffer.from( b.picture.split( ',' )[ 1 ], 'base64' ) : null;
+				if ( ! pic ) return send( res, 400, { error: 'the picture must be a JPEG data URL' } );
+				fs.mkdirSync( SHARES, { recursive: true } );
+				const out = writeCard( SHARES, card, { 'picture.jpg': pic }, { words, secrets } );
+				return out.ok ? send( res, 200, { ok: true, name: out.name, card } ) : send( res, 422, { ok: false, leaks: out.leaks } );
+
+			}
+
 			if ( p.startsWith( '/llmroot/' ) ) return await proxy( req, res, url, true );
 			if ( p.startsWith( '/llm/' ) ) return await proxy( req, res, url, false );
 			if ( p === '/api/export' && req.method === 'POST' ) {
@@ -210,7 +350,8 @@ export function createServer() {
 			if ( p.startsWith( '/exports/' ) ) {
 
 				const f = inside( EXPORTS, p.slice( '/exports/'.length ) );
-				return f ? serveFile( res, f ) : send( res, 403, { error: 'outside the exports folder' } );
+				// sandboxed: an exported game runs with no origin of its own, so it can't call the panel's API or use its keys
+				return f ? serveFile( res, f, { 'Content-Security-Policy': 'sandbox allow-scripts allow-pointer-lock allow-popups' } ) : send( res, 403, { error: 'outside the exports folder' } );
 
 			}
 
@@ -235,7 +376,7 @@ export function createServer() {
 
 			if ( p === '/api/docs' ) {
 
-				DOCS ??= loadDocs( path.join( ROOT, 'vendor', 'three', 'docs' ) );
+				DOCS ??= [ ...loadDocs( path.join( ROOT, 'vendor', 'three', 'docs' ) ), ...loadRecipes( path.join( ROOT, 'vendor', 'three' ) ) ]; // + official examples and manual
 				const name = url.searchParams.get( 'name' );
 				if ( name ) {
 
@@ -246,14 +387,14 @@ export function createServer() {
 				}
 
 				const q = url.searchParams.get( 'q' ) || '';
-				return send( res, 200, { results: searchDocs( DOCS, q, 8 ).map( ( d ) => ( { name: d.name, kind: d.kind, summary: d.summary.slice( 0, 140 ) } ) ) } );
+				return send( res, 200, { results: searchDocs( DOCS, q, 8, url.searchParams.get( 'kind' ) || null ).map( ( d ) => ( { name: d.name, kind: d.kind, summary: d.summary.slice( 0, 140 ) } ) ) } );
 
 			}
 
 			if ( p.startsWith( '/shared/agent-core/' ) ) {
 
 				const f = inside( path.join( ROOT, '..', 'shared', 'agent-core' ), p.slice( '/shared/agent-core/'.length ) );
-				return f ? serveFile( res, f ) : send( res, 403, { error: 'forbidden' } );
+				return f && ! PRIVATE_FILE.test( f ) ? serveFile( res, f ) : send( res, 403, { error: 'forbidden' } );
 
 			}
 
@@ -294,6 +435,30 @@ export function createServer() {
 
 				}
 				return send( res, 404, { error: 'no dataset' } );
+
+			}
+			// Critiques (shared/agent-core/critique.mjs): saved with the run they review, keyed by the Compare view's key
+			// (r:<rid> for a result, c:<folder> for a card, chat:<time> for a chat run). Lessons: seeds + the user's own.
+			if ( p === '/api/critiques' || p === '/api/lessons' ) {
+
+				if ( ! LOCAL_HOST( req ) || ( req.method !== 'GET' && req.headers.origin !== `http://${ req.headers.host }` ) ) return send( res, 403, { error: 'only the panel on this PC' } );
+				if ( p === '/api/critiques' ) {
+
+					if ( req.method === 'GET' ) return send( res, 200, { critiques: readCritiques() } );
+					const { key, critique } = JSON.parse( ( await readBody( req, 256 * 1024 ) ).toString( 'utf8' ) );
+					if ( ! key || ! critique ) return send( res, 400, { error: 'key and critique needed' } );
+					fs.mkdirSync( DATA, { recursive: true } );
+					fs.appendFileSync( CRITIQUES, JSON.stringify( { key: String( key ).slice( 0, 200 ), critique } ) + '\n' );
+					return send( res, 200, { ok: true } );
+
+				}
+				if ( req.method === 'GET' ) return send( res, 200, { lessons: lessons.list( 'threejs' ) } );
+				const b = JSON.parse( ( await readBody( req, 64 * 1024 ) ).toString( 'utf8' ) );
+				const rows = readResults(), row = ( rid ) => rows.find( ( r ) => r.rid === rid );
+				const out = b.action === 'add' ? lessons.add( { text: b.text, panel: 'threejs', source: b.source } )
+					: b.action === 'prove' ? lessons.prove( b.id, row( b.before ), row( b.after ) )
+						: b.action === 'unprove' ? lessons.unprove( b.id ) : b.action === 'remove' ? lessons.remove( b.id ) : null;
+				return out ? send( res, 200, { lesson: out, lessons: lessons.list( 'threejs' ) } ) : send( res, 400, { error: b.action === 'prove' ? 'a lesson is proven only by the same prompt run without it and then with it' : 'nothing to do' } );
 
 			}
 			if ( p === '/api/results' && req.method === 'POST' ) {
@@ -344,7 +509,8 @@ export function createServer() {
 			}
 
 			if ( p.startsWith( '/harness/' ) || p.startsWith( '/out/' ) || p.startsWith( '/data/' ) || p.endsWith( '.mjs' ) || p.endsWith( '.local.json' ) ) return send( res, 404, { error: 'not found' } );
-			const f = inside( ROOT, p === '/' ? 'index.html' : p.slice( 1 ) );
+			const f0 = inside( ROOT, p === '/' ? 'index.html' : p.slice( 1 ) );
+			const f = f0 && ! PRIVATE_FILE.test( f0 ) ? f0 : null;
 			// three.js may be loaded by the sandboxed reference frames (opaque origin), which need CORS for module scripts.
 			return f ? serveFile( res, f, p.startsWith( '/vendor/three/' ) ? { 'Access-Control-Allow-Origin': '*' } : {} ) : send( res, 403, { error: 'forbidden' } );
 

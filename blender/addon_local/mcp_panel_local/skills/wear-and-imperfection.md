@@ -6,6 +6,10 @@ finish (the 12-19 crate read this guide and skipped it, and looked machine-made)
 Perfectly straight, identical parts are what make a model look generated. A few small, seeded
 irregularities make it look made and used. Keep them small: the silhouette stays the same.
 
+Details that read at game distance, and cost few triangles: a diagonal brace across each side, a small
+bevel on every edge, metal corner caps or bands on wooden boxes (a darker, slightly metallic material),
+and a frame that is a shade darker than the panels it holds. The best 12-20 crates had all four.
+
 Where wear belongs: corners and edges people touch or knock; grime in recesses and at the base;
 dust on top surfaces. Leave the big flat areas quiet so the worn spots read.
 

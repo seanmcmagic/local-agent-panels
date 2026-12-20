@@ -7,6 +7,34 @@ files ship next to the bundled copies.
 three.js r187 (threejs/vendor/three/)
   Copyright (c) 2010-2026 three.js authors. MIT License. threejs/vendor/three/LICENSE
   https://threejs.org
+  Includes the r187 WebGL add-ons (threejs/vendor/three/addons/, from examples/jsm), the official examples' module
+  code as recipes (threejs/vendor/three/examples/) and the manual as text (threejs/vendor/three/manual/), all MIT.
+  Third-party code inside the add-ons keeps its own licence (headers in each file):
+    libs/draco (Google Draco, Apache-2.0), libs/basis (Basis Universal, Binomial, Apache-2.0),
+    libs/chevrotain.module.min.js (Chevrotain, Apache-2.0), libs/fflate.module.js (MIT), libs/lil-gui.module.min.js (MIT),
+    libs/meshopt_*.module.js (meshoptimizer, MIT), libs/ktx-parse.module.js (MIT), libs/zstddec.module.js (MIT),
+    libs/utif.module.js (UTIF.js, MIT), libs/potpack.module.js (ISC), libs/tween.module.js (tween.js, MIT),
+    libs/stats.module.js (MIT), libs/motion-controllers.module.js (WebXR input profiles, MIT),
+    libs/mikktspace.module.js (port of Morten S. Mikkelsen's MikkTSpace, zlib-style licence).
+
+three.js typeface fonts (threejs/vendor/three/fonts/, from three.js r187 examples/fonts)
+  helvetiker, optimer: MgOpen fonts, Copyright (c) 2004 MAGENTA Ltd., permissive MgOpen licence: threejs/vendor/three/fonts/LICENSE
+  gentilis: Copyright (c) 2003-2008 SIL International, SIL Open Font License 1.1 (text inside the font file)
+  droid: Copyright (c) 2005-2008 The Android Open Source Project, Apache License 2.0: threejs/vendor/three/fonts/droid/NOTICE
+  M PLUS Rounded 1c: SIL Open Font License 1.1: threejs/vendor/three/fonts/MPLUSRounded1c/OFL.txt
+
+Rapier 0.21.0 (threejs/vendor/rapier/rapier.js, the @dimforge/rapier3d-compat build three.js's RapierPhysics loads)
+  Copyright (c) 2020 Dimforge EURL. Apache License 2.0. threejs/vendor/rapier/LICENSE
+  https://rapier.rs  (renamed from rapier.mjs to rapier.js, otherwise unchanged)
+
+meshoptimizer 0.25 simplifier (threejs/vendor/meshoptimizer/meshopt_simplifier.module.js)
+  Copyright (c) 2016-2025 Arseny Kapoulkine. MIT License. threejs/vendor/meshoptimizer/LICENSE.md
+  https://github.com/zeux/meshoptimizer
+
+Character mode drives Humanoit (https://github.com/azakhary/humanoit, MIT code, Avetis Zakharyan), which the user
+installs separately. No Humanoit code, assets or exports are included here, except that `threejs/skills/character-styles.md`
+adapts text from Humanoit's guides (MIT, Copyright (c) 2026 Avetis Zakharyan and Humanoit contributors; the MIT permission notice is in LICENSE); Humanoit's character assets are under
+Epic Games' terms, which each user accepts in Humanoit.
 
 PrimeIcons (threejs/vendor/primeicons/)
   Copyright (c) 2016-present PrimeTek. MIT License. threejs/vendor/primeicons/PRIMEICONS_LICENSE.txt

@@ -30,6 +30,19 @@ scene.background = new THREE.Color('#87b5e0');           // day sky
 scene.fog = new THREE.Fog('#87b5e0', 30, 120);           // haze in the distance
 scene.environmentIntensity = 0.3;                        // darker ambient (night)
 ```
-Sunset sky: #f2a76b; night sky: #0b1026.
+Sunset sky: #f2a76b; night sky: #0b1026. For a real sunset (sun disc, its streak on the sea, a lighthouse beam) read
+guide `sky-and-water`.
+
+**Fog guard.** Fog is haze far away, never a wash over the subject. Keep `near` beyond the subject and `far` at least
+3x the camera's distance to it: a 30 m island seen from 40 m wants `new THREE.Fog(colour, 80, 300)`, not
+`Fog(colour, 10, 60)`. If the picture comes back one flat orange or grey colour, the fog is too thick: push near and far
+out (or remove it) before changing anything else. look warns when the fog hides the subject.
+
+**Hero shot.** Finish with the shot a poster would use: camera LOW (eye or chest height above the ground or sea,
+1.5-4 m), back by about 1.5x the subject's width, looking level at it, with the sky or the sun behind it. Example for
+a 25 m island with a lighthouse at the origin, sun towards -z: `look({ camera_position: [14, 3, 38], camera_target: [0, 5, 0] })`.
+look answers with `subject_share` (how much of the picture the subject covers): aim for 0.4 to 0.6. Above 0.6 move
+back, below 0.4 move in (new distance = old distance x the square root of share / 0.5). look warns below 0.25 and
+above 0.85.
 
 **Palette.** Pick 3-5 colours and reuse them. Vary each copy a little (trees in 3 greens) so it looks natural.

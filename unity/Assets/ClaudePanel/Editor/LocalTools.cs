@@ -37,6 +37,40 @@ namespace ClaudePanel
             public string Summary;       // one line for the chat tick
             public string ImageDataUri;  // look only
             public string ImagePath;
+            public float Magenta;        // look only: share of magenta pixels (missing shader)
+        }
+
+        /// <summary>Fake input for the play tool. Set by PlayInput/PlayInputSystem.cs when the project has the
+        /// Input System package; null otherwise.</summary>
+        public interface IPlayInput
+        {
+            void Begin();
+            string Keys(IEnumerable<string> keys);   // hold exactly these keys (empty = release); returns a note for unknown keys
+            void Pad(Vector2 left, Vector2 right, IEnumerable<int> buttons);   // buttons: 0 = A (south) ... standard layout
+            void MouseDelta(Vector2 delta, bool rightButton);
+            void ReleaseAll();
+            void End();
+        }
+        public static IPlayInput PlayInput;
+
+        /// <summary>Render a camera to a small texture (caller destroys it).</summary>
+        public static Texture2D RenderCam(Camera cam, int w, int h)
+        {
+            var rt = RenderTexture.GetTemporary(w, h, 24, RenderTextureFormat.ARGB32);
+            var tex = new Texture2D(w, h, TextureFormat.RGB24, false);
+            var prevTarget = cam.targetTexture; var prevActive = RenderTexture.active;
+            try { cam.targetTexture = rt; cam.Render(); RenderTexture.active = rt; tex.ReadPixels(new Rect(0, 0, w, h), 0, 0); tex.Apply(); }
+            finally { cam.targetTexture = prevTarget; RenderTexture.active = prevActive; RenderTexture.ReleaseTemporary(rt); }
+            return tex;
+        }
+
+        public static Result Image(string text, string summary, byte[] jpg, string file)
+        {
+            var dir = System.IO.Path.Combine(Directory.GetParent(Application.dataPath).FullName, "Temp", "ClaudePanel");
+            Directory.CreateDirectory(dir);
+            var path = System.IO.Path.Combine(dir, file);
+            File.WriteAllBytes(path, jpg);
+            return new Result { Ok = true, Text = text, Summary = summary, ImageDataUri = "data:image/jpeg;base64," + Convert.ToBase64String(jpg), ImagePath = path };
         }
 
         static Result Ok(string text, string summary) => new Result { Ok = true, Text = text, Summary = summary };
@@ -113,13 +147,84 @@ namespace ClaudePanel
                 Obj(("name", P("string", "Guide name")))),
             Tool("look", "See the scene as an image to check your work. view: scene (default) or game (through the scene camera).",
                 Obj(("view", P("string", "scene or game")))),
+            Tool("assets",
+                "Real, free assets from Poly Haven (CC0): HDRI skies (photographed skies that also light the scene) and " +
+                "ground/wall textures (sand, grass, rock, brick, wood planks...). action search with query (and kind hdri or " +
+                "texture) lists ids; action get with id brings one in: a sky replaces the scene's sky and ambient light, a " +
+                "texture goes on the object named in apply_to (tiling optional). Needs internet; credits are written for you.",
+                Obj(("action", Obj(("type", "string"), ("enum", new List<object> { "search", "get" }), ("description", "search or get"))),
+                    ("query", P("string", "search words, e.g. \"sunset clear\", \"beach sand\"")),
+                    ("kind", P("string", "hdri, texture or any")),
+                    ("id", P("string", "asset id from a search")),
+                    ("apply_to", P("string", "texture: the object to cover")),
+                    ("tiling", P("number", "texture: repeats across the object (default about one per 2 m)"))),
+                "action"),
+            Tool("game_mode",
+                "Start a game with a tested player and camera rig instead of writing your own movement and camera math. " +
+                "Writes Assets/Scripts/Rig (RigInput, RigPlayer on Unity's CharacterController, RigCamera; Cinemachine 3 " +
+                "follow cameras when that package is installed), makes the object \"player\" if there is none, a ground " +
+                "under it and the camera. Then build the level around the player, tune RigPlayer / RigCamera numbers with " +
+                "modify_object properties (e.g. {\"RigPlayer.speed\": 7}), and run play action controls. " +
+                "Needs the Input System package.",
+                Obj(("mode", Obj(("type", "string"), ("enum", new List<object> { "first-person", "third-person", "top-down", "side-scroller" }),
+                    ("description", "Camera and controls: first-person, third-person, top-down or side-scroller")))),
+                "mode"),
+            Tool("play",
+                "PLAY YOUR OWN GAME like a player, in play mode, with fake keyboard, mouse and gamepad. Unity compiles your " +
+                "new scripts first (the run pauses a few seconds, then carries on). action controls: presses every control " +
+                "(W A S D, mouse look, gamepad sticks, Space/A jump) and checks the player object (named \"player\" or tagged " +
+                "Player) moves the right way on screen: W up the screen, D right, mouse right turns the view right. Run it after " +
+                "the movement stage and after any change to movement, and fix what it reports. action playtest: up to 8 moves, " +
+                "you get one picture strip (one frame after each move) and the player's position. Needs the Input System package.",
+                Obj(("action", Obj(("type", "string"), ("enum", new List<object> { "controls", "playtest" }), ("description", "controls or playtest"))),
+                    ("mode", P("string", "third-person (default), first-person, top-down or side-scroller")),
+                    ("steps", Obj(("type", "array"), ("items", Obj(("type", "object"))), ("description",
+                        "playtest moves, e.g. [{\"keys\":[\"w\"],\"seconds\":1},{\"keys\":[\"space\"],\"seconds\":0.3},{\"look\":[200,0]},{\"stick\":[1,0],\"seconds\":1},{\"wait\":1}]")))),
+                "action"),
             Tool("read_console", "Read the Unity console: error and warning counts and the latest entries.",
                 Obj(("level", P("string", "all, error or warning")), ("limit", P("integer", "How many entries (default 20)")))),
         };
 
         // --------------------------------------------------------- dispatch
 
+        /// <summary>A script the model wrote inside the panel's own folder (Assets/ClaudePanel) is moved to Assets/Scripts:
+        /// a broken one there would stop Unity compiling and take the panel down with it (seen in a live Qwen run).</summary>
+        static string MoveStrayScripts(DateTime since)
+        {
+            var root = System.IO.Path.Combine(Application.dataPath, "ClaudePanel");
+            if (!Directory.Exists(root)) return null;
+            var stray = Directory.GetFiles(root, "*.cs", SearchOption.AllDirectories)
+                .Where(f => File.GetLastWriteTime(f) >= since.AddSeconds(-1))
+                .Where(f => !f.Replace('\\', '/').Contains("/ClaudePanel/Editor/")).ToList();   // never the panel's own code
+            if (stray.Count == 0) return null;
+            var dst = System.IO.Path.Combine(Application.dataPath, "Scripts");
+            Directory.CreateDirectory(dst);
+            var names = new List<string>();
+            foreach (var f in stray)
+            {
+                var to = System.IO.Path.Combine(dst, System.IO.Path.GetFileName(f));
+                if (File.Exists(to)) File.Delete(to);
+                File.Move(f, to);
+                if (File.Exists(f + ".meta")) File.Delete(f + ".meta");
+                names.Add(System.IO.Path.GetFileName(f));
+            }
+            AssetDatabase.Refresh();
+            return "Note: Assets/ClaudePanel is the panel's own folder; moved " + string.Join(", ", names) + " to Assets/Scripts. Write scripts there.";
+        }
+
         public static Result Call(string name, Dictionary<string, object> a)
+        {
+            var r = Dispatch(name, a);
+            // Show each step as it lands: repaint the Scene and Game views now, even when Unity is not focused.
+            if (name != "look" && name != "guide" && name != "read_console" && name != "get_scene" && !Application.isBatchMode)
+            {
+                SceneView.RepaintAll();
+                EditorApplication.QueuePlayerLoopUpdate();
+            }
+            return r;
+        }
+
+        static Result Dispatch(string name, Dictionary<string, object> a)
         {
             switch (name)
             {
@@ -129,7 +234,10 @@ namespace ClaudePanel
                 case "modify_object": return Modify(a);
                 case "run_csharp":
                 {
+                    var t0 = DateTime.Now;
                     var r = CSharpRunner.Run(Json.GetStr(a, "code", ""), LocalAgent.AllowSystem);
+                    var moved = MoveStrayScripts(t0);
+                    if (moved != null) r.Output += "\n" + moved;
                     var last = r.Output.Trim().Split('\n').LastOrDefault() ?? "";
                     return r.Ok
                         ? Ok(r.Output, "Ran C# - " + ClaudeBridge.Trim(last, 70))
@@ -140,12 +248,13 @@ namespace ClaudePanel
                     var path = Json.GetStr(a, "path", "") ?? "";
                     // Play mode needs a domain reload, and reloads are held while the agent runs (PendingAttach.cs).
                     if (LocalAgent.ReloadLocked && path.Trim().TrimEnd('/').Equals("Edit/Play", StringComparison.OrdinalIgnoreCase))
-                        return Fail("Play mode can't start while you are working (Unity would reload scripts under you). " +
-                                    "Finish this message and tell the user to press Play.", "Refused Play during a run");
+                        return Fail("Play mode can't start from the menu while you are working. Use the play tool " +
+                                    "(action controls or playtest) to play your game.", "Refused Play during a run");
                     var t = Ops.Menu(path);
                     return t.StartsWith("Executed") ? Ok(t, "Menu - " + path) : Fail(t, "Menu refused - " + path);
                 }
                 case "look": return Look(Json.GetStr(a, "view", "scene"));
+                case "game_mode": return GameMode(Json.GetStr(a, "mode", "third-person"));
                 case "guide":
                 {
                     var g = Guides.Read(Json.GetStr(a, "name", ""));
@@ -187,7 +296,7 @@ namespace ClaudePanel
                         go.transform.rotation = Quaternion.Euler(50, -30, 0);
                     break;
                 }
-                case "camera": go = new GameObject(); go.AddComponent<Camera>(); go.tag = "MainCamera"; break;
+                case "camera": go = new GameObject(); EnablePost(go.AddComponent<Camera>()); go.tag = "MainCamera"; break;
                 default:
                     return Fail($"Unknown kind '{kind}'. Use cube, sphere, plane, cylinder, capsule, quad, empty, " +
                                 "directional_light, point_light, spot_light or camera.", "Unknown kind " + kind);
@@ -330,6 +439,7 @@ namespace ClaudePanel
                 cam = temp.AddComponent<Camera>();
                 cam.fieldOfView = 50;
                 cam.clearFlags = CameraClearFlags.Skybox;
+                EnablePost(cam);
                 var b = SceneBounds();
                 var radius = Mathf.Max(1f, b.extents.magnitude);
                 var dir = new Vector3(-0.8f, 0.7f, -1f).normalized;
@@ -362,8 +472,20 @@ namespace ClaudePanel
             }
             var px = tex.GetPixels32();
             double sum = 0;
-            for (int i = 0; i < px.Length; i += 7) sum += (px[i].r + px[i].g + px[i].b) / 3.0;
+            int magenta = 0, sampled = 0;
+            for (int i = 0; i < px.Length; i += 7)
+            {
+                sum += (px[i].r + px[i].g + px[i].b) / 3.0; sampled++;
+                if (px[i].r > 180 && px[i].b > 180 && px[i].g < 90) magenta++;
+            }
             var mean = sum / Math.Ceiling(px.Length / 7.0);
+            var magentaShare = sampled > 0 ? (float)magenta / sampled : 0f;
+            // Idea from Unity's light-scene skill (rewritten): magenta is a missing shader, not a lighting fault.
+            var warn = magentaShare > 0.01f
+                ? $" WARNING: {magentaShare * 100:0}% of the image is magenta: those objects use a shader this render pipeline " +
+                  $"does not have ({(UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null ? "use \"Universal Render Pipeline/Lit\"" : "use \"Standard\"")}). " +
+                  "Fix the material's shader; do not change the lights."
+                : "";
             var jpg = tex.EncodeToJPG(82);
             Object.DestroyImmediate(tex);
 
@@ -375,11 +497,161 @@ namespace ClaudePanel
             return new Result
             {
                 Ok = true,
-                Text = $"Image of the {which} ({W}x{H}) attached in the next message.",
+                Text = $"Image of the {which} ({W}x{H}) attached in the next message." + warn,
+                Magenta = magentaShare,
                 Summary = which.StartsWith("overview") ? "Looked at the whole scene" : $"Looked at the {(view == "game" ? "game" : "scene")} view",
                 ImageDataUri = "data:image/jpeg;base64," + Convert.ToBase64String(jpg),
                 ImagePath = path + $" (mean brightness {mean:0.0}/255, {SystemInfo.graphicsDeviceType})",
             };
+        }
+
+        static readonly string[] Modes = { "first-person", "third-person", "top-down", "side-scroller" };
+
+        /// <summary>game_mode: install the tested rig scripts for a mode and set up player, ground and camera.
+        /// The components are queued (PendingAttach) and added once Unity compiles; play controls compiles first.</summary>
+        static Result GameMode(string mode)
+        {
+            mode = (mode ?? "").Trim().ToLowerInvariant();
+            if (!Modes.Contains(mode)) return Fail("mode must be one of: " + string.Join(", ", Modes), "game_mode: unknown mode");
+            if (PlayInput == null)
+                return Fail("The rig needs the Input System package (com.unity.inputsystem, built into Unity 6.7) and Active Input " +
+                            "Handling set to Both or Input System; this project has neither. Tell the user; meanwhile build the scene.",
+                            "game_mode needs the Input System");
+            var src = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(Guides.Dir) ?? "Assets/ClaudePanel", "Rigs~");
+            if (!Directory.Exists(src)) return Fail("The panel's rig templates are missing (" + src + ").", "game_mode: no templates");
+            const string dst = "Assets/Scripts/Rig";
+            Directory.CreateDirectory(dst);
+            foreach (var f in Directory.GetFiles(src)) File.Copy(f, System.IO.Path.Combine(dst, System.IO.Path.GetFileName(f)), true);
+            File.WriteAllText(System.IO.Path.Combine(dst, "RigConfig.cs"),
+                "// Written by the Unity Local MCP Panel's game_mode tool: the camera and controls mode for RigPlayer and RigCamera.\n" +
+                "public static class RigConfig { public const string Mode = \"" + mode + "\"; }\n");
+            AssetDatabase.Refresh();
+
+            var notes = new List<string>();
+            var player = GameObject.Find("player") ?? GameObject.Find("Player");
+            if (player == null)
+            {
+                player = GameObject.CreatePrimitive(PrimitiveType.Capsule);
+                player.name = "player";
+                player.transform.position = new Vector3(0, 1.05f, 0);
+                Object.DestroyImmediate(player.GetComponent<Collider>());
+                SetColor(player, "#3D7DFF");
+                Undo.RegisterCreatedObjectUndo(player, "game_mode");
+                notes.Add("made the player (a 2 m capsule named \"player\")");
+            }
+            if (player.GetComponent<CharacterController>() == null)
+            {
+                foreach (var c in player.GetComponents<Collider>()) Object.DestroyImmediate(c);
+                var cc = Undo.AddComponent<CharacterController>(player);
+                cc.height = 2f; cc.radius = 0.5f; cc.center = Vector3.zero;
+            }
+            if (!Physics.Raycast(player.transform.position + Vector3.up * 0.1f, Vector3.down, 50f))
+            {
+                var ground = GameObject.CreatePrimitive(PrimitiveType.Plane);
+                ground.name = "Ground";
+                ground.transform.position = new Vector3(player.transform.position.x, 0, player.transform.position.z);
+                ground.transform.localScale = new Vector3(4, 1, 4);
+                SetColor(ground, "#6E8B5A");
+                Undo.RegisterCreatedObjectUndo(ground, "game_mode");
+                notes.Add("added a 40 m ground under it");
+            }
+            var cam = Camera.main;
+            if (cam == null)
+            {
+                var go = new GameObject("MainCamera", typeof(Camera)) { tag = "MainCamera" };
+                cam = go.GetComponent<Camera>(); cam.fieldOfView = 60f; cam.clearFlags = CameraClearFlags.Skybox;
+                EnablePost(cam);
+                Undo.RegisterCreatedObjectUndo(go, "game_mode");
+                notes.Add("made the camera");
+            }
+            cam.transform.position = player.transform.position + new Vector3(0, 4, -7);
+            cam.transform.LookAt(player.transform.position + Vector3.up);
+            PendingAttach.Queue(player, "RigPlayer");
+            PendingAttach.Queue(cam.gameObject, "RigCamera");
+            var cine = UnityEditor.PackageManager.PackageInfo.FindForAssetPath("Packages/com.unity.cinemachine/package.json") != null;
+            Dirty();
+            return Ok($"Game mode {mode}: wrote {dst} (RigInput, RigPlayer, RigCamera, RigConfig), " +
+                      (notes.Count > 0 ? string.Join(", ", notes) + ", " : "") +
+                      "and queued RigPlayer on player and RigCamera on " + cam.name + " (added when Unity compiles). Camera: " +
+                      (cine && mode != "first-person" ? "a Cinemachine 3 follow camera made at play time." : "RigCamera moves it directly.") +
+                      " Next: build the level around the player (keep it on the ground), tune numbers with modify_object " +
+                      "(RigPlayer.speed, RigPlayer.jumpHeight, RigCamera.distance ...), then run play action controls mode " + mode +
+                      ". Do not write your own movement or camera scripts; RigInput has every control.",
+                      "Game mode " + mode);
+        }
+
+        /// <summary>How much of the camera's frame the subject fills (0..1+, the larger of width and height of
+        /// its projected box), and whether all of it is in front of the camera.</summary>
+        public static float FrameFill(Camera cam, Bounds b, out Vector2 centre)
+        {
+            centre = new Vector2(0.5f, 0.5f);
+            float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+            for (int i = 0; i < 8; i++)
+            {
+                var c = b.center + Vector3.Scale(b.extents, new Vector3((i & 1) == 0 ? -1 : 1, (i & 2) == 0 ? -1 : 1, (i & 4) == 0 ? -1 : 1));
+                var v = cam.WorldToViewportPoint(c);
+                if (v.z <= cam.nearClipPlane) return -1f;   // part of the subject is behind the camera
+                x0 = Mathf.Min(x0, v.x); x1 = Mathf.Max(x1, v.x); y0 = Mathf.Min(y0, v.y); y1 = Mathf.Max(y1, v.y);
+            }
+            centre = new Vector2((x0 + x1) * 0.5f, (y0 + y1) * 0.5f);
+            return Mathf.Max(x1 - x0, y1 - y0);
+        }
+
+        /// <summary>End of a run: models skip the framing guide (MEASURED 12-20: 0 of 2 runs read it), so the panel
+        /// checks the Game view shot itself. If the subject fills under 55% of the frame, is cut off, off-centre or
+        /// behind the camera, it keeps the model's viewing direction (or 25 degrees down, front-left, when that
+        /// direction is unusable) and moves the camera until the subject fills about 85%. No camera: makes one.
+        /// Returns a note for the chat, or null when the shot was already fine.</summary>
+        public static string AutoFrame()
+        {
+            var rs = Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude);
+            if (rs.Length == 0) return null;
+            var cam = Camera.main;
+            // A camera on a rig, driven by Cinemachine or by a follow script belongs to the game: leave it alone.
+            if (cam != null && (cam.transform.parent != null || cam.GetComponent("CinemachineBrain") != null ||
+                                cam.GetComponents<MonoBehaviour>().Any(m => m != null && !(m.GetType().Namespace ?? "").StartsWith("UnityEngine"))))
+                return null;
+            // A game with a scripted player frames itself (its camera follows or shows the level): leave it alone too.
+            var hero = GameObject.Find("player") ?? GameObject.Find("Player");
+            if (cam != null && hero != null && hero.GetComponents<MonoBehaviour>().Any(m => m != null && !(m.GetType().Namespace ?? "").StartsWith("UnityEngine")))
+                return null;
+            bool made = false;
+            if (cam == null)
+            {
+                var go = new GameObject("MainCamera", typeof(Camera)) { tag = "MainCamera" };
+                Undo.RegisterCreatedObjectUndo(go, "Frame camera");
+                cam = go.GetComponent<Camera>(); cam.fieldOfView = 50f; cam.clearFlags = CameraClearFlags.Skybox;
+                EnablePost(cam); made = true;
+            }
+            var b = SceneBounds();
+            var before = FrameFill(cam, b, out var ctr);
+            bool offCentre = Mathf.Abs(ctr.x - 0.5f) > 0.25f || Mathf.Abs(ctr.y - 0.5f) > 0.25f;
+            if (!made && before >= 0.55f && before <= 1.05f && !offCentre) return null;
+
+            Undo.RecordObject(cam.transform, "Frame camera");
+            var fwd = made ? Vector3.zero : (b.center - cam.transform.position).normalized;
+            var pitch = Mathf.Asin(Mathf.Clamp(-fwd.y, -1f, 1f)) * Mathf.Rad2Deg;
+            if (fwd == Vector3.zero || pitch < 3f || pitch > 70f)
+                fwd = Quaternion.Euler(25f, 220f, 0f) * Vector3.forward;
+            var radius = Mathf.Max(0.5f, b.extents.magnitude);
+            var dist = radius / Mathf.Sin(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float now = before;
+            for (int i = 0; i < 6; i++)
+            {
+                cam.transform.position = b.center - fwd * dist;
+                cam.transform.LookAt(b.center);
+                now = FrameFill(cam, b, out _);
+                if (now <= 0f) { dist *= 1.5f; continue; }
+                if (Mathf.Abs(now - 0.85f) < 0.04f) break;
+                dist *= now / 0.85f;   // fill is about inversely proportional to distance
+            }
+            cam.nearClipPlane = Mathf.Min(cam.nearClipPlane, Mathf.Max(0.05f, dist * 0.01f));
+            cam.farClipPlane = Mathf.Max(cam.farClipPlane, dist + radius * 6f);
+            Dirty();
+            string P(float f) => f < 0 ? "partly behind the camera" : $"{Mathf.RoundToInt(f * 100)}% of the frame";
+            return made
+                ? $"Made a camera for the Game view: the scene fills {P(now)}."
+                : $"Framed the camera on the build: it filled {P(before)}{(offCentre ? " (off to one side)" : "")}, now {P(now)}.";
         }
 
         /// <summary>What the overview frames: every renderer except a huge flat ground or sea (LESSONS 11: a 500 m
@@ -388,7 +660,11 @@ namespace ClaudePanel
         {
             var rs = Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude)
                 .Where(r => !(r is ParticleSystemRenderer) && r.gameObject.hideFlags == HideFlags.None).ToArray();
-            if (rs.Length == 0) return new Bounds(Vector3.zero, Vector3.one * 4);
+            if (rs.Length == 0 && Object.FindObjectsByType<Terrain>(FindObjectsInactive.Exclude).Length == 0) return new Bounds(Vector3.zero, Vector3.one * 4);
+            if (rs.Length == 0) { var e = new Bounds(); bool first = true;
+                foreach (var t in Object.FindObjectsByType<Terrain>(FindObjectsInactive.Exclude))
+                    if (t.terrainData != null) { var tb = t.terrainData.bounds; tb.center += t.transform.position; if (first) { e = tb; first = false; } else e.Encapsulate(tb); }
+                return e; }
             bool Flat(Bounds x) => x.size.y < 0.05f * Mathf.Max(x.size.x, x.size.z);
             var rest = rs.Where(r => !Flat(r.bounds)).ToArray();
             if (rest.Length == 0) rest = rs;
@@ -398,6 +674,14 @@ namespace ClaudePanel
             var span = Mathf.Max(b.size.x, b.size.z, 2f);
             foreach (var r in rs)
                 if (Flat(r.bounds) && Mathf.Max(r.bounds.size.x, r.bounds.size.z) <= span * 1.5f) b.Encapsulate(r.bounds);
+            // Terrain has no Renderer. Hills (over 2 m of relief) are part of the build, so frame them too; a flat
+            // terrain is just ground, like a sea plane. (A live run zoomed onto a lamp and cut the hills off.)
+            foreach (var t in Object.FindObjectsByType<Terrain>(FindObjectsInactive.Exclude))
+            {
+                if (t.terrainData == null) continue;
+                var tb = t.terrainData.bounds; tb.center += t.transform.position;
+                if (tb.size.y > 2f) b.Encapsulate(tb);
+            }
             return b;
         }
 
@@ -450,7 +734,7 @@ namespace ClaudePanel
             var r = go.GetComponent<Renderer>();
             if (r == null) return "(no renderer or light to colour)";
             var src = r.sharedMaterial;
-            var mat = src != null ? new Material(src) : new Material(Shader.Find("Standard"));
+            var mat = src != null ? new Material(src) : NewLit();
             mat.name = go.name + " colour";
             mat.color = c;
             Undo.RecordObject(r, "MCP colour");
@@ -466,10 +750,12 @@ namespace ClaudePanel
             if (r == null) return "(no renderer to make glow)";
             var src = r.sharedMaterial;
             var mat = src != null && src.name.EndsWith(" colour") ? src
-                : src != null ? new Material(src) { name = go.name + " colour" } : new Material(Shader.Find("Standard")) { name = go.name + " colour" };
+                : src != null ? new Material(src) { name = go.name + " colour" } : NewLit();
+            mat.name = go.name + " colour";
             Undo.RecordObject(mat, "MCP emission");
             var on = c.maxColorComponent > 0.001f;
-            mat.SetColor("_EmissionColor", on ? c : Color.black);   // x1: brighter clips to white without HDR tonemapping
+            // Built-in x1 (brighter clips to white with no tonemapping); URP x2.5 so HDR bloom picks it up.
+            mat.SetColor("_EmissionColor", on ? c * (Urp ? 2.5f : 1f) : Color.black);
             if (on) mat.EnableKeyword("_EMISSION"); else mat.DisableKeyword("_EMISSION");
             mat.globalIlluminationFlags = on ? MaterialGlobalIlluminationFlags.RealtimeEmissive : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
             if (r.sharedMaterial != mat) { Undo.RecordObject(r, "MCP emission"); r.sharedMaterial = mat; }
@@ -494,6 +780,24 @@ namespace ClaudePanel
             if (kind == "quad")
                 w.Add("Note: a quad is one-sided (invisible from behind). For leaves, sails or signs seen from both sides use a flattened cube or sphere.");
             return w;
+        }
+
+        static bool Urp => UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline != null;
+
+        /// <summary>A new material in this pipeline's own lit shader (URP's default material, or Built-in Standard).</summary>
+        static Material NewLit() =>
+            UnityEngine.Rendering.GraphicsSettings.currentRenderPipeline?.defaultMaterial is Material d && d != null
+                ? new Material(d) : new Material(Shader.Find("Standard"));
+
+        /// <summary>URP cameras skip Volume effects (bloom, tonemapping) unless renderPostProcessing is on.
+        /// By reflection: this assembly does not reference URP, which may not be installed.</summary>
+        public static void EnablePost(Camera cam)
+        {
+            if (!Urp || cam == null) return;
+            var t = Type.GetType("UnityEngine.Rendering.Universal.UniversalAdditionalCameraData, Unity.RenderPipelines.Universal.Runtime");
+            if (t == null) return;
+            var data = cam.GetComponent(t) ?? cam.gameObject.AddComponent(t);
+            t.GetProperty("renderPostProcessing")?.SetValue(data, true);
         }
 
         static bool TryColor(object v, out Color c)

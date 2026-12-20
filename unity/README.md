@@ -42,8 +42,16 @@ no dependencies.
 ## Local-model mode (Window → Unity Local MCP Panel)
 
 A second window that needs no Claude CLI and no bridge: it talks straight to a local
-OpenAI-compatible server (default Strata / llama.cpp at `http://127.0.0.1:8080/v1`) with tool
-calls, like `blender/addon_local`. Layout follows the ComfyUI MCP panel: title + status pill,
+OpenAI-compatible server with tool calls, like `blender/addon_local`.
+
+**First run.** If the saved server doesn't answer, the panel tries LM Studio (1234), Ollama (11434) and
+llama.cpp (8080) and switches to the first that lists a model. If none does, it shows **Connect a model**: how to
+get LM Studio or Ollama, a model for your graphics card's memory, **Check again**, and **Try it without a model**
+(a scripted demo, labelled as one, that builds a table and mug with the panel's real tools). The lists come from
+`shared/agent-core/providers.json` (bundled in `Editor/AgentCore/`); your own servers go in a
+`providers.local.json` beside it. Beginner guide and video: [docs/FIRST_RUN.md](../docs/FIRST_RUN.md). Tests:
+`-executeMethod ClaudePanel.FirstRunSmoke.Run` (no model, 15 checks; set `MCP_DETECT=http://127.0.0.1:9/v1` so
+no real server is found) and `ClaudePanel.FirstRunRecord.Run` (records the walkthrough). Layout follows the ComfyUI MCP panel: title + status pill,
 quick-action chips, chat with tool ticks, composer with the model name. The **local** button in
 the Claude window opens it too.
 
@@ -85,10 +93,15 @@ kind of work:
 | `many-copies` | grouping parts under an empty, prefabs and instances, instancing and static batching |
 | `camera-framing` | fitting a camera to the subject (not the sea), angles, Game view check |
 | `player-controls` | input backend check, camera-relative movement, orbit-follow camera scripts |
+| `post-processing` | URP only: one global Volume with bloom, Neutral tonemapping, grading and vignette; repairs a renderer with no post-processing resources |
+| `level-blockout` | Terrain hills painted by slope; ProBuilder stairs, ramp, arch and doorway with colliders (```` ```csharp-probuilder ```` blocks run only where ProBuilder is installed) |
 
 `GuideChecks` runs every example headlessly: each ```` ```csharp ```` block runs in a fresh scene through
 `run_csharp`'s own runner, each ```` ```csharp-script ```` block (a whole MonoBehaviour) is compiled, and a
-deprecated API (CS0618) counts as a failure. Credits for the ideas: `CREDITS.md`.
+deprecated API (CS0618) counts as a failure. A ```` ```csharp-urp ```` or ```` ```csharp-builtin ```` block
+runs only in that render pipeline and is skipped in the other. With a GPU, each block's result is saved to
+`SmokeOut/guides/`, and a render that is more than 1% magenta (a shader the pipeline lacks) fails.
+Credits for the ideas: `CREDITS.md`.
 
 ```sh
 Unity.exe -batchmode -nographics -projectPath <project> -executeMethod ClaudePanel.GuideChecks.Run -logFile guides.log
@@ -102,7 +115,66 @@ of a run used to kill the agent ("interrupted: scripts recompiled"). Now the pan
 the run ends. `add_component` for a script that exists but is not compiled yet is queued
 (`PendingAttach.cs`); after the run, Unity compiles and the panel adds it, with a chat note. If the script
 fails to compile, the note says so and the queue is dropped. `menu_item "Edit/Play"` is refused during a
-run (play mode needs a reload).
+run; the `play` tool below plays the game instead.
+
+### Playing its own game (`play`, `game_mode`)
+
+- **`play` action `controls`** enters play mode (no domain reload; Enter Play Mode Options and the frame rate
+  are put back afterwards) with a fake keyboard, mouse and gamepad, and presses every control like a player:
+  W/S/A/D, mouse look, both sticks, Space and gamepad A. It judges each one on screen (W moves the object
+  named `player` up the screen, D right, mouse right turns the view right, look inputs run both ways so camera
+  drift cancels out). The same check as the three.js panel's, which found A/D swapped from
+  `cross(UP, forward)`; in Unity `Vector3.Cross(Vector3.up, forward)` is right, and the hint says so.
+- **`play` action `playtest`** plays up to 8 moves and returns one picture strip plus the player's position after each.
+- **Scripts written in the same run**: when `play` finds new or changed scripts, the panel saves the call,
+  ends the run, lets Unity compile and reload, adds the queued components and carries on with the play test.
+  The chat, trace and round stats survive the reload. A compile error goes back to the model as the result.
+- **`game_mode`** writes tested rig scripts into `Assets/Scripts/Rig` for first-person, third-person, top-down
+  or side-scroller: `RigInput` (every control, one place for the signs), `RigPlayer` on Unity's
+  `CharacterController`, `RigCamera` (Cinemachine 3 follow cameras when that package is installed). The model
+  builds the level around the player and tunes numbers instead of writing its own movement math.
+  Not `com.unity.charactercontroller`: in Unity 6.7 that package is the Entities (ECS) controller.
+- Needs the **Input System** package (built into 6.7) with Active Input Handling set to Both or Input System;
+  scripts that read the old `Input.GetAxis` cannot be driven by fake input, and the tool says so. The fake
+  input is in `Editor/PlayInput/` (its own asmdef, compiled only when the package is present).
+
+### Real assets (`assets`: Poly Haven, CC0)
+
+Search and bring in Poly Haven HDRI skies (they become the skybox and the ambient light) and ground/wall
+textures (colour + normal map, tiled about once per 2 m). Same approach as the Blender panel: our own code
+against api.polyhaven.com with the panel's own User-Agent, the asset list cached 12 h, 1k files saved under
+`Assets/PolyHaven`, and a credit line per asset in `Assets/PolyHaven/CREDITS.txt`. Needs internet; offline,
+the tool says so and the build goes on with the procedural sky.
+
+### When the model says it is done
+
+1. **Camera**: if the build fills under 55% of the Game view, is cut off, off-centre or has no camera, the
+   panel moves the camera (keeping the model's angle) until it fills about 85%. Rigs, Cinemachine cameras,
+   follow scripts and scripted players are left alone.
+2. **Look check** (same idea as the Blender panel): a separate request shows the model the Game view and
+   asks, as JSON, whether it looks like what was asked. A "no" counts only if a second look from the
+   overview agrees; then the problems go back to the model, at most twice. Setting
+   `ClaudePanel.Local.LookCheck` (EditorPrefs, default on); off for the Claude backend.
+
+**Waiting for the GPU**: when this PC's shared GPU lock file (`AGENT_GPU_LOCK`, or `gpu_lock` in
+`shared/agent-core/providers.local.json`) names another job, the chat says who has it and since when.
+
+### Watching it build
+
+While a run is busy the panel keeps Unity ticking at about 60 Hz even when Unity is not the focused
+window (an unfocused editor otherwise slows its updates), and repaints the Scene and Game views after each
+step, meant to let you see each object appear as the model makes it (the timer is measured in headless
+runs; the on-screen effect in an unfocused editor is not checked yet). `look` also warns the model when over 1% of an
+image is magenta, so it fixes the material instead of the lights. On URP, cameras the panel makes have
+post-processing on.
+
+### Unity CLI (optional, separate tool)
+
+Unity's free `unity` command (`winget install Unity.CLI`, proprietary licence, not bundled here) can drive
+the same editor from outside once its `com.unity.pipeline` package is in the project: `unity wait ready`,
+`unity command script recompile --wait` (exit 6 with the compiler error), `script attach`,
+`capture game_view`. The panel does not need it: it has its own tools and runs inside the editor. Tested
+on 6000.7.1f1 without signing in to a Unity account.
 
 ### Long builds (shared agent-core)
 

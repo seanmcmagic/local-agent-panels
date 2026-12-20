@@ -3,9 +3,9 @@
 ## Which input system is on?
 Unity 6.7 still has the old Input Manager (deprecated) and the Input System package. ProjectSettings
 activeInputHandler: 0 = old only, 1 = Input System only, 2 = both (idea from gamedev-skills
-unity-input-system, Apache-2.0). The scripts below pick the backend with #if. Tested here: the old
-Input Manager branch (6000.7.1f1); the Input System branch compiles only where that package is installed
-and was not compiled on this machine.
+unity-input-system, Apache-2.0). The scripts below pick the backend with #if; both branches compile on 6000.7.1f1 (Input System 6.7.0).
+Check the result with the play tool (action controls): it plays the game with fake input, which works
+only for the Input System branch.
 
 ```csharp
 var txt = System.IO.File.ReadAllText("ProjectSettings/ProjectSettings.asset");
