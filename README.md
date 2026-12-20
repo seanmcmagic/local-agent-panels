@@ -23,10 +23,19 @@ three.js panel. Young software, tested on one Windows 11 machine. Read
 | Shared core | [`shared/agent-core/`](shared/agent-core) | used by all four | context budget, compaction, guards, prompts, lessons |
 | Bridge + Chrome | [`bridge/`](bridge), [`browser/`](browser) | Chrome, older Blender/Unity panels | Older (July 2026), runs on Claude Code rather than a local model |
 
+## Demo
+
+[![A local model builds a lighthouse island at sunset in the three.js panel](threejs/shots/release-demos/lighthouse_qwen4_realtime.gif)](threejs/shots/release-demos/lighthouse_qwen4_realtime.mp4)
+
+*Real time, not sped up. One sentence, "Make a small island with a lighthouse at sunset.", built live in the
+three.js panel by Qwen4-35B-A3B on one RTX 5080 (16 GB): 12 tool rounds, 22 tool calls, no errors, 27 s from
+pressing send to done. The clip adds a few seconds of typing at the start and a slow orbit at the end. Click it for
+the mp4.*
+
 ## Why local
 
 A 35B mixture-of-experts model on one 16 GB card built a recognisable "lighthouse island at sunset" in three.js,
-Blender and Unity in 30 seconds to 3 minutes (67 s in three.js), and had Unreal's island, lighthouse and dock right in about 2 minutes before it got
+Blender and Unity in 27 seconds to 3 minutes (27 s in three.js, the clip above), and had Unreal's island, lighthouse and dock right in about 2 minutes before it got
 stuck on the sunset (MEASURED, see [docs/LOCAL_AGENTS.md](docs/LOCAL_AGENTS.md)). It is not a frontier model:
 its scenes are blockier and it makes the same few mistakes (axes, skies, cameras, getting stuck on one stage). The
 panels now catch those. What you get is an agent that costs nothing per run, works offline, and can be watched

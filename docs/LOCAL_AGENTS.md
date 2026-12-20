@@ -70,9 +70,13 @@ three.js, same one-sentence brief on three models (64K budget, 30-round cap, thi
 
 | Model | Rounds | Time | Decode tok/s (median) | Result |
 |---|---|---|---|---|
-| Qwen4-35B-A3B abliterated IQ3_XXS (Strata) | 17 | 67 s | 146 | 26 objects, 0 errors, 7/7 stages. Strong sunset, frame mostly orange |
+| Qwen4-35B-A3B abliterated IQ3_XXS (Strata) | 17 | 49 s (67 s clip) | 146 | 26 objects, 0 errors, 7/7 stages. Strong sunset, frame mostly orange |
+| Qwen4-35B-A3B abliterated IQ3_XXS (Strata), 2026-12-20, three runs | 19 / **12** / 18 | 53 s / **27 s** / 43 s | 169 / 206 / 167 | All 0 errors. Run 2 is the README demo clip: 41 objects, full island, lamp lit, a faint dark strip right of the island. Run 1: small island, the sea plane's edge showed. Run 3: orange fog washed out the scene |
 | Mistral 5 Nano 95B-A7B uncensored MXFP4 (Strata fork, ~80% of experts in RAM) | 30 (the cap) | 474 s | 34 | 55 objects, 0 errors, the most finished-looking scene; needed every round |
 | Muse Glimmer 1.5 30B uncensored IQ3_XXS (llama.cpp) | 16 | 250 s | 61 | 66 objects, 1 error. Wrapped the scene in a 1,386 m sky sphere, so the final auto-framed render was one coloured disc (fixed in 6987353, not yet re-run) |
+
+"Time" for the Qwen rows is from pressing send to the model's last reply; each clip adds a few seconds of typing
+before and a slow orbit after.
 
 Unreal VRAM (MEASURED): 2.3 GB before the model, 13.5 GB with it loaded, 14.2 GB peak with the editor rendering
 offscreen, of 16.3 GB. No spill.
