@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>three.js Local Agent Panel</title>
+<link rel="stylesheet" href="panel.css">
+<script type="importmap">
+{ "imports": {
+    "three": "./vendor/three/three.module.js",
+    "three/addons/": "./vendor/three/addons/"
+} }
+</script>
+</head>
+<body>
+<div class="app">
+  <aside class="panel" id="panel">
+    <div class="header">
+      <span class="brand">three.js <b>Local Agent Panel</b></span>
+      <span class="spacer"></span>
+      <button class="status" id="status" title="Settings"><span class="dot connecting" id="dot"></span><span id="statusText">connecting…</span><i class="pi pi-cog"></i></button>
+      <button class="iconbtn" id="newChat" title="New chat (clears the scene too)"><i class="pi pi-plus"></i></button>
+      <div class="settings" id="settings" hidden>
+        <h4>Settings</h4>
+        <div class="note">Pick the model and provider from the model chip in the composer.</div>
+        <div class="row"><input type="checkbox" id="thinking"><label for="thinking" style="display:inline">Thinking</label>
+          <span class="spacer"></span>Rounds <input type="number" id="rounds" min="1" max="200" style="width:64px"></div>
+        <div class="row"><input type="checkbox" id="vision"><label for="vision" style="display:inline">Send look images to the model</label></div>
+        <div class="row">Context <select id="ctxPreset"></select><span class="note" id="ctxNote"></span></div>
+        <div class="row"><input type="checkbox" id="effects"><label for="effects" style="display:inline">Watch mode: grow objects in, follow with the camera</label></div>
+        <div class="row"><input type="checkbox" id="modelFollowups"><label for="modelFollowups" style="display:inline">Suggest next steps with the model (a second or two after each reply)</label></div>
+        <label>Model label shown in the panel (blank = model id)<input type="text" id="label" spellcheck="false"></label>
+        <div class="note" id="serverNote"></div>
+      </div>
+    </div>
+    <div class="log" id="log"></div>
+    <div class="working" id="working" hidden>Working…</div>
+    <div class="composer">
+      <div class="slash" id="slash" hidden></div>
+      <textarea id="input" rows="1" placeholder="Ask the local model…  (/ for guides and commands)"></textarea>
+      <div class="crow">
+        <svg class="ring" width="18" height="18" viewBox="0 0 18 18"><circle class="bg" cx="9" cy="9" r="7" fill="none" stroke-width="2"/>
+          <circle class="fg" id="ringFg" cx="9" cy="9" r="7" fill="none" stroke-width="2" stroke-linecap="round" stroke-dasharray="43.98" stroke-dashoffset="43.98"/></svg>
+        <span class="ctx" id="ctx">0%</span>
+        <button class="chip" id="modelChip" title="Model and provider" aria-expanded="false"><span class="name" id="chipName">local</span><span class="dim" id="chipDim">fast</span><i class="pi pi-angle-down"></i></button>
+        <span class="spacer"></span>
+        <button class="iconbtn" id="qaScene" title="Scene (get_scene)"><i class="pi pi-list"></i></button>
+        <button class="iconbtn" id="qaLook" title="Look (screenshot)"><i class="pi pi-eye"></i></button>
+        <button class="iconbtn" id="qaUndo" title="Undo the agent's last change" disabled><i class="pi pi-undo"></i></button>
+        <button class="send" id="send" title="Send"><i class="pi pi-send"></i></button>
+      </div>
+    </div>
+  </aside>
+  <main class="view" id="view">
+    <div class="view-bar"><button class="view-btn" id="playBtn" title="Play the game (scripts the agent saved)"><i class="pi pi-play"></i><span>Play</span></button>
+      <button class="view-btn" id="exportBtn" title="Export as one standalone HTML file"><i class="pi pi-external-link"></i><span>Export</span></button></div>
+    <div class="view-hud" id="hud"></div><div class="view-credit" id="credit"></div></main>
+</div>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

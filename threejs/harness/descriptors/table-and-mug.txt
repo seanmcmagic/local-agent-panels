@@ -1,0 +1,1 @@
+Build a small scene: a grey floor about 8 x 8 metres, a wooden table (about 1.6 m long, 0.8 m wide, 0.75 m tall) with four legs in the middle of it, a red mug standing on the table top, and a warm directional light coming from one side so the table casts a shadow. Check your work with look before you finish.

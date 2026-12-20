@@ -1,0 +1,181 @@
+{
+ "_about": "Optional per-model launch profiles for 3D work on ONE 16 GB card (RTX 5080, 64 GB RAM) next to an app viewport. Every number was MEASURED on that one machine on 2026-12-19 unless \"status\" says pending; yours will differ. \"viewport_free_gb\" = VRAM left for the app. Panels work without this file (type a server URL instead). Put local file paths in model-profiles.local.json (gitignored).",
+ "card": {
+  "gpu": "RTX 5080 16 GB",
+  "ram_gb": 64,
+  "viewport_reserve_gb": 1.5
+ },
+ "default_preset": "medium",
+ "presets_tokens": {
+  "small": 32768,
+  "medium": 65536,
+  "large": 131072,
+  "max": 262144
+ },
+ "models": [
+  {
+   "id": "qwen4-sc117-abl-iq3xxs",
+   "label": "Qwen 4 35B-A3B abliterated (SC117) - daily",
+   "engine": "strata 0.1.85",
+   "port": 8080,
+   "uncensored_mode": {
+    "kind": "baked-in",
+    "needs_consent_card": false
+   },
+   "max_context": 524288,
+   "status": "measured, final (12-19)",
+   "tok_s": 330,
+   "notes_tuning": "MEASURED 12-19 Strata 0.1.85, 512K, vision, MTP spec 2, int8 KV: 330 short / 452 at 4K / 413 at 16K decode; recommended daily Qwen 4.",
+   "launch": [
+    "--max-context",
+    "524288",
+    "--kv",
+    "int8",
+    "--kv-resident",
+    "32768",
+    "--spec",
+    "2",
+    "--vision",
+    "--prefill",
+    "4096",
+    "--vram-elastic"
+   ],
+   "vision": true,
+   "context": {
+    "short": {
+     "tok_s": 330
+    },
+    "prompt_4k": {
+     "tok_s": 452
+    },
+    "prompt_16k": {
+     "tok_s": 413
+    }
+   },
+   "start": "start-qwen4.cmd"
+  },
+  {
+   "id": "nemochonk-unc-mxfp4",
+   "label": "NemoChonk / Mistral 5 Nano 95B-A7B uncensored - daily",
+   "engine": "strata-nemochonk (RubenTorney fork 0.1.84); hand-tuned 2026-12-19",
+   "port": 8085,
+   "launch": [
+    "--ctx",
+    "65536",
+    "--elastic",
+    "1",
+    "--vram-reserve-gb",
+    "1.5",
+    "--cpu-threads",
+    "8",
+    "--kv",
+    "q8_0",
+    "--mtp",
+    "1",
+    "--mtp-depth",
+    "1",
+    "--mtp-adaptive",
+    "0"
+   ],
+   "uncensored_mode": {
+    "kind": "baked-in",
+    "needs_consent_card": false
+   },
+   "context": {
+    "medium": {
+     "tok_s": 48,
+     "vram_gb": 14.4,
+     "viewport_free_gb": 1.9
+    }
+   },
+   "max_context": 65536,
+   "notes": "About 80% of experts live in RAM, so DDR4 bandwidth is the limit. Draft head (Unsloth MTP Q8_0) loaded at depth 1.",
+   "status": "measured, final (12-19); long-prompt speed not yet measured",
+   "tok_s": 48,
+   "notes_tuning": "MEASURED 12-19: ~48 tok/s on a 300-token design answer (43.9-52.6), was 33.8; MTP draft head path lives in model-profiles.local.json; low reasoning by default (AA's 33 is at Max)",
+   "vision": true,
+   "start": "start-nemochonk.cmd"
+  },
+  {
+   "id": "muse-glimmer-unc-iq3xxs",
+   "label": "Muse Glimmer 1.5 30B uncensored - daily (design)",
+   "engine": "llama.cpp b13523",
+   "port": 8086,
+   "launch": [
+    "-ngl",
+    "999",
+    "-fa",
+    "on",
+    "-c",
+    "131072",
+    "-ctk",
+    "q8_0",
+    "-ctv",
+    "q8_0",
+    "--no-mmproj-offload",
+    "--jinja"
+   ],
+   "uncensored_mode": {
+    "kind": "baked-in",
+    "needs_consent_card": false
+   },
+   "context": {
+    "medium": {
+     "tok_s": 68,
+     "vram_gb": 12.5,
+     "viewport_free_gb": 3.8
+    },
+    "large": {
+     "tok_s": 67,
+     "vram_gb": 12.6,
+     "viewport_free_gb": 3.7,
+     "kv": "q8_0"
+    }
+   },
+   "default_preset": "large",
+   "notes": "Vision file on the CPU (on the GPU it drops to 21 tok/s). It thinks ~600 tokens first: give it a reply budget of 1,500+.",
+   "status": "measured, final (12-19)",
+   "tok_s": 70,
+   "notes_tuning": "MEASURED 12-19 llama-bench b13523: ~70 tok/s decode (q8 KV, 64 at 16K deep); batch, threads and flash-attn change it by under 6%: GPU-bound. Next lever is Basalt's NVFP4 pack, later.",
+   "vision": true,
+   "start": "start-muse.cmd"
+  },
+  {
+   "id": "inkling-unc-ad-iq3s",
+   "label": "Inkling 2 Mini Unbound v3.1 (Basalt NVFP4) - daily",
+   "engine": "basalt v0.10.0",
+   "port": 8084,
+   "launch": [
+    "--kv",
+    "int8",
+    "--max-context",
+    "32768",
+    "--vision",
+    "dynamic"
+   ],
+   "uncensored_mode": {
+    "kind": "baked-in",
+    "needs_consent_card": false
+   },
+   "context": {
+    "short": {
+     "tok_s": 238
+    },
+    "prompt_4k": {
+     "tok_s": 226
+    },
+    "prompt_16k": {
+     "tok_s": 189
+    }
+   },
+   "notes": "Basalt reads long prompts ~12x faster than llama.cpp (7,700 vs 650 tok/s at 16K). Uses ~15 GB GPU; experts that do not fit sit in RAM. Use temperature 0.6 for agents, never 0 (it loops in its thinking).",
+   "status": "measured, final (12-19, Basalt)",
+   "tok_s": 238,
+   "notes_tuning": "MEASURED 12-19 Basalt v0.10.0, nokeepai Unbound v3.1 NVFP4 (sha matches HF): 238 short / 226 at 4K / 189 at 16K decode, prefill 588/6,797/7,722; quiz 10/10, vision OK. Was llama.cpp b13523 AtomicChat AD-IQ3_S 102/94/78. Basalt has no --drafter choice for Inkling (built-in drafter).",
+   "vision": true,
+   "start": "start-inkling.cmd",
+   "max_context": 32768,
+   "server_model_id": "Inkling 2 Mini Unbound v3.1"
+  }
+ ]
+}

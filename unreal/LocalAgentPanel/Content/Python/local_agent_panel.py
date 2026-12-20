@@ -1,0 +1,1072 @@
+"""Unreal Local MCP Panel for Unreal Engine 5.9 (plugin LocalAgentPanel) - the agent half.
+
+A ComfyUI-MCP-panel-style agent loop that talks straight to a local OpenAI-compatible
+server (Strata / llama.cpp on http://127.0.0.1:8080/v1) with tool calls. The Slate tab
+(C++) only draws; this module owns the chat, the tools and the model.
+
+Backends (Editor Preferences > Plugins > Unreal Local MCP Panel > Agent backend):
+  local  - the loop below, against Strata.
+  claude - `claude -p` (Claude Code on the user's subscription, so no GPU) against this editor's
+           own MCP endpoint (mcp_ensure: 127.0.0.1 only, a random bearer token per editor run).
+           Both use the same tool functions, so tool rows look the same in the chat.
+
+Threading: HTTP to the model runs on a Python thread. Every unreal.* call runs on the
+game thread: in the editor through a queue pumped by a Slate post-tick callback; in a
+headless commandlet (no ticks) the caller sets STATE["sync"] = True and everything runs
+inline on the main thread. Both paths call the same tool functions.
+"""
+
+import base64
+import io
+import json
+import math
+import os
+import queue
+import re
+import secrets
+import shutil
+import subprocess
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.request
+from contextlib import redirect_stdout
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import unreal
+
+from agent_core import compact as core
+import lap_checks   # synced copy of shared/agent-core (unreal/tools/sync_agent_core.py)
+
+L = unreal.LocalAgentPanelLibrary
+CORE = core.load_text()   # every sentence of the loop fixes comes from shared prompts.json
+
+STATE = {"busy": False, "stop": False, "model": "", "online": None, "checked": 0.0,
+         "msgs": [], "sync": False, "timings": [], "transcript": [], "looks": 0}
+MAIN_Q = queue.Queue()   # (fn, args, box, event) run on the game thread
+UI_Q = queue.Queue()     # (fn, args) chat/status updates for the Slate tab
+_TICK = None
+
+# Lighthouse run 2026-12-19: the model set SkyAtmosphere rayleigh/mie scattering to full-strength colours (frames went black
+# from then on), then wrapped the scene in a sky sphere that hid it. A real sunset comes from the sun's angle and colour.
+SKY_HINT = ("Sky, sunset, night and time of day: use the existing SkyAtmosphere as it is and change the directional light (the sun). "
+            "For a sunset, rotate the sun to pitch -5 to -15 (a small negative pitch is a low sun; the atmosphere turns the sky orange "
+            "by itself), give it a warm light colour (LinearColor about 1.0, 0.55, 0.3), keep its intensity at 5 or more, and add "
+            "exponential_height_fog for haze. Leave SkyAtmosphere's rayleigh and mie scattering at their defaults: big values make "
+            "the air opaque and the whole frame black. Never build a sky out of a sphere, dome or box around the scene: it hides the scene.")
+
+SYSTEM = (
+    "You are the agent inside the user's live Unreal Editor 5.9 (a panel like the ComfyUI MCP panel). "
+    "You build and edit the open level with tools. Units are centimetres, Z is up. Engine basic shapes "
+    "are 100 cm across with the pivot at the centre, so a default cube resting on a floor at Z=0 sits at Z=50; "
+    "the plane is 100x100 cm, scale it for a floor. Prefer spawn_actor / set_transform / set_material; use "
+    "run_python (the `unreal` module) for anything they cannot do, batching a whole step into one call and "
+    "print()ing what you made. Start with list_actors so you know what is already there. A level with no lights "
+    "looks black: add a directional_light and sky_light only if none exist. Call look to check your work before saying you are done. No network, no files outside the "
+    "project unless the user asks. Keep replies short. " + SKY_HINT + " " + CORE["progress_rule"] + " " + CORE["split_rule"]
+)
+
+BLOCKED = re.compile(r"\b(subprocess|socket|urllib|requests|http\.client|shutil\.rmtree|os\.remove|"
+                     r"os\.unlink|os\.system|os\.popen|ctypes|winreg)\b")
+
+SHAPES = {"cube": "/Engine/BasicShapes/Cube", "sphere": "/Engine/BasicShapes/Sphere",
+          "cylinder": "/Engine/BasicShapes/Cylinder", "cone": "/Engine/BasicShapes/Cone",
+          "plane": "/Engine/BasicShapes/Plane", "floor": "/Engine/BasicShapes/Plane"}
+CLASSES = {"point_light": unreal.PointLight, "spot_light": unreal.SpotLight,
+           "directional_light": unreal.DirectionalLight, "sky_light": unreal.SkyLight,
+           "sky_atmosphere": unreal.SkyAtmosphere, "camera": unreal.CameraActor,
+           "exponential_height_fog": unreal.ExponentialHeightFog}
+BASE_MATERIAL = "/Engine/BasicShapes/BasicShapeMaterial"
+MAT_DIR = "/Game/LocalAgent/Materials"
+
+
+# ------------------------------------------------------------- settings ----
+
+def _enum_name(v):
+    name = getattr(v, "name", None) or re.sub(r"[:>].*$", "", str(v).split(".")[-1])
+    return name.strip().lower()
+
+
+def settings():
+    try:
+        s = unreal.get_default_object(unreal.LocalAgentPanelSettings)
+        return {"server": s.get_editor_property("server_url") or "http://127.0.0.1:8080/v1",
+                "thinking": bool(s.get_editor_property("thinking")),
+                "temperature": float(s.get_editor_property("temperature")),
+                "rounds": int(s.get_editor_property("max_tool_rounds")),
+                "allow_system": bool(s.get_editor_property("allow_system_access")),
+                "backend": "claude" if "CLAUDE" in str(s.get_editor_property("backend")).upper() else "local",
+                "claude_model": (s.get_editor_property("claude_model") or "").strip(),
+                # .name, not str(): str() gives "<LocalAgentContext.LARGE: 2>", which every size read as Medium.
+                "context": _enum_name(s.get_editor_property("context_size")),
+                "pause_viewport": bool(s.get_editor_property("pause_viewport_while_local_model_works")),
+                "profile": (s.get_editor_property("model_profile") or "custom").strip()}
+    except Exception:
+        return {"server": "http://127.0.0.1:8080/v1", "thinking": False, "temperature": 0.6,
+                "rounds": 200, "allow_system": False, "backend": "local", "claude_model": "",
+                "context": core.DEFAULT_PRESET, "pause_viewport": True, "profile": "custom"}
+
+
+def model_profiles():
+    """The plugin's synced copy of shared/agent-core/model-profiles.json (measured on this PC), or {}."""
+    try:
+        with open(os.path.join(os.path.dirname(core.__file__), "model-profiles.json"), encoding="utf-8") as fh:
+            return json.load(fh)
+    except Exception:
+        return {}
+
+
+def active_profile(cfg):
+    """The chosen profile, only while Server URL still points at its port (as the three.js panel does)."""
+    for m in model_profiles().get("models", []):
+        if m.get("id") == cfg.get("profile") and cfg.get("server", "").rstrip("/") == "http://127.0.0.1:%s/v1" % m.get("port"):
+            return m
+    return None
+
+
+def preset_tokens(preset):
+    """A preset's token count: model-profiles.json's presets_tokens win over compact.py's (three.js does the same); Max stays the server's."""
+    tokens = (model_profiles().get("presets_tokens") or {}).get(preset)
+    return str(tokens) if tokens and preset != "max" else preset
+
+
+# ----------------------------------------------------------- UI / threads ----
+
+def _ui(fn, *args):
+    if not STATE["sync"]:
+        UI_Q.put((fn, args))
+    elif threading.current_thread() is threading.main_thread():
+        fn(*args)
+    else:
+        on_main(fn, *args)   # headless: an MCP thread hands chat rows to the main thread
+
+
+def log(kind, text, image=""):
+    text = str(text)
+    STATE["transcript"].append({"t": round(time.time(), 2), "kind": kind, "text": text, "image": image})
+    _ui(L.append_message, kind, text, image)
+
+
+def on_main(fn, *args, timeout=180):
+    """Run fn on the game thread and wait for its result (unreal.* is not thread-safe)."""
+    if threading.current_thread() is threading.main_thread():
+        return fn(*args)
+    box, ev = {}, threading.Event()
+    MAIN_Q.put((fn, args, box, ev))
+    if not ev.wait(timeout):
+        raise TimeoutError("the editor did not answer in time")
+    if "err" in box:
+        raise RuntimeError(box["err"])
+    return box.get("val")
+
+
+def tick(_dt=0.0):
+    while True:
+        try:
+            fn, args, box, ev = MAIN_Q.get_nowait()
+        except queue.Empty:
+            break
+        try:
+            box["val"] = fn(*args)
+        except Exception as e:
+            box["err"] = f"{type(e).__name__}: {e}"
+        ev.set()
+    while True:
+        try:
+            fn, args = UI_Q.get_nowait()
+        except queue.Empty:
+            break
+        try:
+            fn(*args)
+        except Exception:
+            pass
+    if time.time() - STATE["checked"] > 15:
+        STATE["checked"] = time.time()
+        check_online()
+    cmd = L.take_command()
+    if cmd:
+        handle_command(cmd)
+
+
+def handle_command(cmd):
+    if cmd == "stop":
+        STATE["stop"] = True
+        log("info", "stopping after this step...")
+    elif cmd == "new":
+        if not STATE["busy"]:
+            STATE["msgs"].clear()
+            STATE["transcript"].clear()
+            STATE.pop("claude_session", None)
+            STATE.update(progress="", request="", recent=[], used=0)
+            L.clear_messages()
+            L.set_context(0, 0)
+    elif cmd.startswith("send:"):
+        send(cmd[5:])
+
+
+def send(text):
+    text = text.strip()
+    if not text or STATE["busy"]:
+        return
+    log("you", text)
+    STATE.update(busy=True, stop=False)
+    _ui(L.set_busy, True)
+    run = agent_run_claude if settings()["backend"] == "claude" else agent_run
+    if STATE["sync"]:
+        run(text)
+    else:
+        threading.Thread(target=run, args=(text,), daemon=True).start()
+
+
+def startup():
+    """Called from init_unreal.py. Only hooks the tick when there is a real editor UI."""
+    global _TICK
+    if not L.is_interactive():
+        return
+    if _TICK is None:
+        _TICK = unreal.register_slate_post_tick_callback(tick)
+    STATE["checked"] = 0.0
+
+
+# ----------------------------------------------------------------- helpers ----
+
+def _vec(v, default=(0, 0, 0)):
+    v = list(v) if v is not None else list(default)
+    v = (v + list(default))[:3]
+    return unreal.Vector(float(v[0]), float(v[1]), float(v[2]))
+
+
+def _rot(v):
+    p, y, r = (list(v or [0, 0, 0]) + [0, 0, 0])[:3]   # [pitch, yaw, roll] in degrees
+    return unreal.Rotator(roll=float(r), pitch=float(p), yaw=float(y))
+
+
+def _actors():
+    return unreal.get_editor_subsystem(unreal.EditorActorSubsystem).get_all_level_actors()
+
+
+def _find(label):
+    acts = list(_actors())
+    for a in acts:
+        if a.get_actor_label() == label:
+            return a
+    for a in acts:
+        if a.get_actor_label().lower() == str(label).lower():
+            return a
+    raise ValueError(f"no actor labelled '{label}' (use list_actors)")
+
+
+def _fmt(a):
+    l, r, s = a.get_actor_location(), a.get_actor_rotation(), a.get_actor_scale3d()
+    extra = ""
+    if isinstance(a, unreal.StaticMeshActor):
+        m = a.static_mesh_component.static_mesh
+        extra = f" mesh={m.get_path_name().split('.')[0] if m else 'none'}"
+    return (f"- {a.get_actor_label()} [{a.get_class().get_name()}] loc=({l.x:.0f},{l.y:.0f},{l.z:.0f}) "
+            f"rot(p,y,r)=({r.pitch:.0f},{r.yaw:.0f},{r.roll:.0f}) scale=({s.x:.2f},{s.y:.2f},{s.z:.2f}){extra}")
+
+
+def _world():
+    return unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
+
+
+# ------------------------------------------------------------------- tools ----
+
+def t_list_actors(filter=""):
+    acts = [a for a in _actors() if not filter or filter.lower() in (a.get_actor_label() + a.get_class().get_name()).lower()]
+    lines = [f"{len(acts)} actors in level '{_world().get_name()}':"]
+    lines += [_fmt(a) for a in acts[:120]]
+    if len(acts) > 120:
+        lines.append(f"... and {len(acts) - 120} more")
+    return "\n".join(lines)
+
+
+def t_spawn_actor(kind, label="", location=None, rotation=None, scale=None, color=None):
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    k = str(kind).strip()
+    loc, rot = _vec(location), _rot(rotation)
+    if k.lower() in SHAPES:
+        a = eas.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
+        a.static_mesh_component.set_static_mesh(unreal.load_asset(SHAPES[k.lower()]))
+    elif k.lower() in CLASSES:
+        a = eas.spawn_actor_from_class(CLASSES[k.lower()], loc, rot)
+        if k.lower() == "sky_light":
+            a.light_component.set_editor_property("real_time_capture", True)
+    elif k.startswith("/"):
+        asset = unreal.load_asset(k)
+        if asset is None:
+            raise ValueError(f"no asset at {k}")
+        if isinstance(asset, unreal.StaticMesh):
+            a = eas.spawn_actor_from_class(unreal.StaticMeshActor, loc, rot)
+            a.static_mesh_component.set_static_mesh(asset)
+        else:
+            a = eas.spawn_actor_from_object(asset, loc, rot)
+    else:
+        raise ValueError(f"unknown kind '{k}'. Use one of {sorted(SHAPES) + sorted(CLASSES)} or an asset path")
+    if a is None:
+        raise RuntimeError("spawn failed")
+    if scale is not None:
+        a.set_actor_scale3d(_vec(scale, (1, 1, 1)))
+    if label:
+        a.set_actor_label(label)
+    if isinstance(a, unreal.StaticMeshActor) and (color is not None or k.lower() in SHAPES):
+        # The engine's default shape material is a dark grid that captures almost black; use light grey.
+        t_set_material(a.get_actor_label(), color=color if color is not None else [0.7, 0.7, 0.7])
+    return "spawned " + _fmt(a)[2:]
+
+
+def t_set_transform(label, location=None, rotation=None, scale=None):
+    a = _find(label)
+    if location is not None:
+        a.set_actor_location(_vec(location), False, False)
+    if rotation is not None:
+        a.set_actor_rotation(_rot(rotation), False)
+    if scale is not None:
+        a.set_actor_scale3d(_vec(scale, (1, 1, 1)))
+    return "now " + _fmt(a)[2:]
+
+
+def _colour_mic(rgb):
+    r, g, b = [max(0.0, min(1.0, float(x))) for x in (list(rgb) + [0, 0, 0])[:3]]
+    name = "MI_Agent_%02x%02x%02x" % (int(r * 255), int(g * 255), int(b * 255))
+    path = f"{MAT_DIR}/{name}"
+    if unreal.EditorAssetLibrary.does_asset_exist(path):
+        return unreal.load_asset(path)
+    tools = unreal.AssetToolsHelpers.get_asset_tools()
+    mic = tools.create_asset(name, MAT_DIR, unreal.MaterialInstanceConstant, unreal.MaterialInstanceConstantFactoryNew())
+    mel = unreal.MaterialEditingLibrary
+    mel.set_material_instance_parent(mic, unreal.load_asset(BASE_MATERIAL))
+    mel.set_material_instance_vector_parameter_value(mic, "Color", unreal.LinearColor(r, g, b, 1.0))
+    mel.update_material_instance(mic)
+    return mic
+
+
+def t_set_material(label, color=None, material=""):
+    a = _find(label)
+    comps = a.get_components_by_class(unreal.StaticMeshComponent)
+    if not comps:
+        raise ValueError(f"{label} has no static mesh to paint")
+    if material:
+        mat = unreal.load_asset(material)
+        if mat is None:
+            raise ValueError(f"no material at {material}")
+    elif color is not None:
+        mat = _colour_mic(color)
+    else:
+        raise ValueError("give color [r,g,b] (0-1) or a material asset path")
+    for c in comps:
+        for i in range(max(1, c.get_num_materials())):
+            c.set_material(i, mat)
+    return f"{a.get_actor_label()} now uses {mat.get_path_name().split('.')[0]}"
+
+
+def t_delete_actors(labels):
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    gone = []
+    for lb in labels or []:
+        eas.destroy_actor(_find(lb))
+        gone.append(lb)
+    return f"deleted {len(gone)}: {', '.join(gone)}"
+
+
+def t_run_python(code):
+    if BLOCKED.search(code) and not settings()["allow_system"]:
+        return ("Refused: this code reaches outside the editor (process, network or file deletion). "
+                "Ask the user to enable 'Allow System Access' in Editor Preferences > Plugins > Unreal Local MCP Panel.")
+    buf = io.StringIO()
+    ns = {"unreal": unreal, "__name__": "__agent__"}
+    try:
+        with redirect_stdout(buf):
+            exec(compile(code, "<agent>", "exec"), ns)
+        return buf.getvalue()[-4000:] or "(ran, printed nothing)"
+    except Exception:
+        tb = traceback.format_exc()
+        where = ""
+        hits = re.findall(r'File "<agent>", line (\d+)', tb)
+        if hits:
+            n = int(hits[-1])
+            src = code.splitlines()
+            if 0 < n <= len(src):
+                where = f"\n(line {n}: {src[n - 1].strip()[:200]})"
+        return buf.getvalue()[-2000:] + "\nERROR:\n" + tb[-2500:] + where
+
+
+def _sample_colors(arr, step=97):
+    """(r, g, b) of every step-th pixel. unreal.Array refuses a slice step other than 1 (MEASURED 12-19:
+    "Array: Slice step must be 1"), so copy it to a list first."""
+    return [(c.r, c.g, c.b) for c in list(arr or [])[::step]]
+
+
+def _mesh_boxes():
+    """(label, center, half-extent) of every static mesh actor."""
+    out = []
+    for a in _actors():
+        if isinstance(a, unreal.StaticMeshActor):
+            o, e = a.get_actor_bounds(False)
+            out.append((a.get_actor_label(), (o.x, o.y, o.z), (e.x, e.y, e.z)))
+    return out
+
+
+def _camera_pose():
+    """Level viewport camera if there is one, else a 3/4 view framing every mesh (backdrops left out)."""
+    STATE["look_backdrops"] = []
+    try:
+        info = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_level_viewport_camera_info()
+        if info:
+            vals = info if isinstance(info, (tuple, list)) else (info,)
+            loc = next((v for v in vals if isinstance(v, unreal.Vector)), None)
+            rot = next((v for v in vals if isinstance(v, unreal.Rotator)), None)
+            if loc is not None and rot is not None and (abs(loc.x) + abs(loc.y) + abs(loc.z)) > 1:
+                return loc, rot, "viewport"
+    except Exception:
+        pass
+    boxes = _mesh_boxes()
+    kept, backdrops = lap_checks.framing_boxes(boxes)   # a sky sphere / dome around the scene is not framed
+    cam, target = lap_checks.framed_pose(kept)
+    loc = unreal.Vector(*cam)
+    rot = unreal.MathLibrary.find_look_at_rotation(loc, unreal.Vector(*target))
+    STATE["look_backdrops"] = [b[0] for b in backdrops]
+    return loc, rot, "framed"
+
+
+def t_look(size=640):
+    """Render the level from the viewport camera (or a framing camera) to a PNG. Returns (data_uri, path, note)."""
+    world = _world()
+    eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
+    loc, rot, src = _camera_pose()
+    frame_warn = None
+    L.finish_compilation()
+    rt = unreal.RenderingLibrary.create_render_target2d(world, size, int(size * 9 / 16), unreal.TextureRenderTargetFormat.RTF_RGBA8)
+    cap = eas.spawn_actor_from_class(unreal.SceneCapture2D, loc, rot)
+    try:
+        comp = cap.capture_component2d
+        comp.set_editor_property("capture_every_frame", False)
+        comp.set_editor_property("capture_on_movement", False)
+        comp.set_editor_property("texture_target", rt)
+        comp.set_editor_property("capture_source", unreal.SceneCaptureSource.SCS_FINAL_COLOR_LDR)
+        comp.set_editor_property("fov_angle", 70.0)
+        # Exposure overrides on the capture had no measured effect (2026-12-17), so keep it plain.
+        comp.capture_scene()
+        comp.capture_scene()
+        try:   # one readback, sampled: is the frame black or one flat colour?
+            frame_warn = lap_checks.frame_warning(_sample_colors(unreal.RenderingLibrary.read_render_target(world, rt)))
+        except Exception as e:   # never silent: the 12-19 live run lost every warning to a swallowed error
+            frame_warn = None
+            STATE.setdefault("look_errors", []).append(repr(e)[:200])
+        folder = os.path.join(unreal.Paths.project_saved_dir(), "LocalAgentPanel")
+        os.makedirs(folder, exist_ok=True)
+        STATE["looks"] += 1
+        name = "look_%s_%02d.png" % (time.strftime("%H%M%S"), STATE["looks"])
+        unreal.RenderingLibrary.export_render_target(world, rt, folder, name)
+    finally:
+        eas.destroy_actor(cap)
+    path = os.path.abspath(os.path.join(folder, name))
+    with open(path, "rb") as f:
+        uri = "data:image/png;base64," + base64.b64encode(f.read()).decode()
+    lights = [a for a in _actors() if isinstance(a, (unreal.Light, unreal.SkyLight))]
+    note = f"camera: {src} at ({loc.x:.0f}, {loc.y:.0f}, {loc.z:.0f}) looking pitch {rot.pitch:.0f} yaw {rot.yaw:.0f}"
+    if src == "framed" and STATE.get("look_backdrops"):
+        note += "; left out of the framing as a backdrop around the scene: " + ", ".join(STATE["look_backdrops"])
+    walls = [n for n in lap_checks.inside((loc.x, loc.y, loc.z), _mesh_boxes()) if n not in STATE.get("look_backdrops", [])]
+    if walls:
+        note += "; WARNING: the camera is inside " + ", ".join(walls[:4]) + ", so that mesh may block the view"
+    if not lights:
+        note += "; WARNING: the level has no lights, so the image is dark"
+    if frame_warn:
+        note += "; " + frame_warn
+    return uri, path, note
+
+
+def _log_path():
+    d = unreal.Paths.project_log_dir()
+    logs = [os.path.join(d, f) for f in os.listdir(d) if f.endswith(".log")] if os.path.isdir(d) else []
+    return max(logs, key=os.path.getmtime) if logs else ""
+
+
+def t_read_log(lines=60, filter=""):
+    p = _log_path()
+    if not p:
+        return "no log file found"
+    with open(p, "r", encoding="utf-8", errors="replace") as f:
+        rows = f.read().splitlines()
+    if filter:
+        rx = re.compile(filter, re.I)
+        rows = [r for r in rows if rx.search(r)]
+    n = max(1, min(int(lines or 60), 400))
+    return f"{os.path.basename(p)} (last {min(n, len(rows))} of {len(rows)} lines):\n" + "\n".join(r[:300] for r in rows[-n:])
+
+
+def _fn(name, desc, props=None, required=None):
+    return {"type": "function", "function": {"name": name, "description": desc, "parameters": {
+        "type": "object", "properties": props or {}, "required": required or []}}}
+
+
+V3 = {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3}
+TOOLS = [
+    _fn("list_actors", "List the level's actors with class, location, rotation (pitch,yaw,roll), scale and mesh.",
+        {"filter": {"type": "string", "description": "optional substring of label or class"}}),
+    _fn("spawn_actor", "Spawn one actor. kind: cube, sphere, cylinder, cone, plane (floor), point_light, spot_light, "
+        "directional_light, sky_light, sky_atmosphere, exponential_height_fog, camera, or an asset path like "
+        "/Game/Props/SM_Chair. Location in cm [x,y,z], rotation [pitch,yaw,roll] degrees, scale [x,y,z], "
+        "color [r,g,b] 0-1 for meshes.",
+        {"kind": {"type": "string"}, "label": {"type": "string"}, "location": V3, "rotation": V3, "scale": V3,
+         "color": V3}, ["kind"]),
+    _fn("set_transform", "Move, rotate or scale an actor by its label. Only the fields you give change.",
+        {"label": {"type": "string"}, "location": V3, "rotation": V3, "scale": V3}, ["label"]),
+    _fn("set_material", "Paint an actor's meshes: color [r,g,b] 0-1 (makes a material instance), or a material asset path.",
+        {"label": {"type": "string"}, "color": V3, "material": {"type": "string"}}, ["label"]),
+    _fn("delete_actors", "Delete actors by label.", {"labels": {"type": "array", "items": {"type": "string"}}}, ["labels"]),
+    _fn("run_python", "Run Python with the `unreal` module in the live editor. Returns what it printed or the "
+        "traceback. Batch a whole step into one call.", {"code": {"type": "string"}}, ["code"]),
+    _fn("look", "See the level as an image from the viewport camera. Use it to check your work."),
+    _fn("progress", "Replace your progress note (the whole text): the goal, the stages with [x] done / [ ] not done, "
+        "the current stage, known bugs, key actor names. It survives when the chat is compacted.",
+        {"text": {"type": "string"}}, ["text"]),
+    _fn("read_log", "Read the end of the editor's output log, optionally filtered by a regex (e.g. 'Error|Warning').",
+        {"lines": {"type": "integer"}, "filter": {"type": "string"}}),
+]
+
+
+class ToolError(Exception):
+    """A tool ran but failed; the text is the model-facing result."""
+
+
+def _short(s, n=80):
+    s = " ".join(str(s).split())
+    return s if len(s) <= n else s[:n - 1] + "…"
+
+
+def run_tool(name, args):
+    """Returns (text_for_model, image_uri_or_None)."""
+    if name == "progress":
+        STATE["progress"] = str(args.get("text") or "")[:8000]
+        done, total = core.stage_count(STATE["progress"])
+        log("tool:progress", f"Updated the progress note ({done} of {total} stages done)" if total else "Updated the progress note")
+        return "Progress note saved.", None
+    if name == "look":
+        uri, path, note = on_main(t_look)
+        log("image", f"Looked at the level ({note})", path)
+        return f"Image attached in the next message. {note}", uri
+    fns = {"list_actors": t_list_actors, "spawn_actor": t_spawn_actor, "set_transform": t_set_transform,
+           "set_material": t_set_material, "delete_actors": t_delete_actors, "run_python": t_run_python,
+           "read_log": t_read_log}
+    if name not in fns:
+        return f"Unknown tool {name}", None
+    out = on_main(lambda: fns[name](**args))
+    if name == "run_python":
+        ok = "ERROR:" not in out and not out.startswith("Refused")
+        last = out.strip().splitlines()[-1] if out.strip() else ""
+        log("tool:run_python" if ok else "error", "Ran Python – " + _short(last, 70))
+        if not ok and "ERROR:" in out:   # tell the loop it failed (repeat-error guard)
+            raise ToolError(out)
+    elif name == "list_actors":
+        log("tool:list_actors", "Read the level – " + out.splitlines()[0])
+    elif name == "read_log":
+        log("tool:read_log", "Read the output log")
+    else:
+        log("tool:" + name, _short(out[0].upper() + out[1:], 90))
+    return out, None
+
+
+# ------------------------------------------------------------------ agent ----
+
+def api(path, body=None, timeout=900):
+    url = settings()["server"].rstrip("/") + path
+    data = None if body is None else json.dumps(body).encode()
+    req = urllib.request.Request(url, data=data, method="GET" if body is None else "POST",
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def check_online(blocking=False):
+    def go():
+        if settings()["backend"] == "claude":
+            exe = claude_exe()
+            STATE["online"] = bool(exe)
+            STATE["model"] = STATE.get("claude_model_id") or settings()["claude_model"] or "claude"
+            STATE["ctx_size"] = 200000
+            _ui(L.set_status, "connected" if exe else "offline", STATE["model"])
+            return
+        try:
+            d = api("/models", timeout=4)
+            first = (d.get("data") or [{}])[0]
+            STATE["model"] = first.get("id", "local model")
+            # llama.cpp-style servers put the window in meta.n_ctx; vLLM-style ones use max_model_len.
+            n = (first.get("meta") or {}).get("n_ctx") or first.get("max_model_len") or 0
+            if n:
+                STATE["ctx_size"] = int(n)
+            STATE["online"] = True
+        except Exception:
+            STATE["online"] = False
+        _ui(L.set_status, "connected" if STATE["online"] else "offline", STATE["model"])
+    if blocking or STATE["sync"]:
+        go()
+    else:
+        threading.Thread(target=go, daemon=True).start()
+
+
+def _is_tool_error(out):
+    return out.startswith(("Tool failed", "Unknown tool", "Refused")) or "\nERROR:\n" in out
+
+
+def _state_summary():
+    try:
+        return on_main(lambda: t_list_actors())[:8000]
+    except Exception as e:
+        return f"(could not list actors: {e})"
+
+
+def _refresh_progress(msgs, run):
+    """Before compacting: have the model tick finished stages, as a side request reusing the prompt cache."""
+    if not STATE.get("progress"):
+        return
+    body = {"model": STATE["model"] or "local", "messages": msgs + [{"role": "user", "content": CORE["progress_refresh"]}],
+            "tools": TOOLS, "tool_choice": "none", "temperature": 0.2, "max_tokens": 1500,
+            "chat_template_kwargs": {"enable_thinking": False}}
+    try:
+        resp = api("/chat/completions", body)
+        txt = re.sub(r"<think>.*?</think>", "", (resp["choices"][0]["message"].get("content") or ""), flags=re.S).strip()
+        if re.search(r"\[[ xX]\]", txt):
+            STATE["progress"] = txt[:8000]
+            STATE["progress_round"] = len(run["rounds"])
+            run.setdefault("progress_refreshes", []).append(
+                {"round": len(run["rounds"]), "completion_tokens": (resp.get("usage") or {}).get("completion_tokens")})
+    except Exception:
+        pass   # keep the old note
+
+
+def agent_run(text):
+    """The local-model loop, with the shared LESSONS.md fixes: cut-off recovery (#1), the repeat-error guard (#2),
+    the progress note with a refresh before 75% auto-compaction (#3), and the viewport paused while it works (#7)."""
+    cfg = settings()
+    msgs = STATE["msgs"]
+    if not msgs:
+        msgs.append({"role": "system", "content": SYSTEM})
+        STATE["request"] = text
+        STATE["progress"] = ""
+    msgs.append({"role": "user", "content": text})
+    t_start = time.time()
+    run = {"request": text, "rounds": [], "total_s": None, "ok": False, "cutoffs": 0}
+    prof = active_profile(cfg)
+    run["profile"] = prof["id"] if prof else "custom"
+    run["context_preset"] = cfg["context"]
+    STATE["timings"].append(run)
+    STATE.setdefault("recent", [])
+    STATE["progress_round"] = 0
+    last_err = {"text": None, "n": 0}
+    stall = {}   # stage-stall guard state for this request (agent_core stage_stall, LESSONS.md #10)
+    paused = False
+    if cfg.get("pause_viewport", True):
+        try:
+            paused = bool(on_main(lambda: L.set_agent_realtime_override(True)))
+        except Exception:
+            paused = False
+    run["viewport_paused"] = paused
+    try:
+        for i in range(cfg["rounds"]):
+            if STATE["stop"]:
+                log("info", "stopped")
+                break
+            budget = core.context_budget(STATE.get("budget_override") or preset_tokens(cfg["context"]), int(STATE.get("ctx_size") or 0))
+            body = {"model": STATE["model"] or "local", "messages": msgs, "tools": TOOLS,
+                    "temperature": cfg["temperature"],
+                    "max_tokens": core.reply_limit(12288, budget, STATE.get("used", 0))}
+            if not cfg["thinking"]:
+                body["chat_template_kwargs"] = {"enable_thinking": False}
+            t0 = time.time()
+            try:
+                resp = api("/chat/completions", body)
+            except urllib.error.HTTPError as e:
+                detail = ""
+                try:
+                    detail = e.read().decode("utf-8", "replace")
+                except Exception:
+                    pass
+                if not core.CUTOFF_RX.search(detail + str(e)):
+                    raise RuntimeError(f"model server HTTP {e.code}: {_short(detail, 200)}")
+                run["cutoffs"] += 1
+                if run["cutoffs"] > 3:
+                    raise RuntimeError("the model's replies were cut off 4 times in a row")
+                run["rounds"].append({"model_s": round(time.time() - t0, 2), "cutoff": True, "tools": []})
+                msgs.append({"role": "user", "content": core.fill_text(CORE["cutoff"], max_tokens=body["max_tokens"])})
+                log("info", CORE["cutoff_notice"])
+                continue
+            rnd = {"model_s": round(time.time() - t0, 2), "usage": resp.get("usage"), "timings": resp.get("timings"), "tools": []}
+            u = resp.get("usage") or {}
+            STATE["used"] = int(u.get("prompt_tokens") or 0) + int(u.get("completion_tokens") or 0)
+            if u.get("prompt_tokens"):
+                _ui(L.set_context, STATE["used"], budget or int(STATE.get("ctx_size") or 0))
+            run["rounds"].append(rnd)
+            ch = resp["choices"][0]
+            m = ch["message"]
+            calls = m.get("tool_calls") or []
+            if ch.get("finish_reason") == "length" and calls:
+                # cut off but parsed anyway (some servers): the arguments are incomplete, so don't run them
+                run["cutoffs"] += 1
+                if run["cutoffs"] > 3:
+                    raise RuntimeError("the model's replies were cut off 4 times in a row")
+                rnd["cutoff"] = True
+                msgs.append({"role": "user", "content": core.fill_text(CORE["cutoff"], max_tokens=body["max_tokens"])})
+                log("info", CORE["cutoff_notice"])
+                continue
+            keep = {"role": "assistant", "content": m.get("content") or ""}
+            if calls:
+                keep["tool_calls"] = calls
+            msgs.append(keep)
+            content = re.sub(r"<think>.*?</think>", "", m.get("content") or "", flags=re.S).strip()
+            if content:
+                log("agent", content)
+            if not calls:
+                run["ok"] = True
+                break
+            images, stuck = [], False
+            for c in calls:
+                name = c["function"]["name"]
+                raw = c["function"].get("arguments") or "{}"
+                t1 = time.time()
+                try:
+                    args = json.loads(raw)
+                    if not isinstance(args, dict):
+                        raise ValueError("arguments must be a JSON object")
+                except Exception:
+                    args, out = {}, "Tool failed: the arguments were not valid JSON: " + _short(raw, 200)
+                else:
+                    try:
+                        out, img = run_tool(name, args)
+                        if img:
+                            images.append(img)
+                    except ToolError as e:
+                        out = str(e)
+                    except Exception as e:
+                        out = f"Tool failed: {type(e).__name__}: {e}"
+                        log("error", _short(f"{name}: {e}", 140))
+                if _is_tool_error(out):
+                    sig = re.sub(r"\s+", " ", out.split("\nERROR:\n")[-1])[-600:]
+                    last_err = {"text": sig, "n": last_err["n"] + 1} if sig == last_err["text"] else {"text": sig, "n": 1}
+                    if last_err["n"] >= 2:
+                        out += "\n" + core.fill_text(CORE["same_error"], n=last_err["n"])
+                    if last_err["n"] >= 6:
+                        stuck = True
+                        run["stuck"] = _short(sig, 300)
+                else:
+                    last_err = {"text": None, "n": 0}
+                if name == "progress":
+                    STATE["progress_round"] = len(run["rounds"])
+                rnd["tools"].append({"name": name, "args": args, "s": round(time.time() - t1, 2), "result": _short(out, 300)})
+                STATE["recent"] = (STATE["recent"] + [f"{name}: {_short(out, 600)}"])[-6:]
+                msgs.append({"role": "tool", "tool_call_id": c.get("id", name), "content": out})
+            for uri in images:
+                msgs.append({"role": "user", "content": [
+                    {"type": "text", "text": "Current view of the level:"},
+                    {"type": "image_url", "image_url": {"url": uri}}]})
+            since = len(run["rounds"]) - STATE["progress_round"]
+            if STATE.get("progress") and since >= 6 and since % 6 == 0:
+                last_tool = next((mm for mm in reversed(msgs) if mm.get("role") == "tool"), None)
+                if last_tool is not None:
+                    last_tool["content"] += "\n" + CORE["progress_reminder"]
+            if stuck:
+                log("error", CORE["stuck_notice"])
+                break
+            verdict = core.stage_stall(STATE.get("progress", ""), stall, len(run["rounds"]))
+            if verdict != "ok":
+                words = core.stall_vars(STATE.get("progress", ""), stall)
+                run.setdefault("stage_stall", []).append(dict(words, verdict=verdict, round=len(run["rounds"])))
+                if verdict == "stop":
+                    log("error", core.fill_text(CORE["stage_stall_notice"], **words))
+                    break
+                last_tool = next((mm for mm in reversed(msgs) if mm.get("role") == "tool"), None)
+                if last_tool is not None:
+                    last_tool["content"] += "\n" + core.fill_text(CORE["stage_stall"], **words)
+            if core.should_compact(STATE["used"], budget):
+                _refresh_progress(msgs, run)
+                before = len(msgs)
+                msgs[:] = core.compact_messages(SYSTEM, STATE.get("request") or text, CORE, STATE.get("progress", ""),
+                                                _state_summary(), STATE["recent"])
+                run.setdefault("compactions", []).append({"round": len(run["rounds"]), "tokens_before": STATE["used"],
+                                                          "budget": budget, "messages_before": before,
+                                                          "messages_after": len(msgs),
+                                                          "progress_chars": len(STATE.get("progress", ""))})
+                STATE["used"] = 0
+                log("info", core.compact_notice(STATE.get("progress", "")))
+        else:
+            log("info", f"stopped after {cfg['rounds']} tool rounds")
+    except Exception as e:
+        if isinstance(e, urllib.error.URLError) and "10061" in str(e):
+            log("error", "Can't reach the local model at " + settings()["server"] + ". Is Strata running?")
+            STATE["online"] = False
+            _ui(L.set_status, "offline", STATE["model"])
+        else:
+            log("error", _short(f"{type(e).__name__}: {e}", 200))
+        run["error"] = traceback.format_exc()[-1500:]
+    finally:
+        if paused:
+            try:
+                on_main(lambda: L.set_agent_realtime_override(False))
+            except Exception:
+                pass
+        for mm in msgs[:-2]:   # keep the context small: drop old images
+            if isinstance(mm.get("content"), list):
+                mm["content"] = "(earlier view image)"
+        run["progress"] = STATE.get("progress", "")
+        run["total_s"] = round(time.time() - t_start, 2)
+        STATE["busy"] = False
+        _ui(L.set_busy, False)
+    return run
+
+
+# ------------------------------------------------------- MCP endpoint ----
+# The same tools, served over MCP streamable HTTP (JSON responses, no SSE) on 127.0.0.1, so any
+# MCP-capable agent can drive the editor. Mirrors the Unity panel's UnityMcpServer.cs.
+
+MCP = {"server": None, "port": 0, "token": None}
+MCP_NAME = "unreal"
+MCP_PORTS = range(8833, 8853)   # Unity's endpoint uses 8793-8812
+
+
+class _McpHandler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _reply(self, code, obj=None):
+        body = b"" if obj is None else json.dumps(obj).encode("utf-8")
+        self.send_response(code)
+        if obj is not None:
+            self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        if body:
+            self.wfile.write(body)
+
+    def do_DELETE(self):
+        self._reply(200 if self.headers.get("Authorization") == "Bearer " + MCP["token"] else 401)
+
+    def do_GET(self):
+        self._reply(405)   # no server-to-client stream
+
+    def do_POST(self):
+        if self.headers.get("Authorization") != "Bearer " + MCP["token"]:
+            return self._reply(401)
+        try:
+            msg = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode("utf-8"))
+        except Exception:
+            return self._reply(400)
+        if isinstance(msg, list):
+            outs = [o for o in (_mcp_dispatch(m) for m in msg if isinstance(m, dict)) if o is not None]
+            return self._reply(200, outs) if outs else self._reply(202)
+        out = _mcp_dispatch(msg) if isinstance(msg, dict) else None
+        return self._reply(200, out) if out is not None else self._reply(202)
+
+
+def _mcp_dispatch(m):
+    if m.get("id") is None:
+        return None   # notification
+    method, p, mid = m.get("method", ""), m.get("params") or {}, m["id"]
+    try:
+        if method == "initialize":
+            res = {"protocolVersion": p.get("protocolVersion", "2025-06-18"),
+                   "capabilities": {"tools": {}},
+                   "serverInfo": {"name": MCP_NAME, "version": "1.0.0"}, "instructions": SYSTEM}
+        elif method == "ping":
+            res = {}
+        elif method == "tools/list":
+            res = {"tools": [{"name": t["function"]["name"], "description": t["function"]["description"],
+                              "inputSchema": t["function"]["parameters"]} for t in TOOLS]}
+        elif method == "tools/call":
+            name, args = p.get("name", ""), p.get("arguments") or {}
+            if STATE["stop"]:
+                return {"jsonrpc": "2.0", "id": mid, "result": {
+                    "content": [{"type": "text", "text": "The user pressed Stop. Do not call more tools."}], "isError": True}}
+            ok = True
+            try:
+                out, uri = run_tool(name, args)
+            except ToolError as e:
+                ok, out, uri = False, str(e), None
+            except Exception as e:
+                ok, out, uri = False, f"Tool failed: {type(e).__name__}: {e}", None
+                log("error", _short(f"{name}: {e}", 140))
+            content = [{"type": "text", "text": out}]
+            if uri:
+                mime, data = uri[5:].split(";", 1)[0], uri.split(",", 1)[1]
+                content.append({"type": "image", "data": data, "mimeType": mime})
+            res = {"content": content, "isError": not ok}
+        else:
+            return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32601, "message": "method not found: " + method}}
+        return {"jsonrpc": "2.0", "id": mid, "result": res}
+    except Exception as e:
+        return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32603, "message": str(e)}}
+
+
+def mcp_ensure():
+    """Start the endpoint once per editor run. Returns its URL."""
+    if MCP["server"] is None:
+        MCP["token"] = MCP["token"] or secrets.token_urlsafe(24)
+        err = None
+        for port in MCP_PORTS:
+            try:
+                srv = ThreadingHTTPServer(("127.0.0.1", port), _McpHandler)
+            except OSError as e:
+                err = e
+                continue
+            srv.daemon_threads = True
+            threading.Thread(target=srv.serve_forever, daemon=True, name="unreal-mcp").start()
+            MCP.update(server=srv, port=port)
+            break
+        else:
+            raise RuntimeError(f"no free port in {MCP_PORTS.start}-{MCP_PORTS.stop - 1}: {err}")
+    return f"http://127.0.0.1:{MCP['port']}/mcp"
+
+
+def mcp_client_config():
+    """An --mcp-config file for Claude Code (the same mcpServers shape works for other clients)."""
+    url = mcp_ensure()
+    d = os.path.join(unreal.Paths.convert_relative_path_to_full(unreal.Paths.project_saved_dir()), "LocalAgentPanel")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, "unreal-mcp.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump({"mcpServers": {MCP_NAME: {"type": "http", "url": url,
+                                             "headers": {"Authorization": "Bearer " + MCP["token"]}}}}, f)
+    return path, d
+
+
+# ------------------------------------------------------ Claude backend ----
+
+CLAUDE_BLOCK = ("Bash,BashOutput,KillShell,Edit,Write,MultiEdit,NotebookEdit,Read,Glob,Grep,WebFetch,WebSearch,"
+                "Task,TodoWrite")
+
+
+def claude_exe():
+    """The real claude.exe behind npm's .cmd shim (running the shim through cmd.exe mangles arguments)."""
+    shim = shutil.which("claude")
+    if not shim:
+        return None
+    exe = os.path.join(os.path.dirname(shim), "node_modules", "@anthropic-ai", "claude-code", "bin", "claude.exe")
+    return exe if os.path.isfile(exe) else (shim if shim.lower().endswith(".exe") else None)
+
+
+def _pump_until(done):
+    """Headless (sync) runs have no tick: run queued game-thread work here until done() is true."""
+    while not done():
+        try:
+            fn, args, box, ev = MAIN_Q.get(timeout=0.05)
+        except queue.Empty:
+            continue
+        try:
+            box["val"] = fn(*args)
+        except Exception as e:
+            box["err"] = f"{type(e).__name__}: {e}"
+        ev.set()
+
+
+def agent_run_claude(text):
+    """One turn through `claude -p`, its tools being this editor's MCP endpoint and nothing else."""
+    cfg = settings()
+    t_start = time.time()
+    run = {"backend": "claude", "request": text, "events": 0, "total_s": None, "ok": False}
+    STATE["timings"].append(run)
+    proc = None
+    try:
+        exe = claude_exe()
+        if not exe:
+            raise RuntimeError("Claude Code isn't installed (no `claude` on PATH).")
+        # Cloud consent card (shared/agent-core README): no stored "use" means nobody agreed, so ask or don't run.
+        consent = json.loads(on_main(lambda: L.get_cloud_consent_json("claude")) or "null")
+        if not consent or consent.get("choice") != "use":
+            on_main(lambda: L.show_cloud_consent("claude"))
+            consent = json.loads(on_main(lambda: L.get_cloud_consent_json("claude")) or "null")
+        run["consent"] = consent
+        if not consent or consent.get("choice") != "use":
+            log("info", "Staying on the local model: Claude wasn't agreed to. Change it in Editor Preferences > Unreal Local MCP Panel.")
+            run["error"] = "no cloud consent"
+            return run
+        cfg_path, work = mcp_client_config()
+        args = [exe, "-p", "--output-format", "stream-json", "--verbose",
+                "--mcp-config", cfg_path, "--strict-mcp-config",
+                "--allowedTools", "mcp__" + MCP_NAME, "--disallowedTools", CLAUDE_BLOCK,
+                "--append-system-prompt", SYSTEM]
+        if cfg["claude_model"]:
+            args += ["--model", cfg["claude_model"]]
+        if STATE.get("claude_session"):
+            args += ["--resume", STATE["claude_session"]]
+        proc = subprocess.Popen(args, cwd=work, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        proc.stdin.write(text.encode("utf-8"))
+        proc.stdin.close()
+        lines, done, errs = queue.Queue(), threading.Event(), []
+
+        def reader():
+            for raw in proc.stdout:
+                lines.put(raw)
+            done.set()
+
+        def err_reader():   # drained so a chatty stderr can never fill its pipe and stall the CLI
+            errs.append(proc.stderr.read())
+        threading.Thread(target=reader, daemon=True).start()
+        threading.Thread(target=err_reader, daemon=True).start()
+
+        def handle(raw):
+            try:
+                ev = json.loads(raw.decode("utf-8", "replace"))
+            except Exception:
+                return
+            run["events"] += 1
+            kind = ev.get("type")
+            if kind == "system" and ev.get("subtype") == "init":
+                STATE["claude_session"] = ev.get("session_id") or STATE.get("claude_session")
+                if ev.get("model"):
+                    STATE["claude_model_id"] = STATE["model"] = ev["model"]
+                    _ui(L.set_status, "connected", STATE["model"])
+            elif kind == "assistant":
+                if (ev.get("message") or {}).get("stop_reason") == "refusal":   # recorded plainly, never worked around
+                    run.setdefault("refused", []).append(" ".join(
+                        b.get("text", "") for b in (ev.get("message") or {}).get("content") or [] if b.get("type") == "text")[:1000])
+                for b in (ev.get("message") or {}).get("content") or []:
+                    if b.get("type") == "text" and b.get("text", "").strip():
+                        log("agent", b["text"].strip())
+                u = (ev.get("message") or {}).get("usage") or {}
+                used = sum(int(u.get(k) or 0) for k in ("input_tokens", "cache_read_input_tokens",
+                                                         "cache_creation_input_tokens", "output_tokens"))
+                if used:
+                    _ui(L.set_context, used, 200000)
+            elif kind == "result":
+                STATE["claude_session"] = ev.get("session_id") or STATE.get("claude_session")
+                run.update(ok=not ev.get("is_error"), duration_ms=ev.get("duration_ms"),
+                           num_turns=ev.get("num_turns"), usage=ev.get("usage"))
+                if ev.get("is_error"):
+                    log("error", _short(str(ev.get("result") or ev.get("subtype") or "Claude Code failed"), 200))
+
+        def drain():
+            while True:
+                try:
+                    handle(lines.get_nowait())
+                except queue.Empty:
+                    return
+
+        def finished():
+            drain()
+            if STATE["stop"] and proc.poll() is None:
+                proc.kill()
+                log("info", "stopped")
+            return done.is_set() and lines.empty()
+
+        if STATE["sync"]:
+            _pump_until(finished)
+        else:
+            while not finished():
+                time.sleep(0.05)
+        proc.wait(timeout=30)
+        if proc.returncode not in (0, None) and not run["ok"] and not STATE["stop"]:
+            err = b"".join(errs).decode("utf-8", "replace").strip()
+            log("error", _short("Claude Code exited " + str(proc.returncode) + (": " + err if err else ""), 240))
+    except Exception as e:
+        log("error", _short(f"{type(e).__name__}: {e}", 200))
+        run["error"] = traceback.format_exc()[-1500:]
+    finally:
+        if proc and proc.poll() is None:
+            proc.kill()
+        run["total_s"] = round(time.time() - t_start, 2)
+        STATE["busy"] = False
+        _ui(L.set_busy, False)
+    return run
+

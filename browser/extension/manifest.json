@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "Claude Browser Agent",
+  "version": "1.0.0",
+  "description": "An autonomous Claude agent in your real, logged-in browser: video contact sheets, transcripts, full-page screenshots, feed harvesting and click/type automation. Talks only to 127.0.0.1.",
+  "permissions": [
+    "tabs",
+    "scripting",
+    "downloads",
+    "activeTab",
+    "alarms",
+    "storage",
+    "sidePanel"
+  ],
+  "side_panel": {
+    "default_path": "sidepanel.html"
+  },
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Claude Browser Agent \u2014 click to open the side panel"
+  }
+}

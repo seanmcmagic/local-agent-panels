@@ -1,0 +1,638 @@
+// Panel UI: chat column on the left, live three.js viewport on the right.
+// URL parameters (all optional): base, model, thinking=1, rounds, vision=auto|on|off,
+// job=<id> (headless harness run, see harness/run.mjs), mock=1 (static demo transcript).
+
+import { createViewport } from './viewport.js';
+import { buildTools, sceneSummary, runScripts } from './tools.js';
+import { Agent, buildSystem } from './agent.js';
+import { createPicker } from './picker.js';
+import { PRESETS as CTX_PRESETS, DEFAULT_PRESET, contextBudget } from '/shared/agent-core/compact.mjs';
+
+const $ = ( id ) => document.getElementById( id );
+const params = new URLSearchParams( location.search );
+
+const DEFAULT_BASE = 'http://127.0.0.1:8080/v1';
+
+const EXAMPLES = [
+	{ icon: 'pi-sun', text: 'Make a small island with a lighthouse at sunset' },
+	{ icon: 'pi-home', text: 'Build a tiny village: five houses, a well and some trees' },
+	{ icon: 'pi-box', text: 'Build a wooden table with four legs and a red mug on top' },
+	{ icon: 'pi-sparkles', text: 'Make a campfire with logs, stones and a flickering flame' },
+];
+
+// Commands the composer offers after "/", besides the skills.
+const COMMANDS = [
+	{ name: 'undo', description: 'Undo the agent\'s last change', source: 'command' },
+	{ name: 'new', description: 'New chat and an empty scene', source: 'command' },
+	{ name: 'look', description: 'Take a picture of the scene', source: 'command' },
+	{ name: 'save', description: 'Download the scene as JSON', source: 'command' },
+	{ name: 'continue', description: 'Continue in a new session from the progress note', source: 'command' },
+];
+
+// ----------------------------------------------------------------- settings
+
+const STORE = 'threejs-panel-settings';
+const saved = ( () => { try { return JSON.parse( localStorage.getItem( STORE ) ) || {}; } catch { return {}; } } )();
+const settings = {
+	preset: 'local8080', base: DEFAULT_BASE, model: '', thinking: false, rounds: 30, vision: 'auto', temperature: 0.6,
+	effects: true, stepDelay: 250, label: '', credit: '', contextPreset: DEFAULT_PRESET,
+	...saved,
+};
+if ( params.has( 'base' ) ) { settings.base = params.get( 'base' ); settings.preset = ''; }
+if ( params.has( 'model' ) ) settings.model = params.get( 'model' );
+if ( params.has( 'thinking' ) ) settings.thinking = params.get( 'thinking' ) === '1';
+if ( params.has( 'rounds' ) ) settings.rounds = + params.get( 'rounds' ) || 30;
+if ( params.has( 'vision' ) ) settings.vision = params.get( 'vision' );
+if ( params.has( 'label' ) ) settings.label = params.get( 'label' );
+if ( params.has( 'context' ) ) settings.contextPreset = params.get( 'context' );
+const persist = () => { if ( ! params.has( 'job' ) ) localStorage.setItem( STORE, JSON.stringify( settings ) ); };
+
+// ------------------------------------------------------------------ viewport
+
+// Errors and warnings, for the read_console tool.
+const consoleLines = [];
+for ( const level of [ 'error', 'warn' ] ) {
+
+	const orig = console[ level ].bind( console );
+	console[ level ] = ( ...a ) => {
+
+		consoleLines.push( `[${ level }] ` + a.map( ( x ) => x instanceof Error ? x.message : typeof x === 'string' ? x : JSON.stringify( x ) ).join( ' ' ).slice( 0, 500 ) );
+		if ( consoleLines.length > 200 ) consoleLines.shift();
+		orig( ...a );
+
+	};
+
+}
+
+window.addEventListener( 'error', ( e ) => consoleLines.push( '[error] ' + ( e.message || e ) ) );
+window.addEventListener( 'unhandledrejection', ( e ) => consoleLines.push( '[error] ' + ( e.reason?.message || e.reason ) ) );
+
+const vp = createViewport( $( 'view' ) );
+const tools = buildTools( vp, { consoleLines } );
+let skillList = [];
+let coreText = null;
+const coreReady = fetch( '/shared/agent-core/prompts.json' ).then( ( r ) => r.json() ).then( ( t ) => { coreText = t; } ).catch( () => {} );
+vp.progress = '';
+const skillsReady = fetch( '/api/skills' ).then( ( r ) => r.json() ).then( ( d ) => { skillList = d.skills || []; } ).catch( () => {} );
+function applyEffects() { vp.effects.popIn = vp.effects.follow = !! settings.effects; }
+applyEffects();
+window.__vp = vp; // handy in devtools
+
+// ---------------------------------------------------------------- transcript
+
+const log = $( 'log' );
+let actGroup = null;
+
+function scrollDown() { log.scrollTop = log.scrollHeight; }
+function el( tag, cls, text ) { const e = document.createElement( tag ); if ( cls ) e.className = cls; if ( text != null ) e.textContent = text; return e; }
+function icon( name ) { return el( 'i', 'pi ' + name ); }
+
+function showEmpty() {
+
+	log.replaceChildren();
+	const box = el( 'div', 'empty' );
+	box.append( icon( 'pi-sparkles' ), el( 'div', 'empty-title', `${ shortModel() } is at your scene` ),
+		el( 'div', null, 'Describe what to build. It adds shapes, lights and models with tools, then looks at the result to check its work.' ) );
+	const ex = el( 'div', 'examples' );
+	for ( const e of EXAMPLES ) {
+
+		const b = el( 'button', 'example' );
+		b.append( icon( e.icon ), el( 'span', null, e.text ), icon( 'pi-arrow-up-right' ) );
+		b.onclick = () => { $( 'input' ).value = e.text; $( 'input' ).focus(); autosize(); };
+		ex.append( b );
+
+	}
+
+	box.append( ex );
+	log.append( box );
+
+}
+
+function clearEmpty() { log.querySelector( '.empty' )?.remove(); }
+
+function addBubble( cls, text ) {
+
+	clearEmpty();
+	actGroup = null;
+	const b = el( 'div', 'bubble ' + cls, text );
+	log.append( b );
+	scrollDown();
+	return b;
+
+}
+
+function toolStart( tool, args, name ) {
+
+	clearEmpty();
+	if ( ! actGroup ) { actGroup = el( 'div', 'acts' ); log.append( actGroup ); }
+	const d = el( 'details', 'act' );
+	const s = el( 'summary' );
+	let label = name;
+	try { label = tool?.label ? tool.label( args ) : name; } catch { /* keep name */ }
+	s.append( icon( tool?.icon || 'pi-code' ), el( 'span', 'txt', label ), el( 'span', 'state run' ) );
+	const detail = el( 'div', 'detail', JSON.stringify( args, null, 1 ).slice( 0, 3000 ) );
+	d.append( s, detail );
+	actGroup.append( d );
+	scrollDown();
+	return d;
+
+}
+
+function toolEnd( d, { ok, text, image } ) {
+
+	const st = d.querySelector( '.state' );
+	st.className = 'state ' + ( ok ? 'ok' : 'err' );
+	st.replaceChildren( icon( ok ? 'pi-check' : 'pi-exclamation-triangle' ) );
+	if ( ! ok ) d.classList.add( 'error' );
+	const detail = d.querySelector( '.detail' );
+	detail.textContent += '\n→ ' + String( text ).slice( 0, 2000 );
+	if ( image ) { const img = new Image(); img.src = image; detail.append( img ); }
+	scrollDown();
+
+}
+
+// --------------------------------------------------------------- status bits
+
+function shortModel() {
+
+	if ( settings.label ) return settings.label;
+	const m = ( agent?.server?.model || settings.model || 'Local model' ).split( /[\\/]/ ).pop().replace( /\.gguf$/i, '' );
+	return m.length > 24 ? m.slice( 0, 23 ) + '…' : m;
+
+}
+
+function setStatus( state, text ) {
+
+	$( 'dot' ).className = 'dot ' + state;
+	$( 'statusText' ).textContent = text;
+
+}
+
+function setContext( used, total ) {
+
+	const C = 43.98;
+	if ( total ) {
+
+		const f = Math.min( 1, used / total );
+		$( 'ringFg' ).setAttribute( 'stroke-dashoffset', String( C * ( 1 - f ) ) );
+		$( 'ctx' ).textContent = Math.round( f * 100 ) + '%';
+
+	} else {
+
+		$( 'ringFg' ).setAttribute( 'stroke-dashoffset', String( C * 0.9 ) );
+		$( 'ctx' ).textContent = used >= 1000 ? ( used / 1000 ).toFixed( 1 ) + 'k' : String( used );
+
+	}
+
+}
+
+function setBusy( on ) {
+
+	$( 'working' ).hidden = ! on;
+	const b = $( 'send' );
+	b.classList.toggle( 'stop', on );
+	b.title = on ? 'Stop' : 'Send';
+	b.replaceChildren( icon( on ? 'pi-stop-circle' : 'pi-send' ) );
+
+}
+
+function refreshChip() {
+
+	$( 'credit' ).textContent = settings.credit || '';
+	$( 'chipName' ).textContent = shortModel();
+	$( 'chipDim' ).textContent = settings.thinking ? 'thinking' : 'fast';
+
+}
+
+// ------------------------------------------------------------------- agent
+
+const undoStack = [];
+
+const agent = new Agent( {
+	tools,
+	settings: () => settings,
+	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.split_rule ].filter( Boolean ).join( '\n' ) ),
+	vp,
+	ui: {
+		user: ( t ) => addBubble( 'user', t ),
+		agent: ( t ) => addBubble( 'agent', t ),
+		info: ( t ) => addBubble( 'info', t ),
+		error: ( t ) => addBubble( 'err', t ),
+		toolStart, toolEnd,
+		context: setContext,
+		busy: ( on ) => { setBusy( on ); $( 'qaUndo' ).disabled = on || ! undoStack.length; },
+		turnStart: () => { undoStack.push( vp.snapshot() ); if ( undoStack.length > 20 ) undoStack.shift(); clearFollowups(); },
+		turnEnd: ( run ) => showFollowups( run ),
+	},
+} );
+coreReady.then( () => { agent.coreText = coreText; } );
+
+async function probe() {
+
+	setStatus( 'connecting', 'connecting…' );
+	try {
+
+		const s = await agent.probe();
+		setStatus( 'connected', 'connected' );
+		$( 'serverNote' ).textContent = `${ s.model } · context ${ s.ctx || '?' } · images ${ s.vision === null ? 'unknown' : s.vision ? 'yes' : 'no' }`;
+
+	} catch ( e ) {
+
+		setStatus( '', 'offline' );
+		$( 'serverNote' ).textContent = 'Not reachable: ' + String( e.message || e ).slice( 0, 160 );
+
+	}
+
+	refreshChip();
+	if ( log.querySelector( '.empty' ) ) showEmpty();
+
+}
+
+// ------------------------------------------------------------------ controls
+
+function autosize() { const t = $( 'input' ); t.style.height = 'auto'; t.style.height = Math.min( t.scrollHeight, 120 ) + 'px'; }
+
+async function undo() {
+
+	if ( agent.busy || ! undoStack.length ) return;
+	vp.play( false );
+	await vp.restore( undoStack.pop() );
+	await runScripts( vp );
+	agent.pendingNotes.push( 'The user pressed Undo: the scene is back to how it was before your last turn.' );
+	addBubble( 'info', 'Undid the last change.' );
+	$( 'qaUndo' ).disabled = ! undoStack.length;
+
+}
+
+function newChat() { if ( agent.busy ) return; agent.reset(); vp.clear(); vp.progress = ''; undoStack.length = 0; $( 'qaUndo' ).disabled = true; setContext( 0, agent.server?.ctx || 0 ); showEmpty(); }
+
+function saveScene() {
+
+	const blob = new Blob( [ JSON.stringify( vp.toJSON() ) ], { type: 'application/json' } );
+	const a = el( 'a' ); a.href = URL.createObjectURL( blob ); a.download = 'scene.json'; a.click();
+
+}
+
+// ------------------------------------------------------------- follow-ups
+
+// One-tap next steps under each finished reply. Fixed ones are free; unfinished stages come from the
+// progress note; the model's own three arrive a moment later (cheap: it reuses the prompt cache).
+const FIXED_FOLLOWUPS = [
+	{ label: 'Refine the environment', text: 'Continue to refine the environment: more detail, props and variety (see the modeling guide for clean props), and keep what already works.' },
+	{ label: 'Better characters', text: 'Rebuild the characters with better geometry, following the modeling guide: real proportions, lathe and bevelled shapes, joints at the right pivots. Check from three sides with look.', when: () => sceneHasGroups() },
+	{ label: 'Better lighting', text: 'Improve the lighting and mood: stronger key light, softer fill, fog or sky that suits the scene. Check it with look.' },
+	{ label: 'Playtest and fix', text: 'Playtest it: press play, try the controls with the game tool, then fix every bug you find.', when: () => vp.game.scripts.size > 0 },
+	{ label: 'Make it a game', text: 'Turn this into a small playable game: a player to control, a goal, and a score. Use the make-a-game guide.', when: () => vp.game.scripts.size === 0 },
+	{ label: 'Add sound', text: 'Add sound with the Web Audio API: short effects for the main actions and a quiet background loop.', when: () => vp.game.scripts.size > 0 },
+	{ label: 'Export it', text: 'Export the game as one HTML file.', when: () => vp.game.scripts.size > 0 },
+];
+
+function sceneHasGroups() { return vp.contentRoots().some( ( o ) => o.isGroup && o.children.length > 2 ); }
+
+let followupsEl = null;
+function clearFollowups() { followupsEl?.remove(); followupsEl = null; }
+
+function followupChip( label, text, kind ) {
+
+	const b = el( 'button', 'followup ' + kind );
+	b.append( el( 'i', 'pi ' + ( kind === 'model' ? 'pi-sparkles' : kind === 'stage' ? 'pi-list-check' : 'pi-arrow-up-right' ) ), el( 'span', '', label ) );
+	b.title = text;
+	// tap: put it in the box to tweak; long press (or ctrl/cmd-click): send it now
+	let timer = null, sent = false;
+	const fire = () => { $( 'input' ).value = text; autosize(); send(); };
+	b.onpointerdown = () => { sent = false; timer = setTimeout( () => { sent = true; fire(); }, 550 ); };
+	b.onpointerup = b.onpointerleave = () => clearTimeout( timer );
+	b.onclick = ( e ) => { if ( sent ) return; if ( e.ctrlKey || e.metaKey ) return fire(); $( 'input' ).value = text; $( 'input' ).focus(); autosize(); };
+	return b;
+
+}
+
+function showFollowups( run ) {
+
+	clearFollowups();
+	if ( settings.followups === false || ! run || ( ! run.ok && ! run.rounds?.length ) ) return;
+	followupsEl = el( 'div', 'followups' );
+	const modelRow = el( 'div', 'followup-row' );
+	followupsEl.append( modelRow );
+	const row = el( 'div', 'followup-row' );
+	const open = ( vp.progress || '' ).split( '\n' ).map( ( l ) => l.match( /^\s*[-*\d.)]*\s*\[ \]\s*(?:\d+[.)]\s*)?(.+)/ ) ).filter( Boolean ).slice( 0, 2 );
+	for ( const m of open ) row.append( followupChip( 'Next: ' + m[ 1 ].slice( 0, 40 ), `Continue with the next stage: ${ m[ 1 ] }. Update the progress note when it is done.`, 'stage' ) );
+	for ( const f of FIXED_FOLLOWUPS ) if ( ! f.when || f.when() ) row.append( followupChip( f.label, f.text, 'fixed' ) );
+	followupsEl.append( row );
+	log.append( followupsEl );
+	scrollDown();
+	// The model's own suggestions: skipped in harness runs (keeps timings comparable) and when switched off.
+	if ( settings.modelFollowups === false || params.has( 'job' ) || ! run.ok ) return;
+	const mine = followupsEl;
+	modelRow.append( el( 'span', 'followup-wait', 'Thinking of next steps…' ) );
+	agent.suggestNext().then( ( list ) => {
+
+		if ( followupsEl !== mine ) return;
+		modelRow.replaceChildren( ...list.map( ( t ) => followupChip( t, t, 'model' ) ) );
+		scrollDown();
+
+	} ).catch( () => modelRow.replaceChildren() );
+
+}
+
+async function send() {
+
+	if ( agent.busy ) { agent.stop(); return; }
+	hideSlash();
+	const text = $( 'input' ).value.trim();
+	if ( ! text ) return;
+	$( 'input' ).value = '';
+	autosize();
+	const m = text.match( /^\/([\w.-]+)\s*([\s\S]*)$/ );
+	if ( m ) {
+
+		const [ , name, rest ] = m;
+		if ( name === 'undo' ) return undo();
+		if ( name === 'new' ) return newChat();
+		if ( name === 'look' ) return quick( 'look' );
+		if ( name === 'save' ) return saveScene();
+		if ( name === 'continue' ) { if ( ! agent.server?.online ) await probe(); await coreReady; return agent.continueFresh(); }
+		await skillsReady;
+		const k = skillList.find( ( x ) => x.name === name );
+		if ( ! k ) { addBubble( 'err', `No command or guide called /${ name }. Type / to see the list.` ); return; }
+		const r = await fetch( '/api/skills/' + encodeURIComponent( name ) ).then( ( x ) => x.json() );
+		const guide = `Guide "${ name }" (the user loaded it for you):\n${ r.text }`;
+		if ( ! rest.trim() ) {
+
+			agent.pendingNotes.push( guide );
+			const b = addBubble( 'skill', '' );
+			b.append( icon( 'pi-book' ), el( 'span', null, `Loaded the ${ name } guide. It goes with your next message.` ) );
+			return;
+
+		}
+
+		if ( ! agent.server?.online ) await probe();
+		await agent.run( `${ guide }\n\nRequest: ${ rest }`, { display: text } );
+		return;
+
+	}
+
+	if ( ! agent.server?.online ) await probe();
+	await agent.run( text );
+
+}
+
+// ------------------------------------------------------- "/" autocomplete
+
+let slashItems = [], slashSel = 0;
+function hideSlash() { $( 'slash' ).hidden = true; slashItems = []; }
+function updateSlash() {
+
+	const v = $( 'input' ).value;
+	const m = v.match( /^\/([\w.-]*)$/ );
+	if ( ! m ) return hideSlash();
+	const q = m[ 1 ].toLowerCase();
+	// Match the start of the name first, then the start of any word in it (threejs-lighting matches "li").
+	const all = [ ...COMMANDS, ...skillList ];
+	const starts = all.filter( ( k ) => k.name.toLowerCase().startsWith( q ) );
+	const words = all.filter( ( k ) => ! starts.includes( k ) && k.name.toLowerCase().split( /[-_.]/ ).some( ( w ) => w.startsWith( q ) ) );
+	slashItems = [ ...starts, ...words ];
+	if ( ! slashItems.length ) return hideSlash();
+	slashSel = Math.min( slashSel, slashItems.length - 1 );
+	const box = $( 'slash' );
+	box.replaceChildren( ...slashItems.map( ( k, i ) => {
+
+		const b = el( 'button', i === slashSel ? 'sel' : '' );
+		b.append( el( 'b', null, '/' + k.name ), el( 'span', null, k.description ), el( 'span', 'src', k.source === 'command' ? '' : k.source === 'local' ? 'local' : k.source === 'cloudai-x' ? 'reference' : 'guide' ) );
+		b.onmousedown = ( e ) => { e.preventDefault(); pickSlash( i ); };
+		return b;
+
+	} ) );
+	box.hidden = false;
+	box.children[ slashSel ]?.scrollIntoView( { block: 'nearest' } );
+
+}
+
+function pickSlash( i ) {
+
+	const k = slashItems[ i ];
+	if ( ! k ) return;
+	$( 'input' ).value = '/' + k.name + ' ';
+	hideSlash();
+	$( 'input' ).focus();
+	if ( k.source === 'command' ) send();
+
+}
+
+// Model profiles measured on this machine (shared/agent-core/model-profiles.json via /api/profiles).
+// Fetched at start-up and again whenever the picker opens, because the file changes after each tune.
+let profileData = null;
+async function loadProfiles() {
+
+	try { profileData = await ( await fetch( '/api/profiles' ) ).json(); } catch { profileData = null; }
+	for ( const p of CTX_PRESETS ) if ( p.id !== 'max' && profileData?.presets_tokens?.[ p.id ] ) p.tokens = profileData.presets_tokens[ p.id ];
+	buildSettings( true );
+	return profileData;
+
+}
+
+function activeProfile() {
+
+	return ( profileData?.models || [] ).find( ( m ) => m.id === settings.profile && settings.base === `http://127.0.0.1:${ m.port }/v1` ) || null;
+
+}
+
+function buildSettings( rebuildPresets = false ) {
+
+	$( 'thinking' ).checked = settings.thinking;
+	$( 'rounds' ).value = settings.rounds;
+	$( 'vision' ).checked = settings.vision !== 'off';
+	$( 'effects' ).checked = !! settings.effects;
+	$( 'modelFollowups' ).checked = settings.modelFollowups !== false;
+	$( 'label' ).value = settings.label || '';
+	const sel = $( 'ctxPreset' );
+	if ( rebuildPresets || ! sel.options.length ) {
+
+		// With a measured profile active, each preset shows its tok/s and the VRAM left for the viewport.
+		const prof = activeProfile();
+		sel.replaceChildren();
+		for ( const p of CTX_PRESETS ) {
+
+			const c = prof?.context?.[ p.id ];
+			const extra = c ? ` · ${ c.tok_s } tok/s · ${ c.viewport_free_gb } GB for the viewport` : prof ? ' · not measured' : '';
+			sel.append( new Option( p.label + ( Number.isFinite( p.tokens ) ? ` (${ Math.round( p.tokens / 1024 ) }K)` : ' (server)' ) + extra, p.id ) );
+
+		}
+
+	}
+
+	sel.value = CTX_PRESETS.some( ( p ) => p.id === settings.contextPreset ) ? settings.contextPreset : DEFAULT_PRESET;
+	const b = contextBudget( settings.contextPreset, agent?.server?.ctx || 0 );
+	$( 'ctxNote' ).textContent = b ? `compacts at ${ Math.round( b * 0.75 / 1024 ) }K` : '';
+
+}
+
+$( 'thinking' ).onchange = () => { settings.thinking = $( 'thinking' ).checked; persist(); refreshChip(); };
+$( 'rounds' ).onchange = () => { settings.rounds = Math.max( 1, + $( 'rounds' ).value || 30 ); persist(); };
+$( 'vision' ).onchange = () => { settings.vision = $( 'vision' ).checked ? 'auto' : 'off'; persist(); };
+$( 'modelFollowups' ).onchange = () => { settings.modelFollowups = $( 'modelFollowups' ).checked; persist(); };
+$( 'effects' ).onchange = () => { settings.effects = $( 'effects' ).checked; settings.stepDelay = settings.effects ? 250 : 0; applyEffects(); persist(); };
+$( 'ctxPreset' ).onchange = () => { settings.contextPreset = $( 'ctxPreset' ).value; persist(); buildSettings(); };
+$( 'label' ).onchange = () => { settings.label = $( 'label' ).value.trim(); persist(); refreshChip(); if ( log.querySelector( '.empty' ) ) showEmpty(); };
+const picker = createPicker( {
+	host: document.querySelector( '.composer' ), anchor: $( 'modelChip' ), settings, persist, profiles: () => profileData,
+	onSelect: () => { settings.label = ''; buildSettings( true ); agent.server = null; probe(); },
+} );
+
+loadProfiles();
+$( 'modelChip' ).addEventListener( 'click', () => loadProfiles() );
+const toggleSettings = () => { $( 'settings' ).hidden = ! $( 'settings' ).hidden; };
+$( 'status' ).onclick = toggleSettings;
+document.addEventListener( 'pointerdown', ( e ) => {
+
+	if ( ! $( 'settings' ).hidden && ! e.target.closest( '#settings, #status' ) ) $( 'settings' ).hidden = true;
+
+} );
+
+$( 'send' ).onclick = send;
+$( 'input' ).addEventListener( 'input', () => { autosize(); slashSel = 0; skillsReady.then( updateSlash ); } );
+$( 'input' ).addEventListener( 'keydown', ( e ) => {
+
+	if ( slashItems.length && ! $( 'slash' ).hidden ) {
+
+		if ( e.key === 'ArrowDown' || e.key === 'ArrowUp' ) { e.preventDefault(); slashSel = ( slashSel + ( e.key === 'ArrowDown' ? 1 : slashItems.length - 1 ) ) % slashItems.length; updateSlash(); return; }
+		if ( e.key === 'Tab' || ( e.key === 'Enter' && ! e.shiftKey ) ) { e.preventDefault(); pickSlash( slashSel ); return; }
+		if ( e.key === 'Escape' ) { hideSlash(); return; }
+
+	}
+
+	if ( e.key === 'Enter' && ! e.shiftKey ) { e.preventDefault(); send(); }
+
+} );
+$( 'input' ).addEventListener( 'blur', () => setTimeout( hideSlash, 100 ) );
+$( 'newChat' ).onclick = newChat;
+
+async function quick( name, args = {} ) {
+
+	const t = tools.find( ( x ) => x.name === name );
+	const h = toolStart( t, args, name );
+	try { const out = await t.run( args ); toolEnd( h, { ok: true, text: out.text, image: out.image } ); } catch ( e ) { toolEnd( h, { ok: false, text: e.message } ); }
+
+}
+
+$( 'qaScene' ).onclick = () => quick( 'get_scene' );
+$( 'qaLook' ).onclick = () => quick( 'look' );
+$( 'qaUndo' ).onclick = undo;
+function syncPlay() {
+
+	const b = $( 'playBtn' ), on = vp.game.playing;
+	b.classList.toggle( 'playing', on );
+	b.replaceChildren( icon( on ? 'pi-stop' : 'pi-play' ), el( 'span', null, on ? 'Stop' : 'Play' ) );
+
+}
+
+$( 'playBtn' ).onclick = () => { vp.play( ! vp.game.playing ); syncPlay(); if ( vp.game.playing ) vp.renderer.domElement.focus?.(); };
+setInterval( syncPlay, 400 );
+$( 'exportBtn' ).onclick = () => quick( 'game', { action: 'export', title: 'my three.js scene' } );
+
+// HUD: object count and camera, so a screenshot shows what is there.
+setInterval( () => {
+
+	const n = sceneSummary( vp, 0 ).count;
+	$( 'hud' ).textContent = `${ n } object${ n === 1 ? '' : 's' } · three.js r${ vp.THREE.REVISION }`;
+
+}, 500 );
+
+// ----------------------------------------------------------- page API / modes
+
+/** Everything a test needs from a finished run. */
+function exportRun() {
+
+	vp.frame();
+	return {
+		screenshot: vp.capture( { width: 1280, height: 800, type: 'image/png' } ),
+		scene: vp.toJSON(),
+		summary: sceneSummary( vp, 1000 ),
+		log: agent.log,
+		messages: agent.messages.map( ( m ) => Array.isArray( m.content ) ? { ...m, content: '(image)' } : m ),
+		server: agent.server,
+		progress: vp.progress || '',
+		context: { preset: settings.contextPreset, budget: contextBudget( settings.contextPreset, agent.server?.ctx || 0 ) },
+		settings: { ...settings },
+		three: vp.THREE.REVISION,
+	};
+
+}
+
+window.panel = { agent, vp, tools, run: ( t ) => agent.run( t ), probe, export: exportRun, undo, skills: () => skillList, system: () => buildSystem( skillList ) };
+
+buildSettings();
+refreshChip();
+showEmpty();
+
+if ( params.get( 'mock' ) === 'picker' ) {
+
+	setStatus( 'connected', 'connected' );
+	settings.recents = [ { model: settings.model || 'qwen4-35b-a3b-custom-qwen4-sc117-abl', provider: 'local8080' } ];
+	probe().then( () => picker.open() );
+
+} else if ( params.get( 'mock' ) === 'empty' ) {
+
+	setStatus( 'connected', 'connected' );
+	agent.server = { online: true, model: 'Qwen4 35B-A3B', ctx: 65536, vision: true };
+	refreshChip(); showEmpty();
+
+} else if ( params.get( 'mock' ) === '1' ) {
+
+	import( './mock.js' ).then( ( m ) => m.runMock( { vp, tools, addBubble, toolStart, toolEnd, setStatus, setContext, refreshChip, $ } ) );
+
+} else if ( params.has( 'job' ) ) {
+
+	// Headless harness: fetch the job, build, post the results back to the server.
+	( async () => {
+
+		const id = params.get( 'job' );
+		const job = await fetch( '/api/job/' + encodeURIComponent( id ) ).then( ( r ) => r.json() );
+		const demo = job.settings?.demo;
+		Object.assign( settings, { effects: !! demo, stepDelay: demo ? 300 : 0 }, job.settings || {} );
+		applyEffects();
+		buildSettings();
+		await skillsReady;
+		await coreReady;
+		agent.reset();
+		await probe();
+		let run = null, error = null;
+		const wait = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
+		if ( ! agent.server?.online ) error = 'backend offline: ' + settings.base;
+		else {
+
+			try {
+
+				if ( demo ) {
+
+					// For recordings: show the empty panel, type the prompt, send it like a user would.
+					await wait( demo.introMs ?? 2500 );
+					const t = $( 'input' );
+					t.focus();
+					for ( const ch of job.descriptor ) { t.value += ch; autosize(); await wait( demo.typeMs ?? 28 ); }
+					await wait( 600 );
+					t.value = '';
+					autosize();
+					run = await agent.run( job.descriptor );
+					vp.frame( undefined, { smooth: true } );
+					vp.controls.autoRotate = true;
+					vp.controls.autoRotateSpeed = 1.2;
+					await wait( demo.outroMs ?? 6000 );
+
+				} else run = await agent.run( job.descriptor );
+
+			} catch ( e ) { error = String( e.stack || e ); }
+
+		}
+
+		const out = { id, ok: !! run?.ok && ! error, error, ...exportRun() };
+		await fetch( '/api/result/' + encodeURIComponent( id ), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( out ) } );
+		document.title = 'DONE ' + id;
+
+	} )();
+
+} else {
+
+	probe();
+
+}

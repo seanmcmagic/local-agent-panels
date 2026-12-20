@@ -1,0 +1,233 @@
+# Unity Local MCP Panel
+
+An autonomous Claude agent that lives **inside the Unity editor** — reads your scene, imports
+assets, recompiles your scripts and reports the console back. It runs on **your own Claude
+subscription** via the Claude Code CLI on your machine. No API keys, nothing leaves localhost.
+
+Sibling of [Claude Browser Agent](../claude-web-rig-standalone) and
+[Claude Blender Agent](../claude-blender-agent); they share one bridge. Panels are deliberately
+**independent** — this one needs no other panel running.
+
+## What it can do
+
+| Tool | Does |
+|---|---|
+| `unity_scene_info` | Active scene, dirty flag, hierarchy with components, selection, play mode, render pipeline, console counts |
+| `unity_console` | Errors / warnings / logs — **survives domain reload** |
+| `unity_refresh` | AssetDatabase refresh + recompile |
+| `unity_import_asset` | Copy any file into `Assets/` and import it; optionally instantiate |
+| `unity_screenshot` | Scene or Game view → PNG the agent can actually read |
+| `unity_menu` | Execute any menu item by path, including your own tools |
+| `unity_play` | Enter / exit / pause play mode |
+
+Together, `unity_refresh` + `unity_console` are the **write-code loop**: the agent writes a
+`.cs` file, recompiles, and reads its own compile errors.
+
+## Install
+
+**1. Start the bridge** (shared — if it's already running for another panel, skip):
+
+```sh
+node bridge/server.mjs
+```
+
+**2. Copy `Assets/ClaudePanel/` into your Unity project.** That's it — no package manager,
+no dependencies.
+
+**3. Open it** — **Window → Claude Panel.**
+
+> Requires the [Claude Code CLI](https://claude.com/code) on your PATH, signed in once.
+> Tested on **Unity 6000.7.1f1** LTS (headless live build, 2026-12-19); also passes on 6000.6.8f1; built on 6000.5.1f1.
+
+## Local-model mode (Window → Unity Local MCP Panel)
+
+A second window that needs no Claude CLI and no bridge: it talks straight to a local
+OpenAI-compatible server (default Strata / llama.cpp at `http://127.0.0.1:8080/v1`) with tool
+calls, like `blender/addon_local`. Layout follows the ComfyUI MCP panel: title + status pill,
+quick-action chips, chat with tool ticks, composer with the model name. The **local** button in
+the Claude window opens it too.
+
+| Tool | Does |
+|---|---|
+| `get_scene` | Hierarchy with components, selection, console counts |
+| `create_object` | cube / sphere / plane / cylinder / capsule / quad / empty / lights / camera, with transform and colour |
+| `modify_object` | transform, rename, parent, show/hide, colour, add component, set `Component.member` values, delete (all undoable) |
+| `run_csharp` | A C# snippet compiled **out of process** by Unity's own bundled compiler, loaded from bytes: no domain reload, nothing written to Assets |
+| `menu_item` | Any editor menu item |
+| `look` | Scene view (or Game view) as a JPEG sent back to the model; with no Scene view open (batch mode) an overview camera frames the scene |
+| `read_console` | Errors / warnings / logs |
+
+Settings (⚙ in the panel, stored in `EditorPrefs`): server URL, **let the model think** (off by
+default: `chat_template_kwargs.enable_thinking=false`), **allow system access** (off: `run_csharp`
+refuses process, network and file-deletion code).
+
+Headless end-to-end test (no window opens; needs a GPU, so not `-nographics`):
+
+```sh
+Unity.exe -batchmode -projectPath <project> -executeMethod ClaudePanel.LocalAgentSmoke.Run \
+  -mcpPrompt "add a lit cube on a plane and look" -logFile smoke.log
+```
+
+It writes `<project>/SmokeOut/report.json` (per-round tokens and timings, every tool call, the
+scene afterwards) and the `look` images.
+
+### Long builds (shared agent-core)
+
+The local-model loop follows `shared/agent-core` and the fixes in its `LESSONS.md`, so it behaves like the three.js
+panel's:
+
+- **Context presets:** Small 16K, **Medium 64K (the default)**, Large 112K, or Max (the server's whole window),
+  chosen in settings and never more than the server's own window. The ring shows the share of the chosen budget.
+- **Auto-compaction at 75% of the budget.** First a side request asks the model to rewrite its progress note with
+  every finished stage ticked. Then the history is replaced by the system prompt plus one message with the
+  original request, the note, the scene hierarchy (depth 2) and the last 3 tool results, and the run carries on.
+  The chat shows "Compacted the conversation, continuing from stage N of M."
+- **Progress note:** a `progress` tool, the shared `progress_rule` in the system prompt, and a reminder every
+  6 rounds without an update. The note survives domain reloads and is saved to `Temp/ClaudePanel/progress.md`.
+- **Replies cut off at the output limit:** the limit is up to 12,288 tokens, never more than the room left in the
+  budget. A llama.cpp 500 "Failed to parse tool call" is recovered up to 3 times: the model is told to split its
+  work.
+- **Repeat-error guard:** from the 2nd identical failure the result tells the model to try another way; at 6 the
+  panel stops the turn and says why. C# compile errors quote the failing line, e.g.
+  `(line 2: island.transform.Rotatee(0, 5, 0);)`.
+- **Stage-stall guard** (shared LESSONS 10): this counts the rounds since the progress note last gained a new `[x]`.
+  At 25 rounds the model is told to try a simpler way or accept the stage. At 50 the panel stops the turn and asks
+  you how to go on. Rewording the note doesn't reset the count, and a note with no stages is ignored. This catches
+  a model that hits many *different* errors on one stage, which the repeat-error guard never sees.
+- **Brief additions:** the shared `split_rule` (code calls under ~150 lines); game UI stays in the Game view; cameras in the open
+  (a one-colour look means the camera is inside something).
+
+All wording, including the cut-off, same-error, reminder, refresh and stop messages, comes from `prompts.json`, with `{name}` placeholders filled as `fillText()` in `compact.mjs` does. It is read from `shared/agent-core/` when the repo sits next to the package, else the copy
+in `Editor/AgentCore/prompts.json` (keep the two the same). The round cap is 150, as a backstop.
+
+### Profiles measured on this PC
+
+If `shared/agent-core/model-profiles.json` exists, the settings (gear) list each model under **Tuned for this
+PC**. Each row shows the model's measured speed and the video memory left for the viewport. Where the speed was
+measured with long prompts, the row shows the 16K figure, because agent prompts run 8-15K tokens. A model that
+is still being tuned says so, and the port shows a green dot when a model answers there. Picking a row points
+the panel at that model's port and its context size, as in the three.js panel. With a profile picked, the
+Context chips show the measured speed for each size.
+
+The panel reads the shared preset sizes from the file, and Max still means the server's whole window. The file
+is re-read whenever the settings open. The panel looks for it in these places, in order:
+
+- the folder in `CMCP_AGENT_CORE`;
+- the repo's `shared/agent-core`;
+- `Documents\local-agent-panels\shared\agent-core`, then `Documents\claude-agent-panels\shared\agent-core`.
+
+The panel never reads the machine paths in `model-profiles.local.json`, and it does not start a model: use the
+start scripts. For tests, `-mcpProfile <id>` on `LocalAgentSmoke.Run` picks a profile, and the old settings are
+put back on exit.
+
+### Cloud backend: Claude (no GPU use)
+
+In the panel's settings (click the status pill), **Agent backend** switches between the **Local model** and
+**Claude**. With Claude, the panel starts Claude Code (`claude -p`, your own subscription, found on PATH) and
+points it at this editor's tools through a local MCP endpoint (`UnityMcpServer`, `http://127.0.0.1:8793+/mcp`,
+a bearer token per editor session, bound to 127.0.0.1 only). Claude gets exactly the 7 tools above and nothing
+else: no shell, no file edits, no web (`--strict-mcp-config`, `--disallowedTools`). Steps show as the same cards,
+follow-ups resume the same Claude session, and `look` images reach Claude as MCP image content.
+
+Why: a visible editor and a local model compete for one GPU (MEASURED here: 11–18 tok/s with windowed Unity up,
+against 111–166 headless). A cloud agent leaves the GPU to Unity.
+
+Any MCP client can use the same endpoint; Qwen Code, Codex or Gemini CLI could be added as further backends.
+
+**Consent card.** The first time you pick Claude, the panel asks first and doesn't switch until you answer. The card
+follows the shared spec in `shared/agent-core/README.md`, with the shared wording from `prompts.json`. It says that
+your prompts, scene data and screenshots leave this computer, and that Claude uses your plan's usage limits, with no
+charge per build. It also sets out what to expect from a cloud model compared with a local one.
+
+The buttons are **Use Claude** and **Stay local**. Your answer is stored in this user's EditorPrefs, never in the
+project, as `{ provider, choice, at }`. **Cloud consent…** in settings shows the card again so you can change it.
+
+A Claude run with no "use" record never starts, even if a script switched the backend. Every Claude run writes the
+record as `consent` in its results. When Claude declines something, the panel records that plainly as `refused`,
+in Claude's own words, and never works around it.
+
+Headless test: add `-mcpBackend claude` to the test command above. The previous backend is restored on exit. Add
+`-mcpConsent use|stay|none` to set a test consent record, which is also put back on exit.
+
+### Viewport + build server (for the ComfyUI agent panel)
+
+`UnityFrameServer` starts with the package on **`127.0.0.1:9886`**. It lets the ComfyUI agent panel watch the
+Unity viewport and lets its agent build in the scene. (Blender uses 9876/9877 and Unreal 9887.)
+
+| Route | Returns |
+|---|---|
+| `GET /status` | `{"online":true,"app":"unity","version":"6000.7.1f1","view":"scene","throttled":false,"graphics":true,"port":9886}` |
+| `GET /frame.jpg?w=960&view=scene\|game` | A JPEG of the Scene view camera (the default) or the Game camera. Width defaults to 960 (160–1920); height follows the camera. `X-View` says which camera was used (`game` when no Scene view is open). Frames are cached 150 ms. |
+| `GET /ops` | The build operations with their JSON argument schemas: `get_scene`, `create_object`, `modify_object` (move, rotate, scale, colour, rename, parent, add component, set properties, delete), `read_console` |
+| `POST /op` `{"op":"create_object","args":{...}}` | `{ok, result, summary, error?}`. An unknown op gets 400. |
+| `POST /look` `{"view":"scene"}` | `{ok, image: base64 JPEG 768x432, scene: one-line summary}` |
+| `POST /select` `{"names":["Roof","Door"]}` | Selects the objects and frames them in the Scene view, then returns `{ok, image, missing:[...]}` |
+
+The ops are the panel's own build tools, minus `run_csharp` and `menu_item`: there is no code evaluation. Scene
+changes go through Unity's Undo, so Ctrl+Z reverts them. Work runs on the main thread.
+
+Safety:
+- The server listens on 127.0.0.1 only, and the `Host` header must be `127.0.0.1:<port>` or `localhost:<port>`.
+- Any `Origin` other than `http://127.0.0.1:8188` or `http://localhost:8188` gets 403. CORS preflight is answered
+  for those two.
+- A POST with no `Origin` (curl, scripts) must send `X-CMCP-Token: <token>`. The token is random, made at each
+  start and written to `%LOCALAPPDATA%\cmcp\unity-frame-token.txt`.
+- `Cache-Control: no-store` on every reply.
+
+Notes:
+- **Port:** set the env var `CMCP_UNITY_FRAME_PORT`, or the EditorPrefs int `ClaudePanel.FramePort`, before the
+  editor starts. If the port is taken, the server logs one line and stays off.
+- **Unfocused editor:** Unity slows its update loop in the background, and frames and ops slow with it. Set
+  *Preferences → General → Interaction Mode* to **No Throttling**. `/status` shows `"throttled":true` while
+  updates are slow. A frame that takes more than 3 s returns the last cached frame, with the header `X-Stale: 1`.
+- **`-nographics` editors:** `/status` shows `"graphics":false`, and frames and looks fail cleanly (503).
+
+## Configuration
+
+| Setting | Default | Where |
+|---|---|---|
+| Bridge URL | `http://127.0.0.1:8791` | `EditorPrefs` → `ClaudePanel.Url` |
+| Listen on/off | on | the panel's **listen** toggle |
+| Exchange folder | `~/ClaudeExchange` | `$CLAUDE_EXCHANGE` |
+
+## Three deliberate design decisions
+
+**1. There is no C# eval, on purpose.** Unity has no scripting eval, and the workarounds (emit
+a script → force a domain reload → invoke by reflection) cost a 3–5 s stall and risk wedging
+the project. Instead the agent **writes real `.cs` files** with its own file tools and calls
+`unity_refresh`. Every change is a reviewable file on disk, not an invisible mutation.
+(The local-model mode is the exception: a small local model is far better at a short snippet than
+at a write-file / recompile / read-console loop, so its `run_csharp` compiles out of process,
+which avoids the reload stall described above.)
+
+**2. It is an isolated assembly.** `ClaudePanel.Editor.asmdef` is Editor-only,
+`autoReferenced: false`, with **zero references**. It cannot participate in — or violate — your
+project's assembly graph, and it deletes cleanly in one folder.
+
+**3. The console is mirrored to a ring buffer + `SessionState`.** Unity's console is not
+readable from script, and a recompile reloads the app domain and wipes all static state — so
+without persistence the compile errors you most need are the one thing that never survives.
+
+## Things worth knowing
+
+Found by running it.
+
+- **Unity throttles `EditorApplication.update` in the background.** A poll started just before
+  the editor loses focus can never complete, which used to leave the poller permanently wedged.
+  There is now a 45-second watchdog that aborts the stalled request and recovers — but if the
+  editor is unfocused for a long time, expect latency, not instant replies.
+- **The panel does not need to be open** to serve tool calls; `ClaudeBridge` is
+  `[InitializeOnLoad]`. The window is just the chat surface.
+- **Safe Mode blocks everything.** If the project has any compile error, Unity loads a subset
+  of assemblies and this panel will not run. Fix the error first.
+- **A bad package can put you there** — glTFast 6.19.0 references `LitMaterialExport` under
+  `#if UNITY_SHADER_GRAPH` while the class itself is gated `#if USING_URP || USING_HDRP`. With
+  Shader Graph present but URP absent, that is an instant Safe Mode.
+
+## Limitations
+
+- No conversation continuity — each message is a fresh agent session.
+- No interrupt that reaches the agent; stopping halts the stream, not the CLI process.
+- Young software, exercised on one project.
+
+MIT.

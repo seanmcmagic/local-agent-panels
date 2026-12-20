@@ -1,0 +1,172 @@
+{
+ "request": "Spawn a cube on a floor and look.",
+ "model": "qwen4-35b-a3b-gsq-rco-iq3_xxs",
+ "online": true,
+ "wall_s": 11.78,
+ "run": {
+  "request": "Spawn a cube on a floor and look.",
+  "rounds": [
+   {
+    "model_s": 0.45,
+    "usage": {
+     "prompt_tokens": 1255,
+     "completion_tokens": 15,
+     "total_tokens": 1270,
+     "prompt_tokens_details": {
+      "cached_tokens": 1250
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "tools": [
+     {
+      "name": "list_actors",
+      "args": {},
+      "s": 0.0,
+      "result": "3 actors in level 'live_1797546874': - Sun [DirectionalLight] loc=(0,0,600) rot(p,y,r)=(-45,35,0) scale=(2.50,2.50,2.50) - SkyLight [SkyLight] loc=(0,0,400) rot(p,y,r)=(0,0,0) scale=(1.00,1.00,1.00) - SkyAtmosphere [SkyAtmosphere] loc=(0,0,0) rot(p,y,r)=(0,0,0) scale=(1.00,1.00,1.00)"
+     }
+    ]
+   },
+   {
+    "model_s": 4.14,
+    "usage": {
+     "prompt_tokens": 1443,
+     "completion_tokens": 186,
+     "total_tokens": 1629,
+     "prompt_tokens_details": {
+      "cached_tokens": 1269
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "tools": [
+     {
+      "name": "spawn_actor",
+      "args": {
+       "kind": "plane",
+       "label": "Floor",
+       "location": [
+        0,
+        0,
+        0
+       ],
+       "scale": [
+        20,
+        20,
+        1
+       ],
+       "color": [
+        0.5,
+        0.5,
+        0.5
+       ]
+      },
+      "s": 0.02,
+      "result": "spawned Floor [StaticMeshActor] loc=(0,0,0) rot(p,y,r)=(0,0,0) scale=(20.00,20.00,1.00) mesh=/Engine/BasicShapes/Plane"
+     },
+     {
+      "name": "spawn_actor",
+      "args": {
+       "kind": "cube",
+       "label": "Cube",
+       "location": [
+        0,
+        0,
+        50
+       ],
+       "color": [
+        1,
+        0.2,
+        0.2
+       ]
+      },
+      "s": 0.01,
+      "result": "spawned Cube [StaticMeshActor] loc=(0,0,50) rot(p,y,r)=(0,0,0) scale=(1.00,1.00,1.00) mesh=/Engine/BasicShapes/Cube"
+     }
+    ]
+   },
+   {
+    "model_s": 2.1,
+    "usage": {
+     "prompt_tokens": 1754,
+     "completion_tokens": 14,
+     "total_tokens": 1768,
+     "prompt_tokens_details": {
+      "cached_tokens": 1628
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "tools": [
+     {
+      "name": "look",
+      "args": {},
+      "s": 0.11,
+      "result": "Image attached in the next message. camera: framed"
+     }
+    ]
+   },
+   {
+    "model_s": 4.93,
+    "usage": {
+     "prompt_tokens": 2023,
+     "completion_tokens": 38,
+     "total_tokens": 2061,
+     "prompt_tokens_details": {
+      "cached_tokens": 1767
+     },
+     "completion_tokens_details": {
+      "reasoning_tokens": 0
+     }
+    },
+    "tools": []
+   }
+  ],
+  "total_s": 11.75,
+  "ok": true
+ },
+ "final_actors": "5 actors in level 'live_1797546874':\n- Sun [DirectionalLight] loc=(0,0,600) rot(p,y,r)=(-45,35,0) scale=(2.50,2.50,2.50)\n- SkyLight [SkyLight] loc=(0,0,400) rot(p,y,r)=(0,0,0) scale=(1.00,1.00,1.00)\n- SkyAtmosphere [SkyAtmosphere] loc=(0,0,0) rot(p,y,r)=(0,0,0) scale=(1.00,1.00,1.00)\n- Floor [StaticMeshActor] loc=(0,0,0) rot(p,y,r)=(0,0,0) scale=(20.00,20.00,1.00) mesh=/Engine/BasicShapes/Plane\n- Cube [StaticMeshActor] loc=(0,0,50) rot(p,y,r)=(0,0,0) scale=(1.00,1.00,1.00) mesh=/Engine/BasicShapes/Cube",
+ "transcript": [
+  {
+   "t": 1797546874.67,
+   "kind": "you",
+   "text": "Spawn a cube on a floor and look.",
+   "image": ""
+  },
+  {
+   "t": 1797546875.12,
+   "kind": "tool",
+   "text": "Read the level \u2013 3 actors in level 'live_1797546874':",
+   "image": ""
+  },
+  {
+   "t": 1797546879.28,
+   "kind": "tool",
+   "text": "Spawned Floor [StaticMeshActor] loc=(0,0,0) rot(p,y,r)=(0,0,0) scale=(20.00,20.00,1.00) m\u2026",
+   "image": ""
+  },
+  {
+   "t": 1797546879.29,
+   "kind": "tool",
+   "text": "Spawned Cube [StaticMeshActor] loc=(0,0,50) rot(p,y,r)=(0,0,0) scale=(1.00,1.00,1.00) mes\u2026",
+   "image": ""
+  },
+  {
+   "t": 1797546881.49,
+   "kind": "image",
+   "text": "Looked at the level (camera: framed)",
+   "image": "C:\\ue59build\\LPScratch\\Saved\\LocalAgentPanel\\look_143441_01.png"
+  },
+  {
+   "t": 1797546886.42,
+   "kind": "agent",
+   "text": "Done. I spawned a large grey floor and a red cube resting on it at the center. The level already had sun, sky light, and atmosphere, so it was lit properly.",
+   "image": ""
+  }
+ ],
+ "panel_messages": "[\r\n\t{\r\n\t\t\"kind\": \"you\",\r\n\t\t\"text\": \"Spawn a cube on a floor and look.\",\r\n\t\t\"image\": \"\"\r\n\t},\r\n\t{\r\n\t\t\"kind\": \"tool\",\r\n\t\t\"text\": \"Read the level \u2013 3 actors in level 'live_1797546874':\",\r\n\t\t\"image\": \"\"\r\n\t},\r\n\t{\r\n\t\t\"kind\": \"tool\",\r\n\t\t\"text\": \"Spawned Floor [StaticMeshActor] loc=(0,0,0) rot(p,y,r)=(0,0,0) scale=(20.00,20.00,1.00) m\u2026\",\r\n\t\t\"image\": \"\"\r\n\t},\r\n\t{\r\n\t\t\"kind\": \"tool\",\r\n\t\t\"text\": \"Spawned Cube [StaticMeshActor] loc=(0,0,50) rot(p,y,r)=(0,0,0) scale=(1.00,1.00,1.00) mes\u2026\",\r\n\t\t\"image\": \"\"\r\n\t},\r\n\t{\r\n\t\t\"kind\": \"image\",\r\n\t\t\"text\": \"Looked at the level (camera: framed)\",\r\n\t\t\"image\": \"C:\\\\ue59build\\\\LPScratch\\\\Saved\\\\LocalAgentPanel\\\\look_143441_01.png\"\r\n\t},\r\n\t{\r\n\t\t\"kind\": \"agent\",\r\n\t\t\"text\": \"Done. I spawned a large grey floor and a red cube resting on it at the center. The level already had sun, sky light, and atmosphere, so it was lit properly.\",\r\n\t\t\"image\": \"\"\r\n\t}\r\n]",
+ "render_panel": false
+}

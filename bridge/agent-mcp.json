@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "web-rig": {
+      "command": "node",
+      "args": ["./server.mjs"],
+      "env": {
+        "WEBRIG_PORT": "8791",
+        "WEBRIG_AGENT_CHILD": "1"
+      }
+    }
+  }
+}

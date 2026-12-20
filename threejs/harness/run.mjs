@@ -1,0 +1,309 @@
+#!/usr/bin/env node
+// Headless build-from-descriptor run. Zero dependencies (Node 22+ for the global WebSocket).
+//
+//   node harness/run.mjs --descriptor harness/descriptors/table-and-mug.txt
+//   node harness/run.mjs --descriptor "Build a snowman" --base http://127.0.0.1:8080/v1
+//   node harness/run.mjs --mock [empty|picker]  (no model: the scripted demo, the empty chat or the picker)
+//   node harness/run.mjs --page exports/my-game.html [--keys w,space --wait 4]  (smoke-test an exported game)
+//
+// Starts the panel server on a free port, opens the panel in headless Chrome (software GL, so
+// the browser never takes GPU memory from the model), lets the model build, and writes to
+// out/<stamp>-<slug>/:  render.png (framed final view), panel.png (the whole page with the chat),
+// scene.json (three.js scene.toJSON()), summary.json (objects with world boxes),
+// log.json (every model round and tool call, timings, server info), console.txt.
+//
+// Options: --descriptor <file or text>  --out <dir>  --base <url>  --model <id>  --thinking
+//          --rounds <n>  --vision auto|on|off  --timeout <minutes, default 20>  --chrome <path>
+//          --size <w>x<h> (viewport, default 1400x860)  --gpu (use the GPU for WebGL)
+//          --label <text> (model name shown in the panel)  --credit <text> (line in the viewport corner)
+//          --demo (watch mode: types the prompt, objects grow in, camera follows, slow orbit at the end)
+//          --context small|medium|large|max|<tokens> (working budget; auto-compacts at 75%)
+//          --record (writes demo.mp4 of the whole page; needs ffmpeg on PATH or FFMPEG=<path>)
+
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawn, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { createServer, listen, addJob } from '../server.mjs';
+
+const HERE = path.dirname( fileURLToPath( import.meta.url ) );
+const ROOT = path.resolve( HERE, '..' );
+
+function args() {
+
+	const a = process.argv.slice( 2 ), o = {};
+	for ( let i = 0; i < a.length; i ++ ) {
+
+		if ( ! a[ i ].startsWith( '--' ) ) continue;
+		const k = a[ i ].slice( 2 );
+		const v = a[ i + 1 ] && ! a[ i + 1 ].startsWith( '--' ) ? a[ ++ i ] : true;
+		o[ k ] = v;
+
+	}
+
+	return o;
+
+}
+
+function findChrome( given ) {
+
+	const c = [ given, process.env.CHROME_PATH,
+		process.platform === 'win32' && path.join( process.env.PROGRAMFILES || 'C:\\Program Files', 'Google/Chrome/Application/chrome.exe' ),
+		process.platform === 'win32' && path.join( process.env[ 'PROGRAMFILES(X86)' ] || 'C:\\Program Files (x86)', 'Google/Chrome/Application/chrome.exe' ),
+		process.platform === 'win32' && path.join( process.env.LOCALAPPDATA || '', 'Google/Chrome/Application/chrome.exe' ),
+		process.platform === 'win32' && path.join( process.env[ 'PROGRAMFILES(X86)' ] || 'C:\\Program Files (x86)', 'Microsoft/Edge/Application/msedge.exe' ),
+		process.platform === 'darwin' && '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+		'/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser' ].filter( Boolean );
+	const hit = c.find( ( p ) => { try { return fs.statSync( p ).isFile(); } catch { return false; } } );
+	if ( ! hit ) throw new Error( 'Chrome not found: pass --chrome <path> or set CHROME_PATH' );
+	return hit;
+
+}
+
+const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
+
+/** Minimal Chrome DevTools Protocol client over the page's WebSocket. */
+async function cdpConnect( userDir, timeoutMs = 20000 ) {
+
+	const portFile = path.join( userDir, 'DevToolsActivePort' );
+	const t0 = Date.now();
+	while ( ! fs.existsSync( portFile ) ) { if ( Date.now() - t0 > timeoutMs ) throw new Error( 'Chrome did not start' ); await sleep( 100 ); }
+	const port = fs.readFileSync( portFile, 'utf8' ).split( '\n' )[ 0 ].trim();
+	let page;
+	while ( ! page ) {
+
+		const list = await fetch( `http://127.0.0.1:${ port }/json/list` ).then( ( r ) => r.json() ).catch( () => [] );
+		page = list.find( ( t ) => t.type === 'page' );
+		if ( ! page ) { if ( Date.now() - t0 > timeoutMs ) throw new Error( 'no page target' ); await sleep( 100 ); }
+
+	}
+
+	const ws = new WebSocket( page.webSocketDebuggerUrl );
+	await new Promise( ( res, rej ) => { ws.onopen = res; ws.onerror = rej; } );
+	let id = 0;
+	const pending = new Map(), listeners = [];
+	ws.onmessage = ( ev ) => {
+
+		const m = JSON.parse( ev.data );
+		if ( m.id && pending.has( m.id ) ) { const p = pending.get( m.id ); pending.delete( m.id ); m.error ? p.rej( new Error( m.error.message ) ) : p.res( m.result ); } else for ( const l of listeners ) l( m );
+
+	};
+	return {
+		send: ( method, params = {} ) => new Promise( ( res, rej ) => { const i = ++ id; pending.set( i, { res, rej } ); ws.send( JSON.stringify( { id: i, method, params } ) ); } ),
+		on: ( fn ) => listeners.push( fn ),
+		close: () => ws.close(),
+	};
+
+}
+
+function killTree( pid ) {
+
+	try {
+
+		if ( process.platform === 'win32' ) execFileSync( 'taskkill', [ '/T', '/F', '/PID', String( pid ) ], { stdio: 'ignore' } );
+		else process.kill( - pid, 'SIGKILL' );
+
+	} catch { /* already gone */ }
+
+}
+
+const dataUrlToBuf = ( u ) => Buffer.from( u.slice( u.indexOf( ',' ) + 1 ), 'base64' );
+
+async function main() {
+
+	const o = args();
+	const mock = !! o.mock, page = typeof o.page === 'string' ? o.page : null;
+	let descriptor = '';
+	if ( ! mock && ! page ) {
+
+		if ( ! o.descriptor ) throw new Error( 'pass --descriptor <file or text> (or --mock)' );
+		descriptor = fs.existsSync( o.descriptor ) ? fs.readFileSync( o.descriptor, 'utf8' ).trim() : String( o.descriptor );
+
+	}
+
+	const slug = page ? 'page-' + path.basename( page ).replace( /\.\w+$/, '' ) : mock ? 'mock' : ( fs.existsSync( o.descriptor ) ? path.basename( o.descriptor ).replace( /\.\w+$/, '' ) : descriptor.toLowerCase().replace( /[^a-z0-9]+/g, '-' ).slice( 0, 40 ) );
+	const stamp = new Date().toISOString().replace( /[:.]/g, '-' ).slice( 0, 19 );
+	const out = path.resolve( o.out || path.join( ROOT, 'out', `${ stamp }-${ slug }` ) );
+	fs.mkdirSync( out, { recursive: true } );
+
+	const settings = {};
+	if ( o.base ) settings.base = o.base;
+	if ( o.model ) settings.model = o.model;
+	if ( o.thinking ) settings.thinking = true;
+	if ( o.rounds ) settings.rounds = + o.rounds;
+	if ( o.vision ) settings.vision = o.vision;
+	if ( typeof o.label === 'string' ) settings.label = o.label;
+	if ( typeof o.credit === 'string' ) settings.credit = o.credit;
+	if ( o.context ) settings.contextPreset = String( o.context );
+	if ( o.demo ) settings.demo = { introMs: 2500, typeMs: + o[ 'type-ms' ] || 28, outroMs: 7000 };
+
+	const server = createServer();
+	const port = await listen( server, 0 );
+	const id = `${ stamp }-${ Math.random().toString( 36 ).slice( 2, 8 ) }`;
+	const result = mock || page ? null : addJob( id, descriptor, settings );
+	const mockKind = [ 'empty', 'picker' ].includes( o.mock ) ? o.mock : '1';
+	const url = page ? ( /^https?:/.test( page ) ? page : 'file:///' + path.resolve( page ).replace( /\\/g, '/' ) )
+		: `http://127.0.0.1:${ port }/?${ mock ? 'mock=' + mockKind : 'job=' + encodeURIComponent( id ) }`;
+
+	const [ w, h ] = String( o.size || '1400x860' ).split( 'x' ).map( Number );
+	const userDir = fs.mkdtempSync( path.join( os.tmpdir(), 'threejs-panel-chrome-' ) );
+	const chromeArgs = [
+		'--headless=new', `--user-data-dir=${ userDir }`, '--remote-debugging-port=0', `--window-size=${ w },${ h }`,
+		'--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--hide-scrollbars',
+		'--disable-background-timer-throttling', '--disable-renderer-backgrounding',
+		...( o.gpu ? [] : [ '--use-angle=swiftshader', '--enable-unsafe-swiftshader' ] ),
+		'about:blank',
+	];
+	const chrome = spawn( findChrome( o.chrome ), chromeArgs, { stdio: 'ignore', detached: process.platform !== 'win32' } );
+	const consoleLines = [];
+	const framesDir = path.join( out, 'frames' ), frames = [];
+	const t0 = Date.now();
+	let res = null, failure = null;
+
+	try {
+
+		const cdp = await cdpConnect( userDir );
+		cdp.on( ( m ) => {
+
+			if ( m.method === 'Runtime.consoleAPICalled' ) consoleLines.push( `[${ m.params.type }] ` + m.params.args.map( ( a ) => a.value ?? a.description ?? '' ).join( ' ' ) );
+			if ( m.method === 'Runtime.exceptionThrown' ) consoleLines.push( '[exception] ' + ( m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text ) );
+
+		} );
+		await cdp.send( 'Runtime.enable' );
+		// The window size is not the viewport size in headless Chrome: pin the viewport exactly.
+		await cdp.send( 'Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false } );
+		if ( o.record ) {
+
+			// Frames arrive only when the page repaints; each carries its own timestamp.
+			fs.mkdirSync( framesDir, { recursive: true } );
+			cdp.on( ( m ) => {
+
+				if ( m.method !== 'Page.screencastFrame' ) return;
+				const f = path.join( framesDir, String( frames.length ).padStart( 6, '0' ) + '.jpg' );
+				fs.writeFileSync( f, Buffer.from( m.params.data, 'base64' ) );
+				frames.push( { f, t: m.params.metadata.timestamp } );
+				cdp.send( 'Page.screencastFrameAck', { sessionId: m.params.sessionId } ).catch( () => {} );
+
+			} );
+			await cdp.send( 'Page.enable' );
+			await cdp.send( 'Page.startScreencast', { format: 'jpeg', quality: 85, maxWidth: w, maxHeight: h, everyNthFrame: 1 } );
+
+		}
+
+		await cdp.send( 'Page.navigate', { url } );
+
+		if ( page ) {
+
+			await sleep( ( + o.wait || 4 ) * 1000 );
+			for ( const k of String( o.keys || '' ).split( ',' ).filter( Boolean ) ) {
+
+				await cdp.send( 'Input.dispatchKeyEvent', { type: 'keyDown', key: k === 'space' ? ' ' : k } );
+				await sleep( 800 );
+				await cdp.send( 'Input.dispatchKeyEvent', { type: 'keyUp', key: k === 'space' ? ' ' : k } );
+
+			}
+
+			res = { ok: ! consoleLines.some( ( l ) => /^\[(error|exception)/.test( l ) ) };
+
+		} else if ( mock ) {
+
+			// The scripted demo needs a few seconds (fonts, PMREM, tool steps).
+			for ( let i = 0; i < 100; i ++ ) {
+
+				const r = await cdp.send( 'Runtime.evaluate', { expression: mockKind === 'picker' ? "!!document.querySelector('.model-pop .modelrow')" : mockKind === 'empty' ? "!!document.querySelector('.example')" : "!!document.querySelector('.bubble.agent')", returnByValue: true } );
+				if ( r.result.value ) break;
+				await sleep( 200 );
+
+			}
+
+			await sleep( 800 );
+			const r = await cdp.send( 'Runtime.evaluate', { expression: 'JSON.stringify(window.panel.export())', returnByValue: true } );
+			res = { ok: true, ...JSON.parse( r.result.value ) };
+
+		} else {
+
+			const minutes = + ( o.timeout || 20 );
+			res = await Promise.race( [ result, sleep( minutes * 60000 ).then( () => null ) ] );
+			if ( ! res ) {
+
+				failure = `timed out after ${ minutes } min`;
+				const r = await cdp.send( 'Runtime.evaluate', { expression: 'window.panel.agent.stop(); JSON.stringify(window.panel.export())', returnByValue: true } );
+				res = { ok: false, error: failure, ...JSON.parse( r.result.value ) };
+
+			}
+
+		}
+
+		await sleep( 300 );
+		if ( o.record ) await cdp.send( 'Page.stopScreencast' ).catch( () => {} );
+		const shot = await cdp.send( 'Page.captureScreenshot', { format: 'png' } );
+		fs.writeFileSync( path.join( out, 'panel.png' ), Buffer.from( shot.data, 'base64' ) );
+		cdp.close();
+
+	} catch ( e ) {
+
+		failure = String( e.stack || e );
+
+	} finally {
+
+		killTree( chrome.pid );
+		server.close();
+		await sleep( 300 );
+		try { fs.rmSync( userDir, { recursive: true, force: true } ); } catch { /* Chrome may still hold a file */ }
+
+	}
+
+	const wall = + ( ( Date.now() - t0 ) / 1000 ).toFixed( 1 );
+	if ( res && res.scene ) {
+
+		if ( res.screenshot ) fs.writeFileSync( path.join( out, 'render.png' ), dataUrlToBuf( res.screenshot ) );
+		fs.writeFileSync( path.join( out, 'scene.json' ), JSON.stringify( res.scene ) );
+		if ( res.progress ) fs.writeFileSync( path.join( out, 'progress.md' ), res.progress + '\n' );
+		fs.writeFileSync( path.join( out, 'summary.json' ), JSON.stringify( res.summary, null, 1 ) );
+		const toolCalls = ( res.log || [] ).flatMap( ( r ) => r.rounds.flatMap( ( x ) => x.tools ) );
+		fs.writeFileSync( path.join( out, 'log.json' ), JSON.stringify( {
+			descriptor, ok: res.ok, error: res.error || failure, wall_s: wall, three: res.three,
+			server: res.server, settings: res.settings, rounds: ( res.log || [] ).reduce( ( n, r ) => n + r.rounds.length, 0 ),
+			context: res.context, compactions: ( res.log || [] ).flatMap( ( r ) => r.compactions || [] ),
+			tool_calls: toolCalls.length, tool_errors: toolCalls.filter( ( t ) => /^Tool failed/.test( t.result ) ).length,
+			runs: res.log, messages: res.messages,
+		}, null, 1 ) );
+
+	}
+
+	if ( o.record && frames.length > 1 ) {
+
+		// Concat list with each frame's real duration, then a constant 30 fps H.264 file.
+		const lines = [];
+		for ( let i = 0; i < frames.length; i ++ ) {
+
+			const d = i + 1 < frames.length ? Math.max( 0.001, frames[ i + 1 ].t - frames[ i ].t ) : 1;
+			lines.push( `file '${ frames[ i ].f.replace( /\\/g, '/' ) }'`, `duration ${ d.toFixed( 4 ) }` );
+
+		}
+
+		lines.push( `file '${ frames.at( - 1 ).f.replace( /\\/g, '/' ) }'` );
+		const list = path.join( framesDir, 'list.txt' );
+		fs.writeFileSync( list, lines.join( '\n' ) + '\n' );
+		try {
+
+			execFileSync( process.env.FFMPEG || 'ffmpeg', [ '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', list,
+				'-vf', `fps=30,scale=${ w }:${ h }:flags=lanczos,format=yuv420p`, '-c:v', 'libx264', '-crf', '20', '-preset', 'medium', '-movflags', '+faststart',
+				path.join( out, 'demo.mp4' ) ], { stdio: 'inherit' } );
+			fs.rmSync( framesDir, { recursive: true, force: true } );
+
+		} catch ( e ) { console.error( 'ffmpeg failed; frames kept in ' + framesDir ); }
+
+	}
+
+	if ( descriptor ) fs.writeFileSync( path.join( out, 'descriptor.txt' ), descriptor + '\n' );
+	fs.writeFileSync( path.join( out, 'console.txt' ), consoleLines.join( '\n' ) + '\n' );
+	const n = res?.summary?.count ?? 0;
+	console.log( JSON.stringify( { ok: !! res?.ok && ! failure, out, wall_s: wall, objects: n, error: res?.error || failure || null } ) );
+	// exit explicitly: the page server and DevTools socket would otherwise keep the process (and a GPU lock) alive
+	process.exit( res?.ok && ! failure ? 0 : 1 );
+
+}
+
+main().catch( ( e ) => { console.error( e ); process.exit( 2 ); } );

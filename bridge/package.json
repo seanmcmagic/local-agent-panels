@@ -1,0 +1,11 @@
+{
+  "name": "claude-agent-bridge",
+  "version": "0.1.0",
+  "description": "One local bridge that gives Claude agents to Chrome, Blender and Unity. No dependencies.",
+  "type": "module",
+  "main": "server.mjs",
+  "bin": { "claude-agent-bridge": "server.mjs" },
+  "scripts": { "start": "node server.mjs" },
+  "license": "MIT",
+  "engines": { "node": ">=18" }
+}

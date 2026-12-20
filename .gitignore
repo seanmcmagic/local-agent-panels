@@ -1,0 +1,28 @@
+# secrets / runtime state — never commit
+.token
+tasks.json
+
+# runtime output
+out/
+research/
+ClaudeExchange/
+
+# unity
+unity/**/Library/
+unity/**/Temp/
+unity/**/Logs/
+unity/**/*.csproj
+unity/**/*.sln
+*.meta
+
+# node / os / editors
+node_modules/
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+# Claude Code approvals can hold secrets (2026-11-19)
+**/.claude/settings.local.json
+shared/agent-core/model-profiles.local.json

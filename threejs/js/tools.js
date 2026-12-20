@@ -1,0 +1,907 @@
+// The agent's tools: one registry table of { name, icon, description, parameters, run }.
+// The design follows the three.js tools in comfyui-mcp (panel_three_exec / panel_three_look):
+// the same scene-summary shape, `print()` inside code, and a picture back from `look`.
+// run(args) returns { text, image? }: `text` goes to the model as the tool result,
+// `image` (a data URL) is attached as a picture when the model can see images.
+
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { buildStandaloneHTML } from './export.js';
+
+const AsyncFunction = Object.getPrototypeOf( async function () {} ).constructor;
+const DEG = Math.PI / 180;
+const r3 = ( v ) => Math.round( v * 1000 ) / 1000;
+const vec = ( v ) => v.toArray().map( r3 );
+
+const vec3 = { type: 'array', items: { type: 'number' }, minItems: 3, maxItems: 3 };
+const SHAPES = [ 'box', 'sphere', 'cylinder', 'cone', 'plane', 'torus', 'capsule', 'group' ];
+const human = ( n ) => String( n || '' ).replace( /[_-]+/g, ' ' ).trim();
+const LIGHTS = [ 'point_light', 'spot_light', 'directional_light', 'ambient_light', 'hemisphere_light' ];
+
+const MATERIAL_PROPS = {
+	color: { type: 'string', description: 'CSS colour: "#c0392b", "red", "rgb(200,40,40)".' },
+	roughness: { type: 'number', description: '0 = mirror-smooth, 1 = matte (default 0.6).' },
+	metalness: { type: 'number', description: '0 = plastic/wood/stone, 1 = metal (default 0).' },
+	emissive: { type: 'string', description: 'Glow colour, e.g. "#ffcc66" for a lamp shade.' },
+	emissive_intensity: { type: 'number' },
+	opacity: { type: 'number', description: '1 = solid; below 1 turns on transparency (glass ~0.3).' },
+};
+
+// ------------------------------------------------------------------ helpers
+
+function isHelper( o ) {
+
+	for ( let p = o; p; p = p.parent ) if ( p.userData?.helper || p.userData?.lightTarget ) return true;
+	return false;
+
+}
+
+function findByName( vp, name ) {
+
+	let hit = null;
+	vp.scene.traverse( ( o ) => {
+
+		if ( ! hit && o.name === name && ! isHelper( o ) && o !== vp.scene ) hit = o;
+
+	} );
+	return hit;
+
+}
+
+function requireObject( vp, name ) {
+
+	const o = findByName( vp, name );
+	if ( ! o ) {
+
+		const names = [];
+		vp.scene.traverse( ( c ) => { if ( c !== vp.scene && c.name && ! isHelper( c ) ) names.push( c.name ); } );
+		throw new Error( `No object named "${ name }". Existing names: ${ names.slice( 0, 60 ).join( ', ' ) || '(none: the scene is empty)' }` );
+
+	}
+
+	return o;
+
+}
+
+function sizeArray( size, n, defaults ) {
+
+	const a = Array.isArray( size ) ? size : ( size == null ? [] : [ size ] );
+	return defaults.map( ( d, i ) => ( Number.isFinite( +a[ i ] ) && i < n ? +a[ i ] : d ) );
+
+}
+
+function makeGeometry( type, size ) {
+
+	switch ( type ) {
+
+		case 'box': { const [ w, h, d ] = sizeArray( size, 3, [ 1, 1, 1 ] ); return new THREE.BoxGeometry( w, h, d ); }
+		case 'sphere': { const [ r ] = sizeArray( size, 1, [ 0.5 ] ); return new THREE.SphereGeometry( r, 48, 24 ); }
+		case 'cylinder': { const [ r, h, r2 ] = sizeArray( size, 3, [ 0.5, 1, NaN ] ); return new THREE.CylinderGeometry( r, Number.isFinite( r2 ) ? r2 : r, h, 40 ); }
+		case 'cone': { const [ r, h ] = sizeArray( size, 2, [ 0.5, 1 ] ); return new THREE.ConeGeometry( r, h, 40 ); }
+		case 'plane': { const [ w, d ] = sizeArray( size, 2, [ 10, 10 ] ); const g = new THREE.PlaneGeometry( w, d ); g.rotateX( - Math.PI / 2 ); return g; }
+		case 'torus': { const [ r, t ] = sizeArray( size, 2, [ 0.5, 0.15 ] ); return new THREE.TorusGeometry( r, t, 24, 64 ); }
+		case 'capsule': { const [ r, l ] = sizeArray( size, 2, [ 0.3, 1 ] ); return new THREE.CapsuleGeometry( r, l, 8, 24 ); }
+		default: throw new Error( `Unknown shape "${ type }". Shapes: ${ SHAPES.join( ', ' ) }; lights: ${ LIGHTS.join( ', ' ) }.` );
+
+	}
+
+}
+
+function applyMaterial( mesh, a ) {
+
+	if ( ! mesh.isMesh ) return;
+	let m = mesh.material;
+	if ( ! m || ! m.isMeshStandardMaterial ) {
+
+		m = new THREE.MeshStandardMaterial( { color: 0xb8b8bc, roughness: 0.6 } );
+		mesh.material = m;
+
+	}
+
+	if ( a.color != null ) m.color.set( a.color );
+	if ( a.roughness != null ) m.roughness = +a.roughness;
+	if ( a.metalness != null ) m.metalness = +a.metalness;
+	if ( a.emissive != null ) m.emissive.set( a.emissive );
+	if ( a.emissive_intensity != null ) m.emissiveIntensity = +a.emissive_intensity;
+	if ( a.opacity != null ) { m.opacity = +a.opacity; m.transparent = m.opacity < 1; }
+	m.needsUpdate = true;
+
+}
+
+function makeLight( type, a ) {
+
+	const color = a.color ?? '#ffffff';
+	let l;
+	switch ( type ) {
+
+		case 'point_light': l = new THREE.PointLight( color, a.intensity ?? 20, a.distance ?? 0 ); break;
+		case 'spot_light': l = new THREE.SpotLight( color, a.intensity ?? 40, a.distance ?? 0, ( a.angle ?? 35 ) * DEG, 0.3 ); break;
+		case 'directional_light': l = new THREE.DirectionalLight( color, a.intensity ?? 2.5 ); break;
+		case 'ambient_light': l = new THREE.AmbientLight( color, a.intensity ?? 0.4 ); break;
+		case 'hemisphere_light': l = new THREE.HemisphereLight( color, a.ground_color ?? '#444444', a.intensity ?? 1 ); break;
+
+	}
+
+	if ( l.shadow && type !== 'point_light' ) {
+
+		l.castShadow = true;
+		l.shadow.mapSize.set( 2048, 2048 );
+		if ( l.isDirectionalLight ) Object.assign( l.shadow.camera, { left: - 12, right: 12, top: 12, bottom: - 12, far: 60 } );
+
+	}
+
+	return l;
+
+}
+
+function applyTransform( o, a ) {
+
+	if ( a.position ) o.position.fromArray( a.position.map( Number ) );
+	if ( a.rotation ) o.rotation.set( ...a.rotation.map( ( d ) => + d * DEG ) );
+	if ( a.scale != null ) {
+
+		const s = Array.isArray( a.scale ) ? a.scale.map( Number ) : [ + a.scale, + a.scale, + a.scale ];
+		o.scale.fromArray( s );
+
+	}
+
+	if ( a.target && ( o.isDirectionalLight || o.isSpotLight ) ) {
+
+		o.target.position.fromArray( a.target.map( Number ) );
+		o.target.updateMatrixWorld();
+
+	}
+
+}
+
+/** Move o vertically so its lowest point rests on y = 0 (or on top of `onTop`). */
+function dropTo( o, floorY = 0 ) {
+
+	o.updateWorldMatrix( true, true );
+	const box = new THREE.Box3().setFromObject( o );
+	if ( box.isEmpty() ) return;
+	o.position.y += floorY - box.min.y;
+
+}
+
+function worldBox( o ) {
+
+	const b = new THREE.Box3().setFromObject( o );
+	return b.isEmpty() ? null : { min: vec( b.min ), max: vec( b.max ) };
+
+}
+
+function describe( o, vp ) {
+
+	const d = { name: o.name || '(unnamed)', type: o.type };
+	if ( o.userData.shape ) d.shape = o.userData.shape;
+	if ( o.userData.source ) d.source = o.userData.source;
+	d.position = vec( o.position );
+	if ( o.rotation.x || o.rotation.y || o.rotation.z ) d.rotation_deg = [ o.rotation.x, o.rotation.y, o.rotation.z ].map( ( r ) => Math.round( r / DEG * 10 ) / 10 );
+	if ( o.scale.x !== 1 || o.scale.y !== 1 || o.scale.z !== 1 ) d.scale = vec( o.scale );
+	if ( o.parent && o.parent !== vp.scene ) d.parent = o.parent.name || o.parent.uuid;
+	if ( o.isMesh ) {
+
+		const b = worldBox( o );
+		if ( b ) d.world_box = b;
+		const m = o.material;
+		if ( m?.color ) d.color = '#' + m.color.getHexString();
+		if ( m?.metalness ) d.metalness = r3( m.metalness );
+		if ( m?.opacity != null && m.opacity < 1 ) d.opacity = r3( m.opacity );
+
+	} else if ( o.isLight ) {
+
+		d.color = '#' + o.color.getHexString();
+		d.intensity = r3( o.intensity );
+
+	} else if ( o.children.length ) {
+
+		const b = worldBox( o );
+		if ( b ) d.world_box = b;
+
+	}
+
+	if ( ! o.visible ) d.visible = false;
+	return d;
+
+}
+
+export function sceneSummary( vp, limit = 200 ) {
+
+	vp.finishPops?.();
+	const objects = [];
+	let total = 0;
+	vp.scene.traverse( ( o ) => {
+
+		if ( o === vp.scene || isHelper( o ) ) return;
+		// Inside a loaded model, list only the root: its meshes are parts, not scene objects.
+		for ( let p = o.parent; p && p !== vp.scene; p = p.parent ) if ( p.userData.source ) return;
+		total ++;
+		if ( objects.length < limit ) objects.push( describe( o, vp ) );
+
+	} );
+	return { count: total, listed: objects.length, units: 'metres, Y up, rotation in degrees', objects };
+
+}
+
+function cameraPose( vp ) {
+
+	return { position: vec( vp.camera.position ), target: vec( vp.controls.target ), fov: vp.camera.fov };
+
+}
+
+// ------------------------------------------------------------------- tools
+
+/** Run JavaScript with the same scope run_js gives the model. */
+export async function runCode( vp, code, print = ( ...a ) => console.log( ...a ) ) {
+
+	const byName = ( n ) => findByName( vp, n );
+	// One game object per viewport, so values a script stores on it (game.score, game.state) are visible to
+	// every later script, playtest watch and the exported game.
+	const game = vp.gameApi ??= {
+		get playing() { return vp.game.playing; },
+		key: ( k ) => vp.game.keys.has( String( k ).toLowerCase() ),
+		onPlay: ( f ) => { vp.game.playFns.add( f ); return () => vp.game.playFns.delete( f ); },
+		onStop: ( f ) => { vp.game.stopFns.add( f ); return () => vp.game.stopFns.delete( f ); },
+		get ui() { return gameUI(); },
+		scripts: () => [ ...vp.game.scripts.keys() ],
+		source: ( name ) => vp.game.scripts.get( name ) ?? null,
+		// Save (or replace) a game script from code, e.g. after editing game.source(name). Same effect as
+		// run_js with script: the old callbacks are dropped and every script runs again.
+		saveScript: async ( name, code ) => {
+
+			vp.game.scripts.set( String( name ), String( code ?? '' ) );
+			vp.resetCallbacks();
+			for ( const [ n, c ] of vp.game.scripts ) {
+
+				try { await runCode( vp, c ); } catch ( e ) { throw new Error( `script "${ n }" failed after saving: ${ e.message || e }` ); }
+
+			}
+
+			return `saved script "${ name }"`;
+
+		},
+	};
+	const src = String( code || '' );
+	try {
+
+		const fn = new AsyncFunction( 'scene', 'THREE', 'camera', 'renderer', 'controls', 'byName', 'print', 'onFrame', 'game', src );
+		return await fn( vp.scene, THREE, vp.camera, vp.renderer, vp.controls, byName, print, ( f ) => vp.onFrame( f ), game );
+
+	} catch ( e ) {
+
+		// Say which line failed, so the model fixes it instead of re-sending the same code.
+		const m = String( e?.stack || '' ).match( /<anonymous>:(\d+):(\d+)/ );
+		const n = m ? + m[ 1 ] - 2 : 0;
+		const line = n > 0 ? src.split( '\n' )[ n - 1 ] : null;
+		if ( line != null && e instanceof Error ) e.message += ` (line ${ n }: ${ line.trim().slice( 0, 160 ) })`;
+		throw e;
+
+	}
+
+}
+
+/** Re-run the saved game scripts in order (after undo or loading a scene). */
+export async function runScripts( vp ) {
+
+	for ( const [ name, code ] of vp.game.scripts ) {
+
+		try { await runCode( vp, code ); } catch ( e ) { console.error( `script "${ name }" failed: ${ e.message || e }` ); }
+
+	}
+
+}
+
+// Elements the page had before any game script ran: anything added to <body> later is the game's HUD.
+const BASE_BODY = typeof document !== 'undefined' ? new Set( document.body.children ) : new Set();
+// The game's HUD and menus live inside the viewport, never over the chat column: scripts get `game.ui`, and anything
+// they add straight to <body> is moved into it (fixed positions then count from the viewport, see .view in panel.css).
+function gameUI() {
+
+	let el = document.getElementById( 'gameUI' );
+	if ( ! el ) { el = document.createElement( 'div' ); el.id = 'gameUI'; ( document.getElementById( 'view' ) || document.body ).append( el ); }
+	return el;
+
+}
+
+if ( typeof document !== 'undefined' && document.getElementById( 'view' ) ) new MutationObserver( ( list ) => {
+
+	for ( const m of list ) for ( const n of m.addedNodes ) if ( n.nodeType === 1 && ! BASE_BODY.has( n ) && n.tagName !== 'SCRIPT' && ! n.dataset?.panel ) gameUI().append( n );
+
+} ).observe( document.body, { childList: true } );
+const KEY_NAMES = { space: ' ', spacebar: ' ', esc: 'Escape', escape: 'Escape', enter: 'Enter', shift: 'Shift', ctrl: 'Control', tab: 'Tab',
+	arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+const keyName = ( k ) => KEY_NAMES[ String( k ).toLowerCase() ] || String( k );
+function fireKey( type, key ) {
+
+	const code = key === ' ' ? 'Space' : key.length === 1 ? ( /\d/.test( key ) ? 'Digit' + key : 'Key' + key.toUpperCase() ) : key;
+	window.dispatchEvent( new KeyboardEvent( type, { key, code, bubbles: true } ) );
+	document.dispatchEvent( new KeyboardEvent( type, { key, code, bubbles: true } ) );
+
+}
+
+function hudText() {
+
+	const parts = [];
+	for ( const el of [ ...document.body.children, ...gameUI().children ] ) if ( ! BASE_BODY.has( el ) && el.tagName !== 'SCRIPT' && el.id !== 'gameUI' ) {
+
+		const t = ( el.innerText || '' ).replace( /\s+/g, ' ' ).trim();
+		if ( t ) parts.push( t );
+
+	}
+
+	return parts.join( ' | ' ).slice( 0, 400 );
+
+}
+
+async function tileImages( urls, w = 384, h = 240, cols = 4 ) {
+
+	const rows = Math.ceil( urls.length / cols );
+	const c = document.createElement( 'canvas' );
+	c.width = w * Math.min( cols, urls.length ); c.height = h * rows;
+	const g = c.getContext( '2d' );
+	g.fillStyle = '#000'; g.fillRect( 0, 0, c.width, c.height );
+	for ( let i = 0; i < urls.length; i ++ ) {
+
+		const img = new Image(); img.src = urls[ i ]; await img.decode();
+		const x = ( i % cols ) * w, y = Math.floor( i / cols ) * h;
+		g.drawImage( img, x, y, w, h );
+		g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect( x, y, 26, 20 );
+		g.fillStyle = '#fff'; g.font = 'bold 14px sans-serif'; g.fillText( String( i + 1 ), x + 7, y + 15 );
+
+	}
+
+	return c.toDataURL( 'image/jpeg', 0.8 );
+
+}
+
+export function buildTools( vp, opts = {} ) {
+
+	const modelBase = opts.modelBase || 'models/';
+	const loader = new GLTFLoader();
+	const consoleLines = opts.consoleLines || [];
+	let skillIndex = null;
+	const skills = async () => skillIndex ??= ( await fetch( '/api/skills' ).then( ( r ) => r.json() ).catch( () => ( { skills: [] } ) ) ).skills;
+
+	async function loadModel( a ) {
+
+		const list = await fetch( modelBase + 'index.json' ).then( ( r ) => r.ok ? r.json() : { files: [] } ).catch( () => ( { files: [] } ) );
+		if ( ! a.file ) return { text: JSON.stringify( { files: list.files, note: list.files.length ? 'Pass one of these as file.' : 'The models folder is empty: build from shapes instead.' } ) };
+		const file = String( a.file ).replace( /\\/g, '/' );
+		if ( ! list.files.includes( file ) ) throw new Error( `"${ file }" is not in the models folder. Available: ${ list.files.join( ', ' ) || '(none)' }` );
+		const name = a.name || file.replace( /\.(glb|gltf)$/i, '' ).split( '/' ).pop();
+		if ( findByName( vp, name ) ) throw new Error( `An object named "${ name }" already exists; pass a different name.` );
+		const gltf = await loader.loadAsync( modelBase + file.split( '/' ).map( encodeURIComponent ).join( '/' ) );
+		const root = gltf.scene;
+		root.name = name;
+		root.userData.source = file;
+		root.traverse( ( c ) => { if ( c.isMesh ) { c.castShadow = true; c.receiveShadow = true; } } );
+		const size = a.model_size ?? ( Array.isArray( a.size ) ? a.size[ 0 ] : a.size );
+		if ( size ) {
+
+			const s = new THREE.Box3().setFromObject( root ).getSize( new THREE.Vector3() );
+			const ref = a.fit === 'height' ? s.y : Math.max( s.x, s.y, s.z );
+			if ( ref > 0 ) root.scale.multiplyScalar( size / ref );
+
+		}
+
+		applyTransform( root, { position: a.position, rotation: a.rotation } );
+		( a.parent ? requireObject( vp, a.parent ) : vp.scene ).add( root );
+		if ( a.on_ground !== false ) dropTo( root, a.position ? +a.position[ 1 ] : 0 );
+		if ( gltf.animations.length ) {
+
+			const mixer = new THREE.AnimationMixer( root );
+			mixer.clipAction( gltf.animations[ 0 ] ).play();
+			vp.mixers.add( mixer );
+
+		}
+
+		const text = JSON.stringify( { ok: true, added: describe( root, vp ), animations: gltf.animations.map( ( c ) => c.name ) } );
+		vp.added?.( root );
+		return { text };
+
+	}
+
+	const tools = [
+
+		{
+			name: 'get_scene',
+			icon: 'pi-list',
+			label: () => 'Looking at what is in the scene',
+			description: 'List every object in the scene: name, type, position, rotation (degrees), scale, colour, world bounding box (world_box min/max in metres), lights and their intensity. Call it first, and whenever you need exact names or sizes.',
+			parameters: { type: 'object', properties: {} },
+			run() {
+
+				return { text: JSON.stringify( sceneSummary( vp ) ) };
+
+			},
+		},
+
+		{
+			name: 'inspect_object',
+			icon: 'pi-search',
+			label: ( a ) => a.name ? `Taking a closer look at the ${ human( a.name ) }` : `Looking for "${ a.find || '' }"`,
+			description: 'Everything about one object by name: transform, world box, material settings, geometry parameters, light settings, children. Without a name, lists names containing `find`.',
+			parameters: {
+				type: 'object',
+				properties: {
+					name: { type: 'string' },
+					find: { type: 'string', description: 'Part of a name, to search when you do not know the exact one.' },
+				},
+			},
+			run( a ) {
+
+				if ( ! a.name ) {
+
+					const q = String( a.find || '' ).toLowerCase(), hits = [];
+					vp.scene.traverse( ( o ) => { if ( o !== vp.scene && ! isHelper( o ) && o.name.toLowerCase().includes( q ) ) hits.push( o.name ); } );
+					return { text: JSON.stringify( { matches: hits.slice( 0, 100 ) } ) };
+
+				}
+
+				vp.finishPops?.();
+				const o = requireObject( vp, a.name );
+				const d = describe( o, vp );
+				if ( o.isMesh ) {
+
+					const m = o.material;
+					d.geometry = { type: o.geometry.type, parameters: o.geometry.parameters };
+					d.material = { type: m.type, color: m.color && '#' + m.color.getHexString(), roughness: m.roughness, metalness: m.metalness,
+						emissive: m.emissive && '#' + m.emissive.getHexString(), emissive_intensity: m.emissiveIntensity, opacity: m.opacity, transparent: m.transparent };
+					d.shadows = { cast: o.castShadow, receive: o.receiveShadow };
+
+				}
+
+				if ( o.isLight ) {
+
+					if ( o.distance != null ) d.distance = o.distance;
+					if ( o.angle != null ) d.angle_deg = Math.round( o.angle / DEG );
+					if ( o.target ) d.target = vec( o.target.position );
+					d.cast_shadow = o.castShadow;
+
+				}
+
+				d.children = o.children.filter( ( c ) => ! isHelper( c ) ).map( ( c ) => c.name || c.type ).slice( 0, 50 );
+				return { text: JSON.stringify( d ) };
+
+			},
+		},
+
+		{
+			name: 'add_object',
+			icon: 'pi-plus-circle',
+			label: ( a ) => a.type === 'model' ? ( a.file ? `Placing the ${ human( a.name || a.file.replace( /\.\w+$/, '' ) ) } model` : 'Checking which models are available' )
+				: /light/.test( a.type || '' ) ? `Adding light: ${ human( a.name ) }` : `Adding the ${ human( a.name ) }`,
+			description: 'Add a primitive shape, an empty group, or a light. Units are metres, Y is up, the ground is y = 0. `position` is the CENTRE of the shape, so a 1 m box resting on the ground sits at y = 0.5; or set on_ground: true and the tool lowers it onto y = 0 for you. Sizes by type: box [width, height, depth]; sphere [radius]; cylinder [radius, height] (or [radiusTop, height, radiusBottom]); cone [radius, height]; plane [width, depth] (lies flat, for floors); torus [radius, tube]; capsule [radius, length]. Give every object a unique, descriptive name. Use parent to attach it to a group or object (position is then relative to the parent). type "model" places a GLB from the models folder (file; size = metres; no file lists them).',
+			parameters: {
+				type: 'object',
+				properties: {
+					type: { type: 'string', enum: [ ...SHAPES, ...LIGHTS, 'model' ] },
+					file: { type: 'string', description: 'type "model" only: a file from the models folder.' },
+					name: { type: 'string', description: 'Unique name, e.g. "table_top".' },
+					size: { type: 'array', items: { type: 'number' }, description: 'Dimensions in metres, by type (see the description).' },
+					position: { ...vec3, description: '[x, y, z] in metres.' },
+					rotation: { ...vec3, description: '[x, y, z] in degrees.' },
+					scale: { description: 'A number or [x, y, z].' },
+					on_ground: { type: 'boolean', description: 'Lower the object so its bottom touches y = 0.' },
+					parent: { type: 'string', description: 'Name of an existing object or group to attach to.' },
+					intensity: { type: 'number', description: 'Lights only. Defaults: directional 2.5, point 20, spot 40, ambient 0.4, hemisphere 1.' },
+					target: { ...vec3, description: 'Directional and spot lights: the point they aim at (default [0,0,0]).' },
+					...MATERIAL_PROPS,
+				},
+				required: [ 'type', 'name' ],
+			},
+			async run( a ) {
+
+				if ( ! a.name && a.type !== 'model' ) throw new Error( 'name is required.' );
+				if ( findByName( vp, a.name ) ) throw new Error( `An object named "${ a.name }" already exists. Pick a new name, or use modify_object to change it.` );
+				const type = String( a.type || '' ).toLowerCase();
+				if ( type === 'model' ) return loadModel( a );
+				let o;
+				if ( LIGHTS.includes( type ) ) {
+
+					o = makeLight( type, a );
+					if ( ! a.position && ! o.isAmbientLight && ! o.isHemisphereLight ) o.position.set( 5, 8, 4 );
+
+				} else if ( type === 'group' ) {
+
+					o = new THREE.Group();
+
+				} else {
+
+					o = new THREE.Mesh( makeGeometry( type, a.size ) );
+					o.castShadow = type !== 'plane';
+					o.receiveShadow = true;
+					applyMaterial( o, a );
+
+				}
+
+				o.name = a.name;
+				o.userData.shape = type;
+				applyTransform( o, a );
+				const parent = a.parent ? requireObject( vp, a.parent ) : vp.scene;
+				parent.add( o );
+				if ( o.target && ( o.isDirectionalLight || o.isSpotLight ) ) { o.target.userData.lightTarget = true; o.target.name = o.name + '_target'; vp.scene.add( o.target ); }
+				if ( a.on_ground ) dropTo( o );
+				const text = JSON.stringify( { ok: true, added: describe( o, vp ) } );
+				vp.added?.( o );
+				return { text };
+
+			},
+		},
+
+		{
+			name: 'modify_object',
+			icon: 'pi-arrows-alt',
+			label: ( a ) => a.remove ? `Removing the ${ human( a.name ) }` : a.position && Object.keys( a ).length <= 2 ? `Moving the ${ human( a.name ) }` : `Adjusting the ${ human( a.name ) }`,
+			description: 'Change an existing object by name: move (position), rotate (rotation, degrees), scale, resize a primitive (size, same format as add_object), recolour and other material settings, light intensity, visibility, rename (new_name), re-parent (parent), drop it onto the ground (on_ground), or delete it (remove: true). Only the fields you pass change.',
+			parameters: {
+				type: 'object',
+				properties: {
+					name: { type: 'string' },
+					position: vec3, rotation: { ...vec3, description: 'Degrees.' }, scale: { description: 'A number or [x, y, z].' },
+					size: { type: 'array', items: { type: 'number' } },
+					on_ground: { type: 'boolean' },
+					visible: { type: 'boolean' },
+					new_name: { type: 'string' },
+					parent: { type: 'string', description: 'New parent name, or "scene" for the top level.' },
+					intensity: { type: 'number' },
+					target: vec3,
+					remove: { type: 'boolean', description: 'Delete the object and its children.' },
+					...MATERIAL_PROPS,
+				},
+				required: [ 'name' ],
+			},
+			run( a ) {
+
+				vp.finishPops?.();
+				const o = requireObject( vp, a.name );
+				if ( a.remove ) {
+
+					o.removeFromParent();
+					o.traverse( ( c ) => { c.geometry?.dispose?.(); } );
+					return { text: JSON.stringify( { ok: true, removed: a.name } ) };
+
+				}
+
+				if ( a.size && o.isMesh && SHAPES.includes( o.userData.shape ) ) {
+
+					o.geometry.dispose();
+					o.geometry = makeGeometry( o.userData.shape, a.size );
+
+				}
+
+				applyTransform( o, a );
+				if ( o.isLight ) {
+
+					if ( a.color != null ) o.color.set( a.color );
+					if ( a.intensity != null ) o.intensity = +a.intensity;
+
+				} else {
+
+					o.traverse( ( c ) => applyMaterial( c, a ) );
+
+				}
+
+				if ( a.visible != null ) o.visible = !! a.visible;
+				if ( a.parent ) ( a.parent === 'scene' ? vp.scene : requireObject( vp, a.parent ) ).attach( o );
+				if ( a.new_name ) {
+
+					if ( findByName( vp, a.new_name ) ) throw new Error( `"${ a.new_name }" is taken.` );
+					o.name = a.new_name;
+
+				}
+
+				if ( a.on_ground ) dropTo( o );
+				return { text: JSON.stringify( { ok: true, now: describe( o, vp ) } ) };
+
+			},
+		},
+
+		{
+			name: 'run_js',
+			icon: 'pi-bolt',
+			label: ( a ) => { const m = String( a.code || '' ).match( /name\s*=\s*[`'"]([^`'"$]+)/ ); return m ? `Building the ${ human( m[ 1 ] ) } with code` : 'Building with code'; },
+			description: 'Escape hatch: run JavaScript in the page for anything the other tools cannot do (loops of many objects, custom geometry, fog, shadows, animation). In scope: `scene`, `THREE` (three.js r187), `camera`, `renderer`, `controls` (the orbit controls), `byName(name)`, `print(...)` to send text back, `onFrame((t, dt) => ...)` to animate, and `game` (game.playing, game.key("w"), game.onPlay(fn), game.onStop(fn), game.scripts() lists saved scripts, game.source(name) returns its code, await game.saveScript(name, code) saves an edited version) for play mode. Variables do not carry over between calls: find objects again with byName. Pass `script: "name"` to save the code as a game script: it is kept, re-run after undo, and included in the exported game, so a script must find its objects with byName and only create the ones that are missing. Same name = replace. Top-level await works; a returned value is printed. Batch a whole step into one call (but keep each call under about 150 lines: split a big game into several named scripts), set .name on every object you add, and print what you made. Units are metres, Y up.',
+			parameters: {
+				type: 'object',
+				properties: {
+					code: { type: 'string', description: 'JavaScript to run.' },
+					script: { type: 'string', description: 'Save as a game script with this name (gameplay, input, animation).' },
+				},
+				required: [ 'code' ],
+			},
+			async run( a ) {
+
+				const printed = [];
+				const print = ( ...v ) => printed.push( v.map( ( x ) => typeof x === 'string' ? x : JSON.stringify( x ) ).join( ' ' ) );
+				const before = new Set( vp.contentRoots() );
+				if ( a.script ) {
+
+					// Replacing a script: stop the old version's callbacks by re-running all scripts fresh.
+					const had = vp.game.scripts.has( a.script );
+					vp.game.scripts.set( a.script, String( a.code || '' ) );
+					if ( had ) { vp.resetCallbacks(); for ( const [ n, c ] of vp.game.scripts ) if ( n !== a.script ) await runCode( vp, c ); }
+
+				}
+
+				const result = await runCode( vp, a.code, print );
+				for ( const o of vp.contentRoots() ) if ( ! before.has( o ) ) vp.added?.( o );
+				if ( result !== undefined ) print( result );
+				const sum = sceneSummary( vp, 0 );
+				return { text: JSON.stringify( { ok: true, printed: printed.join( '\n' ).slice( 0, 4000 ), object_count: sum.count, saved_as: a.script || undefined, scripts: [ ...vp.game.scripts.keys() ] } ) };
+
+			},
+		},
+
+		{
+			name: 'look',
+			icon: 'pi-eye',
+			label: () => 'Checking how it looks',
+			description: 'Take a picture of the scene to check your work. By default the camera frames everything you built. Returns the camera pose and each object\'s world bounding box as text, plus the image when the model can see images. Call it before you say you are done.',
+			parameters: {
+				type: 'object',
+				properties: {
+					frame: { type: 'boolean', description: 'Frame every object (default true). False keeps the current camera.' },
+					camera_position: { ...vec3, description: 'Optional: put the camera here (metres).' },
+					camera_target: { ...vec3, description: 'Optional: point the camera at this point.' },
+				},
+			},
+			run( a ) {
+
+				if ( a.camera_position || a.camera_target ) {
+
+					if ( a.camera_position ) vp.camera.position.fromArray( a.camera_position.map( Number ) );
+					if ( a.camera_target ) vp.controls.target.fromArray( a.camera_target.map( Number ) );
+					vp.controls.update();
+
+				} else if ( a.frame !== false ) vp.frame();
+
+				const image = vp.capture( { width: opts.lookWidth || 896, height: opts.lookHeight || 560 } );
+				const objs = sceneSummary( vp ).objects.map( ( o ) => ( { name: o.name, world_box: o.world_box, color: o.color } ) ).filter( ( o ) => o.world_box );
+				const backdrop = a.frame !== false && ! a.camera_position && ! a.camera_target ? vp.backdrops?.() || [] : [];
+				const note = backdrop.length ? { framing: `left ${ backdrop.join( ', ' ) } out of the framing: it wraps around the scene like a sky, so the camera stays inside it` } : {};
+				return { text: JSON.stringify( { camera: cameraPose( vp ), ...note, objects: objs } ), image };
+
+			},
+		},
+
+		{
+			name: 'game',
+			icon: 'pi-play',
+			label: ( a ) => ( { play: 'Pressing play', stop: 'Stopping play mode', press: `Playtesting: pressing ${ ( a.keys || [] ).join( ' + ' ) || 'keys' }`, playtest: `Playing the game (${ ( a.steps || [] ).length } moves)`, live: 'Starting to play the game', act: `Playing: ${ a.move?.note || ( a.move?.keys || a.keys || [] ).join( ' + ' ) || ( a.move?.click || a.click ? 'click' : a.move?.look || a.look ? 'looking around' : 'waiting' ) }`, export: 'Exporting the game' } )[ a.action ] || 'Play mode',
+			description: 'Play mode and export. play: start the game (game.playing = true, game.onPlay callbacks run, orbit controls off). press: while playing, hold keys for `seconds`, then get a picture back. playtest: PLAY YOUR OWN GAME like a player: a list of moves (keys, clicks, mouse-look, waits); you get one strip of numbered pictures (one after each move), your `watch` values after each move, the on-screen HUD text, console errors and frames per second. Use it after every gameplay stage to check that controls, goals and scoring really work, then fix what you saw. live + act: really PLAY it, move by move: live shows the current frame (game time freezes while you think), each act runs one move and shows the next frame with your watch values and the HUD. Use it to play a level, find a bug, or check that it is fun. stop ends it. stop: leave play mode. export: save the scene plus all game scripts as one standalone HTML file that runs offline; returns its link.',
+			parameters: {
+				type: 'object',
+				properties: {
+					action: { type: 'string', enum: [ 'play', 'stop', 'press', 'playtest', 'live', 'act', 'export' ] },
+					move: { type: 'object', description: 'act: one move, same form as a playtest step, e.g. {"keys":["w"],"seconds":0.5} or {"click":[0.5,0.4]} or {"look":[-150,0]}.' },
+					steps: { type: 'array', description: 'playtest: up to 8 moves, played in order. Each: { "keys": ["w","space"], "seconds": 1 } holds keys; { "click": [0.5, 0.5] } clicks at that point of the view (0 to 1); { "look": [dx, dy] } moves the mouse by pixels (mouse-look); { "wait": 1 } just waits. Add "note" to say what you expect.', items: { type: 'object' } },
+					watch: { type: 'array', items: { type: 'string' }, description: 'playtest: JavaScript expressions read after every move, e.g. "byName(\'player\').position.y", "game.score". Same scope as run_js.' },
+					keys: { type: 'array', items: { type: 'string' }, description: 'press: key names, e.g. "w", "a", "space", "shift", "e", "arrowup".' },
+					seconds: { type: 'number', description: 'press: how long to hold them (default 1, max 10).' },
+					title: { type: 'string', description: 'export: the game title (also the file name).' },
+				},
+				required: [ 'action' ],
+			},
+			async run( a ) {
+
+				const state = () => ( { playing: vp.game.playing, scripts: [ ...vp.game.scripts.keys() ] } );
+				if ( a.action === 'play' ) { vp.play( true ); return { text: JSON.stringify( { ok: true, ...state() } ) }; }
+				if ( a.action === 'stop' ) { vp.play( false ); return { text: JSON.stringify( { ok: true, ...state() } ) }; }
+				if ( a.action === 'press' ) {
+
+					if ( ! vp.game.playing ) vp.play( true );
+					const names = { space: ' ', spacebar: ' ', esc: 'Escape', escape: 'Escape', enter: 'Enter', shift: 'Shift', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
+					const keys = ( a.keys || [] ).map( ( k ) => names[ String( k ).toLowerCase() ] || String( k ) );
+					const fire = ( type, key ) => window.dispatchEvent( new KeyboardEvent( type, { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, bubbles: true } ) );
+					const n0 = consoleLines.length;
+					for ( const k of keys ) fire( 'keydown', k );
+					await new Promise( ( r ) => setTimeout( r, Math.min( 10, Math.max( 0.1, + a.seconds || 1 ) ) * 1000 ) );
+					for ( const k of keys ) fire( 'keyup', k );
+					const image = vp.capture( { width: opts.lookWidth || 896, height: opts.lookHeight || 560 } );
+					return { text: JSON.stringify( { ok: true, ...state(), held: keys, new_console: consoleLines.slice( n0 ).slice( - 15 ) } ), image };
+
+				}
+
+				const canvas = vp.renderer.domElement;
+				const watch = ( Array.isArray( a.watch ) ? a.watch : a.action === 'act' ? vp.liveWatch || [] : [] ).slice( 0, 6 );
+				if ( a.action === 'live' ) vp.liveWatch = watch;
+				const read = async () => {
+
+					const out = {};
+					for ( const ex of watch ) {
+
+						try {
+
+							let v = await runCode( vp, 'return (' + ex + ')' );
+							if ( v && typeof v === 'object' && 'x' in v && 'y' in v ) v = [ v.x, v.y, v.z ].filter( ( n ) => n !== undefined ).map( ( n ) => + Number( n ).toFixed( 2 ) );
+							out[ ex ] = v === undefined ? 'undefined' : typeof v === 'number' ? + v.toFixed( 3 ) : v;
+
+						} catch ( e ) { out[ ex ] = 'error: ' + ( e.message || e ); }
+
+					}
+
+					return out;
+
+				};
+				const mouse = ( type, x, y, extra = {} ) => {
+
+					const r = canvas.getBoundingClientRect();
+					const init = { clientX: r.left + x * r.width, clientY: r.top + y * r.height, bubbles: true, button: 0, buttons: type === 'mouseup' || type === 'pointerup' ? 0 : 1, ...extra };
+					const E = type.startsWith( 'pointer' ) ? PointerEvent : MouseEvent;
+					canvas.dispatchEvent( new E( type, init ) ); document.dispatchEvent( new E( type, init ) );
+
+				};
+				// one move: keys held for `seconds`, a click, mouse-look or a wait; returns what happened during it
+				const doMove = async ( st = {} ) => {
+
+					const c0 = consoleLines.length;
+					let fps = 0, running = true;
+					const count = () => { if ( running ) { fps ++; requestAnimationFrame( count ); } };
+					requestAnimationFrame( count );
+					const t0 = performance.now();
+					if ( st.click ) {
+
+						const [ x, y ] = st.click;
+						for ( const t of [ 'pointerdown', 'mousedown' ] ) mouse( t, x, y );
+						await new Promise( ( r ) => setTimeout( r, 80 ) );
+						for ( const t of [ 'pointerup', 'mouseup', 'click' ] ) mouse( t, x, y );
+
+					}
+
+					if ( st.look ) {
+
+						const [ dx, dy ] = st.look, n = 10;
+						for ( let k = 0; k < n; k ++ ) { mouse( 'pointermove', 0.5, 0.5, { movementX: dx / n, movementY: dy / n, buttons: 0 } ); mouse( 'mousemove', 0.5, 0.5, { movementX: dx / n, movementY: dy / n, buttons: 0 } ); await new Promise( ( r ) => setTimeout( r, 16 ) ); }
+
+					}
+
+					const keys = ( st.keys || [] ).map( keyName );
+					for ( const k of keys ) fireKey( 'keydown', k );
+					const secs = Math.min( 5, Math.max( 0.1, + ( st.seconds ?? st.wait ?? ( keys.length ? 1 : 0.3 ) ) ) );
+					await new Promise( ( r ) => setTimeout( r, secs * 1000 ) );
+					for ( const k of keys ) fireKey( 'keyup', k );
+					running = false;
+					const s = ( performance.now() - t0 ) / 1000;
+					return { what: st.note || [ keys.length ? 'hold ' + keys.join( '+' ) + ' ' + secs + 's' : '', st.click ? 'click ' + st.click : '', st.look ? 'look ' + st.look : '', ! keys.length && ! st.click && ! st.look ? 'wait ' + secs + 's' : '' ].filter( Boolean ).join( ', ' ),
+						fps: Math.round( fps / s ), errors: consoleLines.slice( c0 ).filter( ( l ) => /^\[(error|warn)\]/.test( l ) ).slice( - 3 ) };
+
+				};
+
+				// Live play: the model looks, decides and acts one move at a time; game time is frozen while it thinks.
+				if ( a.action === 'live' ) {
+
+					if ( ! vp.game.playing ) vp.play( true );
+					vp.game.frozen = true;
+					const image = vp.capture( { width: 768, height: 480 } );
+					return { text: JSON.stringify( { ok: true, live: true, note: 'Game time is frozen while you think. Send one move at a time with action "act"; stop ends live play.', values: await read(), hud: hudText() } ), image };
+
+				}
+
+				if ( a.action === 'act' ) {
+
+					if ( ! vp.game.playing ) vp.play( true );
+					const st = a.move || { keys: a.keys, seconds: a.seconds, click: a.click, look: a.look, wait: a.wait, note: a.note };
+					vp.game.frozen = false;
+					let m;
+					try { m = await doMove( st ); } finally { vp.game.frozen = true; }
+					const image = vp.capture( { width: 768, height: 480 } );
+					return { text: JSON.stringify( { ok: true, ...m, values: await read(), hud: hudText() } ), image };
+
+				}
+
+				if ( a.action === 'playtest' ) {
+
+					if ( ! vp.game.playing ) vp.play( true );
+					const steps = ( Array.isArray( a.steps ) ? a.steps : [] ).slice( 0, 8 );
+					if ( ! steps.length ) throw new Error( 'playtest needs steps, e.g. [{"keys":["w"],"seconds":2},{"keys":["space"],"seconds":0.5}]' );
+					const n0 = consoleLines.length;
+					const log = [ { step: 0, what: 'start', values: await read(), hud: hudText() } ];
+					const frames = [];
+					for ( let i = 0; i < steps.length; i ++ ) {
+
+						const m = await doMove( steps[ i ] || {} );
+						frames.push( vp.capture( { width: 384, height: 240 } ) );
+						log.push( { step: i + 1, what: m.what, values: await read(), hud: hudText(), fps: m.fps, errors: m.errors } );
+
+					}
+
+					// drop repeated HUD text to keep the result short
+					for ( let i = log.length - 1; i > 0; i -- ) if ( log[ i ].hud === log[ i - 1 ].hud ) delete log[ i ].hud;
+					const image = await tileImages( frames );
+					return { text: JSON.stringify( { ok: true, playing: vp.game.playing, moves: log, all_errors: consoleLines.slice( n0 ).filter( ( l ) => /^\[error\]/.test( l ) ).slice( - 6 ), picture: 'one numbered frame per move, left to right, top to bottom' } ), image };
+
+				}
+
+				if ( a.action === 'export' ) {
+
+					const title = a.title || 'three.js game';
+					const html = await buildStandaloneHTML( vp, { title } );
+					const r = await fetch( '/api/export?name=' + encodeURIComponent( title ), { method: 'POST', headers: { 'Content-Type': 'text/html' }, body: html } ).then( ( x ) => x.json() );
+					if ( ! r.ok ) throw new Error( r.error || 'export failed' );
+					return { text: JSON.stringify( { ok: true, file: r.file, url: r.url, bytes: html.length, scripts: state().scripts } ) };
+
+				}
+
+				throw new Error( 'action must be play, stop, press or export' );
+
+			},
+		},
+
+		{
+			name: 'docs',
+			icon: 'pi-book',
+			label: ( a ) => a.name ? `Reading the three.js docs: ${ a.name }` : `Searching the three.js docs for "${ a.query || '' }"`,
+			description: 'The official three.js r187 documentation. Pass query (words) to find pages, then name (e.g. "LatheGeometry") to read one page; add focus (a property or topic) to see just that part. Use it whenever you are unsure of a class, a constructor argument or a property. Pages for node/TSL classes (names with Node, NodeMaterial, TSL:) need the WebGPU renderer, which this viewport does not use yet.',
+			parameters: { type: 'object', properties: {
+				query: { type: 'string', description: 'What to look for, e.g. "rounded box", "spotlight shadow", "instanced mesh".' },
+				name: { type: 'string', description: 'A page name from a search result.' },
+				focus: { type: 'string', description: 'Optional: a property or topic inside the page.' },
+			} },
+			async run( a ) {
+
+				const u = a.name ? `/api/docs?name=${ encodeURIComponent( a.name ) }&focus=${ encodeURIComponent( a.focus || '' ) }` : `/api/docs?q=${ encodeURIComponent( a.query || '' ) }`;
+				const r = await ( await fetch( u ) ).json();
+				return { text: r.text ? `three.js r187 docs: ${ r.name }\n\n${ r.text }` : JSON.stringify( r ) };
+
+			},
+		},
+
+		{
+			name: 'progress',
+			icon: 'pi-list-check',
+			label: () => 'Updating the build plan',
+			description: 'Replace your progress note (markdown): the goal, stages with [x] done / [ ] not done, the current stage, known bugs, key object and script names. Keep it short. It is what you continue from if the conversation is compacted.',
+			parameters: { type: 'object', properties: { text: { type: 'string', description: 'The whole note.' } }, required: [ 'text' ] },
+			run( a ) {
+
+				vp.progress = String( a.text || '' ).slice( 0, 8000 );
+				return { text: JSON.stringify( { ok: true, saved_chars: vp.progress.length } ) };
+
+			},
+		},
+
+		{
+			name: 'read_console',
+			icon: 'pi-info-circle',
+			label: () => 'Checking for errors',
+			description: 'The page console: errors and warnings (newest last), including errors thrown inside onFrame animations. Read it when something does not appear or an animation stops.',
+			parameters: { type: 'object', properties: { clear: { type: 'boolean', description: 'Empty the log after reading.' } } },
+			run( a ) {
+
+				const lines = consoleLines.slice( - 40 );
+				if ( a.clear ) consoleLines.length = 0;
+				return { text: lines.length ? lines.join( '\n' ) : '(no errors or warnings)' };
+
+			},
+		},
+
+		{
+			name: 'skill',
+			icon: 'pi-book',
+			label: ( a ) => `Reading the ${ human( a.name ) } guide`,
+			description: 'Load a guide from the skills index in your instructions (how-tos, recipes, the three.js API). Read the matching one before building something you are unsure about.',
+			parameters: { type: 'object', properties: { name: { type: 'string' } }, required: [ 'name' ] },
+			async run( a ) {
+
+				const list = await skills();
+				const k = list.find( ( x ) => x.name === a.name ) || list.find( ( x ) => x.name.includes( String( a.name || '' ).toLowerCase() ) );
+				if ( ! k ) throw new Error( `No skill "${ a.name }". Skills: ${ list.map( ( x ) => x.name ).join( ', ' ) }` );
+				const r = await fetch( '/api/skills/' + encodeURIComponent( k.name ) ).then( ( x ) => x.json() );
+				return { text: `# skill: ${ k.name }\n${ r.text }` };
+
+			},
+		},
+
+	];
+
+	return tools;
+
+}
+
+export function toolSchemas( tools ) {
+
+	return tools.map( ( t ) => ( { type: 'function', function: { name: t.name, description: t.description, parameters: t.parameters } } ) );
+
+}

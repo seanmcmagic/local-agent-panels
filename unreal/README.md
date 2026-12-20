@@ -1,0 +1,311 @@
+# Unreal Local MCP Panel for Unreal Engine 5.9
+
+(Plugin folder, module and classes keep the name `LocalAgentPanel`.)
+
+An **Unreal Local MCP Panel** tab inside the Unreal Editor that looks like the ComfyUI MCP panel and is driven by
+your **local** model (here Qwen 4 35B-A3B on Strata, `http://127.0.0.1:8080/v1`), through its
+OpenAI-compatible tool calls. Nothing leaves the PC. This is the Unreal sibling of
+`blender/addon_local/mcp_panel_local.py`, and it follows the same design.
+
+```
+Slate tab (C++, draws only)  <-- LocalAgentPanelLibrary -->  local_agent_panel.py (agent loop + tools)  --HTTP-->  Strata :8080
+   title + status pill            append_message / take_command        runs unreal.* on the game thread
+   chips, chat with ticks         set_busy / set_status                via a Slate post-tick pump
+   composer + model name
+```
+
+## Live re-run with the fixes (2026-12-19 night, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
+
+Same staged lighthouse brief, 9,000-token budget, headless with rendering (`tests/lighthouse_test.py`, LAP_TAG=run2).
+Tool log: `tests/results/lighthouse_2026-12-19_run2.json`. Final picture: `shots/lighthouse_2026-12-19_run2_final.png`.
+- **MEASURED, the stage-stall guard worked live:** it warned at rounds 35 and 83 and stopped the turn at round 108 with
+  "The model spent 50 rounds on stage 5 of 5 without finishing it...". 276 s, against 200 rounds and 652 s in the first run.
+- **MEASURED, the sky hint worked:** the model reused the existing SkyAtmosphere and built no sky sphere. The final frame shows the island,
+  the striped lighthouse with its lit lamp, the dock and the boat. The look note gave the camera position each time.
+- **Decode:** median 257 tok/s (n=92 rounds of 50+ tokens; p10 211, p90 314). 32,027 tokens generated, largest prompt 7,378, 0 cut-offs,
+  20 compactions, 23 tool errors. **VRAM:** peak 15,314 of 16,303 MiB with the editor rendering; no spill.
+- **Bug found and fixed:** no frame warning reached the model, although 7 of its 17 looks were black (MEASURED offline with the same rule).
+  Root cause: `unreal.Array` refuses a slice step (`Array: Slice step must be 1`, MEASURED), and the look tool swallowed the error.
+  Tried: copy to a list first (`_sample_colors`), and record any error in `STATE["look_errors"]` instead of hiding it.
+  Observed: `tests/look_checks_test.py` now checks sampling on a real `unreal.Array`: 7/7 after, and fails with the old code. The
+  in-editor warning text in a *rendering* editor is still not seen live.
+- **Still open:** the sunset stage. The model left the sun at pitch -45 (an afternoon sun) and its note said "all geometry renders as black
+  silhouettes" while the final frame was lit. It couldn't judge its own frames, which the fixed frame warning should help with.
+
+## Fixes from the lighthouse run (2026-12-19, no GPU)
+
+- **(a) Stage-stall guard**, in shared agent-core (`stage_stall`, LESSONS.md #10): after 25 rounds with no new `[x]` the model is
+  told to change approach; after 50 the panel stops the turn and asks you. Run results record `stage_stall` events.
+- **(b) Look warnings** (`Content/Python/lap_checks.py`, LESSONS.md #11): the look result now says where its camera is. It warns when
+  the frame is almost black or one flat colour, and when the camera is inside a mesh. A mesh 8x bigger than everything else
+  that wraps around the scene (a sky sphere) is left out of the framing.
+- **(c) Sky hint** in the system prompt: change the sun's angle and colour, leave SkyAtmosphere's rayleigh/mie scattering at their defaults,
+  and never build a sky out of a sphere around the scene. Correction to the run write-up below: the tool log shows the frames went
+  black after the scattering change (INFERRED), not because of the sun's pitch, and the final looks came from *outside* the sphere, not inside.
+- **MEASURED:** `python tests/replay_lighthouse_test.py` against the saved run gives 17 of 17. With `--before <old files>` it gives
+  1 of 17 (the one check that only confirms the saved data). The guard would have warned at round 37 and stopped at 62.
+  `tests/look_checks_test.py` (headless editor, run's meshes rebuilt) passes 5 of 5: camera 2,814 cm from the island, sphere marked as a backdrop.
+  It fails with the old panel code. `profiles_test` 12/12, `consent_test` 11/11, `agent_loop_test` 10/10.
+- **Not yet seen:** a live model run with these fixes (needs a GPU turn), and the frame sampling (`read_render_target`) in a
+  rendering editor. The pure check is tested on the saved PNGs; the in-editor readback isn't.
+
+## Live GPU build: staged lighthouse, squeezed budget (2026-12-19, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
+
+`tests/lighthouse_test.py`: the shared lighthouse brief split into 4 stages, context budget forced to 9,000 tokens, editor on the
+headless route with real rendering (`-RenderOffscreen -AllowCommandletRendering`). Every tool call with its arguments and result:
+`tests/results/lighthouse_2026-12-19.json`. Picture after stage 3: `shots/lighthouse_2026-12-19_stage3.png`.
+- **MEASURED:** it ran 200 rounds (the cap) in 652 s and did not finish. 65,057 tokens were generated. Decode speed per round, counting
+  rounds of 50 or more tokens (n=171): median 219 tok/s, p10 184, p90 281. The largest prompt was 7,947 tokens. 0 cut-offs.
+  Auto-compaction ran 30+ times, with the progress note kept each time. 42 tool errors.
+- **MEASURED, video memory:** 16,303 MiB on the card. Before the model: 2,287. Model loaded: 13,529, settling to 12,316 before the editor
+  started. Peak with the editor rendering offscreen: 14,174. No spill. GPU use was 84-89% near the end.
+- **What happened (MEASURED from the tool log):** stages 1-3 (island, striped lighthouse with a lit lamp, dock and boat) were done and
+  looked right by round 48, about 2 minutes in. Stage 4 (sunset) never finished. The model turned the sun almost flat (pitch -5), then at round 80
+  spawned a sky sphere at scale 500 around the camera. Every later look showed only the inside of that sphere, flat blue. It spent
+  about 120 rounds rebuilding the sphere's material and never removed the sphere. The final picture is black.
+- **Not caught:** the repeat-error guard (#2) needs the same error 6 times, but these errors were all different. The progress note
+  kept saying "stage 4, next step: ...", so stuck on one stage looked like progress.
+- **Viewport pause:** `viewport_paused` was false. There's no level viewport in a commandlet, so the pause has nothing to act on (INFERRED).
+  The with/without comparison (#7) still needs the windowed editor.
+- **Decode speed:** 219 tok/s here, against Main's 413 at 16K on a bare server. INFERRED cause: the offscreen editor rendering on the
+  same GPU (looks, shader compiles). Not separated yet.
+- **Next fixes (not built):** (a) a stage-stall guard: the same open stage for N rounds stops the run or asks the user; (b) `look` warns
+  when the camera is inside an actor's bounds; (c) stage 4 briefs say "use SkyAtmosphere and the sun's angle, not a sky sphere".
+
+## Model profiles tuned for this PC (2026-12-19)
+
+**Editor Preferences > Unreal Local MCP Panel > Model profile (tuned for this PC)** lists the models in
+`shared/agent-core/model-profiles.json` (measured on the RTX 5080 by Windows Main), plus "custom". The plugin ships a synced copy
+(`tools/sync_agent_core.py`, checked by `tests/agent_loop_test.py`). Start the model first (your model's own start script or command).
+- Picking one points **Server URL** at its port and sets **Context Size** to its preset (Muse: Large; the rest: Medium). Default: Qwen 4 SC117 on 8080.
+- Typing another Server URL switches the profile to "custom" and leaves Context Size alone. An unknown id becomes "custom".
+- Preset sizes come from the profile file's `presets_tokens` (Small 32K, Medium 64K, Large 128K; Max = the server's window), as in the three.js panel.
+- Every local run records `profile` and `context_preset` in its results.
+- The hook saves nothing itself: Editor Preferences saves what a person edits, and a script's change (a test's server) stays in memory (LESSONS.md #8).
+- 🪤 Fix record. Root cause: `settings()` read Context Size with `str(enum)`, which gives `"<LocalAgentContext.LARGE: 2>"`, parsed as
+  `"large: 2>"`. That isn't a preset id, so every size silently ran as Medium. Tried: read `.name`. Predicted: Large reads as `large`.
+  Observed (MEASURED, `tests/profiles_test.py`): before the fix the Muse check failed with `"large: 2>"`; after it, 12 of 12 pass, and all four
+  sizes read back by name. Model: Opus 5.5 in Claude Code. Domain: Unreal Python settings.
+- **MEASURED** (headless, no model calls): `profiles_test` 12/12, `consent_test` 11/11, `agent_loop_test` 10/10 (its exit code 1 is the
+  scratch project's existing "NewLevel: asset already exists" log line, not a failed check). The ini is unchanged afterwards.
+- **Not yet seen:** the drop-down in a windowed editor, and each profile's speed inside a real build (that needs a GPU turn).
+
+## Cloud consent card (2026-12-19)
+
+Spec: `shared/agent-core/README.md`, "Cloud consent card". The wording is the `consent_*` keys of the shared `prompts.json`, filled
+with `fill_text` rules: `{provider}` = Claude and `{results_link}` = "results page" as plain words until that page exists.
+The cost line for Claude is `consent_cost_plan` (Claude Code runs on your subscription: plan limits, no charge per build);
+`consent_cost` with `{cost}` is kept for pay-per-use providers.
+- **When it shows:** when you set **Editor Preferences > Unreal Local MCP Panel > Backend** to Claude Code and there is no stored
+  "use" answer. It's a modal Unreal dialog (`ULocalAgentPanelLibrary::ShowCloudConsent`).
+  - "Use Claude" switches and is remembered.
+  - "Stay local", or closing the dialog, sets Backend back to Local and is remembered.
+  - Switching to Claude again after "stay" shows the card again.
+- **Stored:** `CloudConsent = [{Provider, Choice, At}]` in the project's `Saved/Config/.../EditorPerProjectUserSettings.ini`, never in the repo.
+  It's shown read-only in the settings.
+- **Results:** every Claude run writes the record as `consent`. With no "use" answer, the Claude runner doesn't start and says why.
+  A refusal (`stop_reason: refusal`) is recorded as `refused` with the model's own words, never worked around.
+- 🪤 Root cause of a config leak found while building this: Python's `set_editor_property` runs `PostEditChangeProperty`, so a
+  script that switched Backend went through the consent hook. The hook and the consent store used `SaveConfig()`, which wrote
+  every in-memory setting, including a test's dead-port ServerUrl. Tried: save single properties. Observed: `UpdateSinglePropertyInConfigFile`
+  silently skips arrays (GUseNewPropertySaving off), so `CloudConsent` is written with `GConfig->SetArray` + `Flush`. Backend
+  uses the single-property save. MEASURED after the fix: the ini keeps the real ServerUrl and Backend=Local.
+  Also: with no consent, a script setting Backend=Claude silently stays Local, so `tests/claude_test.py` now skips unless the card
+  was answered "use", and points ServerUrl at a dead port so a fallback can't reach Strata.
+- **MEASURED** (`tests/consent_test.py`, headless; claude.exe swapped for a stand-in, so nothing is sent): 11 of 11 checks pass.
+  No answer: the setting stays Local and the runner doesn't start. "stay": doesn't start. "use": starts, and the results carry the
+  record. The ini is clean afterwards. **Dialog not yet seen by a person:** it needs a windowed editor.
+
+## Long local-model builds: the shared LESSONS.md fixes (2026-12-19)
+
+From the three.js panel's long Qwen builds (`shared/agent-core/LESSONS.md`). Ported into `agent_run` in `local_agent_panel.py`,
+using `shared/agent-core` (the Python port is `shared/agent-core/compact.py`; the plugin ships a synced copy in
+`Content/Python/agent_core/`, made by `tools/sync_agent_core.py`, and the loop test fails if the copy drifts).
+- **#1 Cut-off replies:** the reply limit is `reply_limit(12288, budget, used)` (it was a fixed 4096). If llama.cpp's HTTP 500
+  "failed to parse tool call" comes back, or a reply stops at the limit mid-call, the model is told to split the code into
+  smaller calls and the run goes on (at most 3 times).
+- **#2 Repeat errors:** run_python errors end with the failing line, e.g. `(line 2: unreal.definitely_not_a_function())`.
+  From the 2nd identical error the result says "same error N times in a row…", and at 6 the panel ends the turn and says why.
+- **#3 Progress note + auto-compaction:**
+  - There is a `progress` tool, and `progress_rule` and `split_rule` are in the system prompt.
+  - Every 6 rounds without an update, a reminder is added to the last tool result.
+  - At 75% of the budget, a side request first has the model tick its finished stages. Then the history is replaced by the
+    shared compacted message: the request, the note, the list_actors state and the last 3 results.
+  - Budget: **Editor Preferences > Unreal Local MCP Panel > Model > Context Size**. Small 32K, **Medium 64K (default)**, Large 128K,
+    or Max; never more than the server's own window.
+- **Round cap:** MaxToolRounds default 30 → **200** (max 1000). Compaction keeps the context inside the budget.
+- **#7 GPU viewport:** with **Pause Viewport While Local Model Works** (default on), the level viewports get a realtime-off override
+  while a local-model turn runs (`SetAgentRealtimeOverride`; the viewport still redraws when the scene changes), and it's removed
+  when the turn ends. The Claude backend doesn't pause anything (it uses no GPU). NOT yet measured: the tok/s with and without it
+  needs a windowed run on a GPU turn.
+- **#6 GPU lock:** run GPU jobs as `bash tests/gpu_run.sh <lock-name> <command…>`. A trap gives the lock back on exit, error or
+  Ctrl+C. For a hard kill (TaskStop / taskkill /F), which skips traps, `tests/gpu_lock_watch.ps1` runs hidden outside the process
+  tree: it waits for the run to die, gives the lock back if it's still the run's, and stops any UnrealEditor the run started.
+- **MEASURED:**
+  - `tests/agent_loop_test.py` (headless, Null RHI, scripted fake model): **10 of 10 checks pass**. That covers the cut-off
+    recovered, the failing line named, the warning from the 2nd error, the stop at the 6th identical error, the note refreshed
+    to `[x] 2.` before compacting, and the history compacted from 9 messages to 2 with the note and the level state.
+  - `gpu_run.sh` on a test copy of the lock: normal exit and a failing job both release it. A hard kill with TaskStop released
+    it within 6 s, after the first watcher (inline nested quoting) had left it held.
+
+## Viewport + build server for the ComfyUI panel (2026-12-18)
+
+It uses the same contract as the Unity panel, so the ComfyUI agent panel can watch a live Unreal viewport (like its Blender window), and its Qwen can build in the level.
+Code: `Source/LocalAgentPanel/Private/FrameServer.cpp`. It starts with the plugin in the interactive editor (not in commandlets) and stops at shutdown.
+
+| Route | Body | Returns |
+|---|---|---|
+| `GET /status` | | `{"online":true,"app":"unreal","version":"5.9.0","view":"viewport","throttled":false,"tick_ms":8,"has_viewport":true,"frames_served":..,"execs":..,"scene":"<n> actors in level '<name>'","token_file":"...","routes":[..]}` |
+| `GET /frame.jpg?w=960` | | JPEG (quality 80) of the active level viewport. `w` defaults to 960, max 1920, never upscaled. Cached 150 ms. 503 if there's no viewport |
+| `POST /exec` | `{"code":"<python>"}` | `{ok, printed, error?}`. Unreal Python on the game thread, in one `FScopedTransaction` (one Ctrl+Z undoes the whole call). Names persist between calls (public scope). Nothing is saved or deleted unless the code does it |
+| `POST /look` | `{"w":960}` optional | `{ok, image: base64 jpeg, scene}`, redrawn first so it shows what `/exec` just did |
+| `POST /select` | `{"names":["Label",..], "w":960}` | `{ok, image, selected, missing}`. Selects by actor label (or object name) and frames them in the viewport |
+
+**Port:** 127.0.0.1:**9887** (Blender holds 9876-9877). Override with env var `CMCP_UNREAL_FRAME_PORT`. Pinned to loopback with
+`FHttpServerModule::SetListenerBindAddress`, whatever `[HTTPServer.Listeners]` says. Unknown routes get 404, all responses `Cache-Control: no-store`.
+
+**Safety:**
+- Any request with an `Origin` other than `http://127.0.0.1:8188` / `http://localhost:8188` gets 403.
+- Those two origins get CORS headers, and an `OPTIONS` preflight answers 204.
+- A POST with **no** Origin (curl, ComfyUI's Python side) needs `X-CMCP-Token`. A new 64-hex token is written each editor run to
+  `%LOCALAPPDATA%\cmcp\unreal-frame-token.txt` and deleted at shutdown. `/status` reports the real path in `token_file`, so read it from there.
+  🪤 An editor started from a Claude session wrote it to `%USERPROFILE%/AppData/Local/cmcp/` (MEASURED). Claude-session AppData
+  writes may be invisible to other programs (sandboxed AppData), so trust `token_file`, not a guess.
+
+**Why Unreal's HTTPServer module and not a Python thread:**
+- Its handlers run from the core ticker, which is the game thread. Viewport reads and `IPythonScriptPlugin::ExecPythonCommandEx` run there with no hand-off.
+- No Python GIL is held while ComfyUI polls.
+- It lives and dies with the C++ module.
+- The cost: it answers only as often as the editor ticks.
+
+**Background editor:** switch **Editor Preferences > General > Performance > "Use Less CPU when in Background" off**
+(`bThrottleCPUWhenNotForeground=False`; LPScratch has it set). Otherwise `/status` says `"throttled":true` (the core tick slower than 5 fps, smoothed).
+
+🪤 `GEditor->MoveViewportCamerasToActor` didn't move an unfocused or offscreen editor's view (MEASURED). `/select` calls `FocusViewportOnBox`
+on the level viewport's own client instead.
+
+**MEASURED 2026-12-18** (`UnrealEditor.exe -RenderOffscreen`, no visible window, default open-world map):
+- `/status` and `/frame.jpg` answer 200, with 10 frame polls at 10-20 ms each.
+- `/exec` printed `5.9.0-61469031+++UE5+Release-5.9`.
+- A cube spawned from origin 8188 was framed and selected by `/select` (`missing: ["NoSuchActor"]`) and was gone after one undo.
+- A Python error comes back as a traceback.
+- These all got 403: no token, a wrong token, a foreign origin (even with the token), and a foreign GET.
+
+## Demo video (2026-12-18)
+`shots/unreal_panel_demo.mp4` (18 s, 1920x1080): live Qwen task in the windowed editor with the panel docked left and the level visible.
+Made by `tests/panel_video.py`: frames are Slate's own render of the editor window (`CaptureEditorFrame`, BMP, up to 12 fps),
+assembled with ffmpeg's concat demuxer using the real frame times. 🪤 Window-title screen capture records DX12 editors as black
+(the Unity session measured this), and desktop capture would record other windows, so neither is used. 🪤 The editor window
+maximises itself a moment after start, so frames change size; build with `scale=...:force_original_aspect_ratio=decrease:eval=frame,pad=...`.
+`bThrottleCPUWhenNotForeground=False` is set in LPScratch so the editor keeps full speed if another window is in front.
+
+## Update 2026-12-18 (evening): cloud backend through the editor's own MCP endpoint
+
+Cloud models can drive the editor too, so a build need not use the GPU. Same pattern as the Unity panel (shared spec, "Providers"):
+- **Editor Preferences > Plugins > Unreal Local MCP Panel > Agent backend**: Local model (Strata), or Claude Code (your
+  subscription, runs in the cloud, so no GPU), plus an optional Claude model (blank = Claude Code's default). The model chip
+  shows the model and "cloud".
+- **MCP endpoint** (`mcp_ensure` in `local_agent_panel.py`): the same 8 tools over MCP streamable HTTP (JSON, no SSE) on
+  127.0.0.1, ports 8833-8852 (Unity uses 8793-8812), a random bearer token per editor run. It starts the first time a cloud
+  backend runs. Tools still run on the game thread, and the chat shows the same cards whoever calls them.
+- **Claude backend** (`agent_run_claude`): runs the real `claude.exe` behind npm's .cmd shim (running the shim through cmd mangles
+  arguments) with `-p --output-format stream-json --verbose --mcp-config <Saved/LocalAgentPanel/unreal-mcp.json>
+  --strict-mcp-config --allowedTools mcp__unreal --disallowedTools Bash,Edit,Write,Read,WebFetch,...`. The prompt goes on
+  stdin and follow-ups use `--resume <session_id>`. Assistant text becomes the reply and the usage feeds the ring; Stop kills
+  the process, and New chat drops the session.
+- **MEASURED** (`tests/claude_test.py`, headless commandlet with a Null RHI, CPU only): sonnet (reported as claude-sonnet-5-5)
+  read the empty level, then spawned Floor, TestCube and a red RedBall where asked, and replied; 22.9 s, 6 turns, 38 stream events.
+- Not yet: Qwen Code CLI and OpenRouter / custom endpoints (no keys on this PC); `look` through Claude in a windowed run
+  (the image goes back as MCP image content; built, not yet run).
+
+## Update 2026-12-18 (later): ComfyUI iconography
+
+The ComfyUI MCP panel uses **PrimeIcons** (the `pi pi-*` icon font ComfyUI ships). The plugin now bundles the same font
+(`Resources/Fonts/primeicons.ttf`, MIT, copied from the local comfyui_frontend_package 1.61.21; licence beside it) and
+uses the panel's icons in the panel's places:
+- header: status pill = dot + text + `pi-cog` (opens settings, like the ComfyUI connection button); `pi-plus` new chat
+- composer: model chip caret `pi-angle-down`; send `pi-send` (blue); stop `pi-stop-circle` (red); action icons `pi-list` (scene), `pi-eye` (look), `pi-info-circle` (log)
+- tool rows are now activity cards like `.cmcp-activity`: the tool's icon in accent blue, the text, a green `pi-check` when done; errors get `pi-exclamation-triangle` on a red-tinted card. Icons per tool: list `pi-list`, spawn `pi-plus-circle`, move `pi-arrows-alt`, colour `pi-palette`, delete `pi-minus-circle`, look `pi-eye`, log `pi-info-circle`, Python `pi-bolt` (the panel's generic command icon)
+- empty state: `pi-sparkles` above the title; example cards with an icon, the text and `pi-arrow-up-right`; a click fills the composer instead of sending (as in ComfyUI)
+- The Python agent now tags tool rows `tool:<name>` so the tab can pick the icon.
+- Not changed: the dock tab's own icon stays Unreal's speech bubble (`Icons.Comment`), close to ComfyUI's `pi-comments`; tab icons need an image brush, not a font.
+- MEASURED in a windowed run: every icon draws (gear in the pill, per-tool icons and green checks, sparkles, example arrows, pi-send). The first windowed run showed the narrow-dock overlap (the bar icons on the model name, + pushed off), fixed with clipping + min widths.
+- Narrow docks follow the shared spec (`side-session-notes/.../panel-look-spec_2026-12-18.md`): below 400 px "fast" hides; below 330 px the pill's word, the ctx % and the model name hide (status in the tooltip). Built, not yet seen at those widths.
+- Offline: the agent now says "Can't reach the local model at <url>. Is Strata running?" and flips the pill to offline, instead of the raw URLError.
+- 🪤 `PI` is a macro in Unreal (pi the number), so a namespace named `PI` fails to compile; it is `Ico`.
+
+## Update 2026-12-18: left dock, ComfyUI-style composer, first real-editor run
+
+- The tab lives in the level editor's tab manager and a layout extension puts it in the LEFT column (the Place Actors stack), open on first run (chat panels go on the left). The extension only adds the tab when the saved layout lacks it, so later moves and closes are kept.
+- The layout now copies the approved Unity panel: no chip row; one rounded composer with the input on top and the buttons in its bar (context ring + %, model chip "Qwen4 35B-A3B fast" opening the settings, Scene/Look/Log icons, blue send that turns into a red stop); empty chat shows "<model> is at your level" with example cards; user messages in blue-tinted bubbles, agent replies as plain text.
+- New library calls: `set_context`, `open_panel`, `screenshot_editor_to_png` (Slate's own render of the editor window, no screen grab).
+- **MEASURED, real windowed editor** (`tests/panel_shots.py`, started with `-ExecCmds="py <script>"`): the tab opened docked left; "Spawn a cube on a floor and look." ran ok in 58.3 s over 4 rounds (model 9.4 / 6.5 / 20.4 / 21.7 s; slower than the 12-17 headless runs, cause not checked). Shots: `shots/editor_docked_left_done.png`, `panel_working.png`, `panel_done.png`.
+- 🪤 `-ExecutePythonScript=` closes the editor right after the script returns, so tick-driven scripts never run; use `-ExecCmds="py <path>"`.
+- Known small issues: the "▾" caret on the model chip draws as a box (font lacks the glyph); `render_panel_to_png` (offscreen) comes out washed-out compared with the docked tab, so use `screenshot_editor_to_png` for pictures.
+
+## Layout
+| Path | What it is |
+|---|---|
+| `LocalAgentPanel/LocalAgentPanel.uplugin` | The editor plugin (an Editor module loaded at PostEngineInit; needs PythonScriptPlugin and EditorScriptingUtilities) |
+| `LocalAgentPanel/Source/.../SLocalAgentPanel.*` | The tab: title "unreal-mcp · local", status pill (connected / offline / checking), + New chat, 6 chips, scrolling chat (your bubbles on the right, green ticks for tool calls, red crosses for errors, `look` thumbnails inline), "Working…" throbber, composer (Enter sends, Shift+Enter adds a new line) with the model name and a Send/Stop button |
+| `LocalAgentPanel/Source/.../LocalAgentPanelLibrary.*` | Bridge between Python and C++, plus `FinishCompilation` (flushes shaders before a capture) and `RenderPanelToPng` |
+| `LocalAgentPanel/Source/.../LocalAgentPanelSettings.h` | Editor Preferences > Plugins > Unreal Local MCP Panel: Server URL, Thinking (off by default), Temperature, Max tool rounds, **Allow System Access** (off by default) |
+| `LocalAgentPanel/Content/Python/local_agent_panel.py` | Agent loop and tools |
+| `LocalAgentPanel/Content/Python/init_unreal.py` | Hooks the agent into the editor tick at start-up |
+| `tests/tools_test.py`, `tests/live_test.py` | Headless tests (commandlet with real D3D12 rendering, no window) |
+
+**Tools:** `list_actors`, `spawn_actor` (shapes, lights, sky, fog, camera, or any asset path; optional colour), `set_transform`,
+`set_material` (an RGB colour makes a material instance of BasicShapeMaterial under `/Game/LocalAgent/Materials`, or give a
+material path), `delete_actors`, `run_python` (refuses process, network and file-deletion code unless Allow System Access is on),
+`look` (a SceneCapture2D at the level viewport camera, or a framing 3/4 camera when headless, returned to the model as an image),
+and `read_log` (the end of the project's log, with an optional regex filter).
+
+## Install in a project
+Build it from a short folder (paths over 260 characters break the build):
+```powershell
+& "<UE_5.9>\Engine\Build\BatchFiles\RunUAT.bat" BuildPlugin -Plugin="<repo>\unreal\LocalAgentPanel\LocalAgentPanel.uplugin" -Package="C:\ue59build\LAP" -TargetPlatforms=Win64 -Rocket
+```
+Copy `C:\ue59build\LAP` (without `HostProject`) to `<Project>\Plugins\LocalAgentPanel`, open the project, then use
+**Tools > Unreal Local MCP Panel**. Strata must be running.
+
+## Test report, 2026-12-17 (Opus 5.5 in Claude Code; RTX 5080; Strata running Qwen 4 35B-A3B at the 512K profile)
+
+### MEASURED
+- **Build:** `BuildPlugin` took 63 s with **BUILD SUCCESSFUL**. (The first attempt failed to link because the Json module was missing; it was added.)
+- **Loads in UE 5.9.0:** the module loads, and `init_unreal.py` ran in 129 ms in a commandlet of the scratch project `C:\ue59build\LPScratch`.
+- **Headless route:** `UnrealEditor-Cmd.exe <proj> -run=pythonscript -script=<py> -unattended -nopause -nosplash -RenderOffscreen -AllowCommandletRendering`.
+  - Without `-AllowCommandletRendering`, the commandlet uses the Null RHI and cannot capture anything.
+  - With it, the commandlet uses D3D12 and opens no window.
+  - It ran with about 2 GB of VRAM free beside Strata.
+- **All 8 tools pass** headless (`tests/tools_test.py`). `run_python` refused `subprocess`, as it should.
+- **Live request, end to end:** "Spawn a cube on a floor and look." Four runs, every one finished (`ok: true`):
+
+  | Run | Total | Rounds | Model time per round (s) | Tools |
+  |---|---|---|---|---|
+  | 1 | 16.2 s | 5 | 4.05 / 3.07 / 1.97 / 1.18 / 5.75 | list → plane → cube → look |
+  | 2 | 13.1 s | 6 | 1.8 / 2.27 / 1.69 / 1.28 / 0.79 / 4.85 | plane → cube → sun → sky → look (a second sun; the prompt was fixed afterwards) |
+  | 3 | 12.9 s | 4 | 3.96 / 3.74 / 2.03 / 2.89 | list → plane + cube in one round → look |
+  | final | **11.75 s** | 4 | 0.45 / 4.14 / 2.10 / 4.93 | list → plane + cube → look |
+
+  - Prompts ran from 1.2k to 2.1k tokens, and the prefix cache hit on every round after the first.
+  - Each tool took 0.00–0.02 s, and `look` took 0.11–0.38 s.
+  - The model's last round, the one that reads the image, takes 3–6 s.
+  - The model described the image correctly, including "too dark" when it was dark.
+- **First `look` in a new project takes about 5 minutes (309 s),** because Unreal compiles the shaders once. After that it takes under 0.4 s.
+- **Exposure:** the capture's exposure-bias overrides changed nothing. Six biases gave byte-identical images.
+  - The dark images came from the engine's default grid material.
+  - Fix: basic shapes now spawn with a light-grey material when no colour is given.
+  - Mean brightness went from 19 to 118 (out of 255) on the same scene.
+
+### UNVERIFIED (needs the real editor, which can't be opened without a visible window)
+- That the tab registers and draws, and that the chips, Enter-to-send and Stop work. `StartupModule` returns early in a
+  commandlet, so the Slate code compiled but has never run. `RenderPanelToPng` returns False headless, because Slate isn't up.
+- The threaded path used in the real editor: HTTP runs on a Python thread, and tools run through the `MAIN_Q` pumped by `register_slate_post_tick_callback`.
+  The headless tests ran the same loop and tool functions inline (`STATE["sync"] = True`).
+- That `look` matches the level viewport camera in the editor. Headless runs used the framing camera.
+
+### INFERRED / known limits
+- In the editor, the captured image does not use the viewport's eye adaptation, so a dim scene may look darker than it does on screen.
+  A v2 could take a high-res screenshot of the real viewport instead.
+- UE 5.9 ships its own `ModelContextProtocol` server (off by default) with many Toolsets, and an "Unreal Assistant" that uses
+  Epic's cloud. A v2 could route this panel's tools through that server's toolsets, so the same local model gets Epic's tools.

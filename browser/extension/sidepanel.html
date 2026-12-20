@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root {
+    --bg:#1c1b19; --raise:#26241f; --line:#36332c; --fg:#efece6; --dim:#a39d92;
+    --acc:#d97757; --acc-dim:#3a2a22; --ok:#7fd1a0; --err:#f08a7e;
+  }
+  @media (prefers-color-scheme: light) {
+    :root { --bg:#faf9f7; --raise:#fff; --line:#e6e2da; --fg:#1f1e1c; --dim:#6f6a62;
+            --acc:#c25f3d; --acc-dim:#fbeee8; }
+  }
+  * { box-sizing:border-box; }
+  /* Flex column + full height so the composer's margin-top:auto pins it to the
+     bottom of the panel when the conversation is short. */
+  html { height:100%; }
+  body { margin:0; padding:18px 16px 14px; background:var(--bg); color:var(--fg);
+         min-height:100%; display:flex; flex-direction:column;
+         font:14px/1.55 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+
+  /* header */
+  .top { display:flex; align-items:center; gap:8px; margin-bottom:22px; }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--err); flex:none; }
+  .dot.ok { background:var(--ok); }
+  .top small { color:var(--dim); font-size:11.5px; }
+  .spacer { flex:1; }
+  .ghost { background:none; border:none; color:var(--dim); cursor:pointer; font-size:11.5px; padding:4px 6px; border-radius:6px; }
+  .ghost:hover { background:var(--raise); color:var(--fg); }
+
+  /* greeting */
+  h1 { font-size:23px; line-height:1.3; font-weight:400; margin:0 0 4px; }
+  h1 b { font-weight:600; color:var(--acc); }
+  .sub { color:var(--dim); font-size:13px; margin:0 0 20px; }
+
+  /* suggestion chips */
+  .chips { display:flex; flex-direction:column; gap:8px; margin-bottom:20px; }
+  .chip { text-align:left; background:var(--raise); border:1px solid var(--line);
+          color:var(--fg); border-radius:22px; padding:11px 16px; cursor:pointer;
+          font:inherit; font-size:13px; transition:.12s; }
+  .chip:hover { border-color:var(--acc); background:var(--acc-dim); }
+  .chip:disabled { opacity:.45; cursor:default; }
+
+  /* sharing pill */
+  .sharing { display:flex; align-items:center; gap:8px; background:var(--raise);
+             border:1px solid var(--line); border-radius:10px; padding:8px 11px;
+             font-size:11.5px; color:var(--dim); margin-bottom:10px; }
+  .sharing span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1; }
+  .sharing button { background:none;border:none;color:var(--dim);cursor:pointer;font-size:14px;padding:0 2px; }
+
+  /* conversation */
+  #chat { display:flex; flex-direction:column; gap:12px; margin-bottom:16px; }
+  #chat:empty { display:none; }
+  .msg { font-size:13.5px; white-space:pre-wrap; word-break:break-word; }
+  .me { align-self:flex-end; max-width:88%; background:var(--acc-dim);
+        border:1px solid var(--line); border-radius:16px 16px 4px 16px; padding:9px 13px; }
+  .ai { color:var(--fg); }
+  .tool { font-size:11.5px; color:var(--dim); font-family:ui-monospace,monospace; }
+  .busy { font-size:12px; color:var(--acc); }
+
+  /* composer — margin-top:auto is what pins it to the bottom */
+  .composer { position:sticky; bottom:0; margin-top:auto; background:var(--bg); padding-top:6px; }
+  .field { background:var(--raise); border:1px solid var(--line); border-radius:16px; padding:10px 12px; }
+  .field:focus-within { border-color:var(--acc); }
+  textarea { width:100%; background:none; border:none; color:var(--fg); resize:none;
+             font:inherit; font-size:13.5px; outline:none; }
+  textarea::placeholder { color:var(--dim); }
+  /* wrap rather than overflow — the panel is often docked narrow */
+  .row { display:flex; align-items:center; gap:8px; margin-top:6px; flex-wrap:wrap; }
+  .seg { display:flex; background:var(--bg); border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button { background:none; border:none; color:var(--dim); font:inherit; font-size:11px;
+                padding:4px 9px; cursor:pointer; }
+  .seg button.on { background:var(--acc); color:#fff; }
+  .send { margin-left:auto; background:var(--acc); border:none; color:#fff; width:32px; height:32px;
+          border-radius:50%; cursor:pointer; font-size:15px; line-height:1; }
+  .send:disabled { opacity:.4; cursor:default; }
+  input[type=password] { width:100%; background:var(--raise); border:1px solid var(--line);
+                         border-radius:10px; color:var(--fg); padding:9px 11px; font:inherit; font-size:12.5px; }
+  #pairbox.hide { display:none; }
+  select { background:var(--raise); border:1px solid var(--line); border-radius:8px;
+           color:var(--fg); padding:6px 8px; font:inherit; font-size:12px; flex:1; }
+  .hint { color:var(--dim); font-size:11px; margin-top:8px; }
+  #ring svg { display:block; }
+  #pct { font-size:11px; color:var(--dim); min-width:26px; }
+  .cfgsum { background:none; border:none; color:var(--dim); font:inherit; font-size:11px;
+            cursor:pointer; padding:2px 4px; border-radius:6px; }
+  .cfgsum:hover { color:var(--fg); background:var(--raise); }
+  .cfgrow.hide { display:none; }
+  .stop + .stop { margin-left:6px; }
+  #tasks { display:flex; flex-direction:column; gap:5px; margin-bottom:12px; }
+  #tasks:empty { display:none; }
+  .task { display:flex; align-items:center; gap:8px; background:var(--raise);
+          border:1px solid var(--line); border-left:2px solid var(--ok);
+          border-radius:10px; padding:7px 10px; font-size:12px; }
+  .task span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .task small { color:var(--dim); font-size:10.5px; white-space:nowrap; }
+  .task button { background:none; border:none; color:var(--dim); cursor:pointer; font-size:13px; padding:0 2px; }
+  .task button:hover { color:var(--err); }
+  /* Model + effort live on their OWN row, revealed by the summary button. Full
+     width there, so neither label ever truncates. */
+  #cfgrow { display:flex; gap:6px; margin-top:8px; }
+  #cfgrow.hide, #ccustom.hide, #cfgtoggle.hide { display:none; }
+  #cmodel, #ceffort { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line);
+                      border-radius:8px; color:var(--fg); font:inherit; font-size:11.5px; padding:5px 7px; }
+  #ccustom { width:100%; background:var(--bg); border:1px solid var(--line); border-radius:8px;
+             color:var(--fg); padding:6px 9px; font:inherit; font-size:11.5px; margin-top:6px; }
+  .stop { background:none; border:1px solid var(--line); color:var(--dim); width:30px; height:30px;
+          border-radius:50%; cursor:pointer; font-size:11px; line-height:1; flex:none; }
+  .stop:hover { border-color:var(--err); color:var(--err); }
+  /* recording: make it unmissable that capture is live */
+  #crec.rec, #cact.rec { border-color:var(--err); color:var(--err); animation:recpulse 1.4s ease-in-out infinite; }
+  @keyframes recpulse { 0%,100%{opacity:1} 50%{opacity:.35} }
+  .recbanner { display:flex; align-items:center; gap:9px; background:#3a1f1c; border:1px solid var(--err);
+               border-radius:10px; padding:9px 12px; margin-bottom:14px; font-size:12px; color:#ffd9d3; }
+  .recbanner.hide { display:none; }
+  .recbanner span:nth-child(2) { flex:1; }
+  .recdot { width:9px; height:9px; border-radius:50%; background:var(--err); flex:none;
+            animation:recpulse 1.4s ease-in-out infinite; }
+  .recbanner button { background:var(--err); border:none; color:#2a1512; font:inherit; font-size:11px;
+                      font-weight:600; padding:4px 12px; border-radius:6px; cursor:pointer; }
+  /* Keep the three buttons together so they stay right-aligned as a unit when
+     the row wraps on a narrow panel. */
+  .actions { display:flex; align-items:center; gap:6px; margin-left:auto; }
+  .send { margin-left:0; width:30px; height:30px; flex:none; }
+  #queue { display:flex; flex-direction:column; gap:5px; margin-bottom:10px; }
+  #queue:empty { display:none; }
+  .qitem { display:flex; align-items:center; gap:8px; background:var(--raise); border:1px dashed var(--line);
+           border-radius:10px; padding:7px 10px; font-size:12px; color:var(--dim); }
+  .qitem span { flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .qitem button { background:none; border:none; color:var(--dim); cursor:pointer; font-size:13px; padding:0 2px; }
+  .qitem button:hover { color:var(--err); }
+  .qhead { font-size:11px; color:var(--dim); margin-bottom:5px; display:flex; }
+  .qhead button { background:none; border:none; color:var(--acc); cursor:pointer; font:inherit; font-size:11px; margin-left:auto; padding:0; }
+</style>
+</head>
+<body>
+
+  <div class="top">
+    <span id="dot" class="dot"></span>
+    <small id="status">connecting…</small>
+    <span class="spacer"></span>
+    <button class="ghost" id="cnew">New</button>
+  </div>
+
+  <h1>What are we looking at?</h1>
+  <p class="sub" id="sub">Claude sees the tab you are on and can act on it.</p>
+
+  <!-- Recording is invisible once it starts, and it captures whatever the user
+       does — including private pages. This banner is deliberately loud and sticky. -->
+  <div id="recbanner" class="recbanner hide">
+    <span class="recdot"></span>
+    <span id="recbanner_text">Recording</span>
+    <button id="recbanner_stop">Stop</button>
+  </div>
+
+  <div class="chips" id="chips"></div>
+
+  <div class="sharing" id="sharing" style="display:none">
+    <span id="sharing_text"></span>
+    <button id="sharing_off" title="stop sending page context">✕</button>
+  </div>
+
+  <div id="chat"></div>
+
+  <div id="tasks"></div>
+
+  <div id="queue"></div>
+
+  <div class="composer">
+    <div class="field">
+      <textarea id="cmsg" rows="2" placeholder="Ask about this page…"></textarea>
+
+      <div class="row">
+        <span id="ring" title="context used"><svg width="15" height="15" viewBox="0 0 20 20">
+          <circle cx="10" cy="10" r="8" fill="none" stroke="var(--line)" stroke-width="3"/>
+          <circle id="ringarc" cx="10" cy="10" r="8" fill="none" stroke="var(--acc)" stroke-width="3"
+                  stroke-dasharray="50.3" stroke-dashoffset="50.3" transform="rotate(-90 10 10)"/>
+        </svg></span>
+        <span id="pct">0%</span>
+        <button id="cfgtoggle" class="cfgsum">Auto &middot; medium &#8964;</button>
+        <span class="actions">
+          <button class="stop" id="cact" title="Record your ACTIONS - clicks and typing, as a replayable trace">&#9166;</button>
+          <button class="stop" id="csched" title="Schedule this prompt as a recurring task">&#9200;</button>
+          <button class="stop" id="cstop" title="Interrupt — stop the current reply">◼</button>
+          <button class="send" id="csend" title="Send  ·  Shift+Enter queues">↑</button>
+        </span>
+      </div>
+
+      <!-- own-session settings, collapsed behind the summary button above -->
+      <div id="cfgrow" class="hide">
+        <select id="cmodel" title="Model">
+          <option value="" selected>Auto</option>
+          <option value="claude-haiku-4-5-20251001">Haiku &middot; fastest</option>
+          <option value="claude-sonnet-5">Sonnet &middot; efficient</option>
+          <option value="claude-opus-4-8">Opus &middot; 1M context</option>
+          <option value="claude-fable-5">Fable &middot; most capable</option>
+          <option value="__custom">Custom&hellip;</option>
+        </select>
+        <select id="ceffort" title="Reasoning effort">
+          <option value="low">low &middot; quick</option>
+          <option value="medium" selected>medium &middot; default</option>
+          <option value="high">high &middot; thorough</option>
+          <option value="xhigh">extra high &middot; deep</option>
+          <option value="max">max &middot; exhaustive</option>
+        </select>
+      </div>
+      <input id="ccustom" class="hide" placeholder="custom model id, e.g. claude-opus-5" />
+    </div>
+    <div class="hint" id="modehint">Runs on your own Claude subscription via the local bridge.</div>
+  </div>
+
+<script src="sidepanel.js"></script>
+</body>
+</html>
