@@ -6,3 +6,9 @@ exports/
 RELEASE_DRAFT.md
 shots/release-demos/*_log.json
 shots/release-demos/*_metrics.json
+data/
+test-prompts.local.json
+*.parquet
+datasets/*/raw/
+datasets/*/cache/
+datasets/*/download*/

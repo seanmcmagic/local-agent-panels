@@ -62,7 +62,8 @@ EXAMPLES = [
     ("plus-circle", "Add a table with four chairs",
      "Add a simple wooden table with four chairs around it on the floor, then look to check."),
 ]
-TOOL_ICON = {"run_python": "bolt", "get_scene": "list", "look": "eye", "read_log": "info-circle", "progress": "list"}
+TOOL_ICON = {"run_python": "bolt", "get_scene": "list", "look": "eye", "read_log": "info-circle", "progress": "list",
+             "skill": "info-circle", "check": "box"}
 
 UI = {"live": {}, "scroll": 0.0, "max_scroll": 0.0, "hits": [], "copied": (None, 0.0), "opened": set(), "handler": None}
 TEX = {}
@@ -238,8 +239,15 @@ def _draw(ctx):
 
     # ---- 1. header
     hy = H - 44 * s
-    text(P, hy + 15 * s, "blender-mcp", f_title, TEXT)
-    text(P + tw("blender-mcp ", f_title), hy + 15 * s, "local", f_title, ACCENT)
+    # "Blender Local MCP Panel": "Local" in the accent colour; narrow columns drop "Panel", then "MCP Panel"
+    on_ = STATE["online"]
+    word_ = "connected" if on_ else "offline" if on_ is False else "connecting…"
+    room = W - 2 * P - 26 * s - ((30 if small else 42 + tw(word_, f_label) / s) * s + 18 * s) - 16 * s
+    tail = next((t for t in (" MCP Panel", " MCP", "") if tw("Blender Local" + t, f_title) <= room), "")
+    text(P, hy + 15 * s, "Blender", f_title, TEXT)
+    text(P + tw("Blender ", f_title), hy + 15 * s, "Local", f_title, ACCENT)
+    if tail:
+        text(P + tw("Blender Local", f_title), hy + 15 * s, tail, f_title, TEXT)
     x = W - P
     x -= 26 * s                                                        # + new chat
     icon("plus", x + 4 * s, hy + 12 * s, 18 * s)
@@ -330,7 +338,7 @@ def _draw(ctx):
     # UI["scroll"] is how far the wheel has moved back from the newest message.
     y = bottom + content_h - UI["scroll"] if content_h > view_h else top
     gpu.state.scissor_test_set(True)
-    gpu.state.scissor_set(int(region.x), int(region.y + bottom), int(W), int(view_h))  # window coordinates
+    gpu.state.scissor_set(0, int(bottom), int(W), int(view_h))  # region coordinates inside a region draw handler
     for h, fn in items:
         y -= h
         if y + h >= bottom and y <= top:
@@ -413,16 +421,158 @@ def layout_transcript(W, s, P):
                 if not err:
                     icon("check", x1 - 26 * s, y0 + 8 * s, 16 * s)
             items.append((36 * s, tl))
+        elif kind == "file":
+            name = os.path.basename(body)
+            folder = os.path.dirname(body)
+
+            def fl(y, cb, ct, body=body, name=name, folder=folder):
+                x0, x1, y0, y1 = P, W - P, y + 2 * s, y + 52 * s
+                card(x0, y0, x1, y1, 10 * s, SURF, LINE)
+                icon("a-box", x0 + 10 * s, y0 + 17 * s, 18 * s)
+                text(x0 + 36 * s, y1 - 21 * s, ellipsize("Saved " + name, 12.5 * s, x1 - x0 - 150 * s), 12.5 * s, TEXT2)
+                text(x0 + 36 * s, y0 + 10 * s, ellipsize(folder, 11 * s, x1 - x0 - 150 * s), 11 * s, MUTED)
+                bw = tw("Open folder", 12 * s) + 20 * s
+                bx0, by0 = x1 - 10 * s - bw, y0 + 12 * s
+                card(bx0, by0, bx0 + bw, by0 + 28 * s, 8 * s, BG, BORDER)
+                text(bx0 + 10 * s, by0 + 9 * s, "Open folder", 12 * s, ACCENT)
+                if visible(by0, by0 + 28 * s, cb, ct):
+                    hit(bx0, by0, bx0 + bw, by0 + 28 * s, "open_folder", folder)
+            items.append((54 * s, fl))
+        elif kind == "modecard":
+            if STATE.get("mode_card"):
+                items.append(mode_card_item(W, s, P))
         else:
-            def info(y, cb, ct, body=body):
-                text(P, y + 8 * s, body, 12 * s, MUTED)
-            items.append((26 * s, info))
+            ilines = wrap(body, 12 * s, inner)
+
+            def info(y, cb, ct, ilines=ilines):
+                for i, l in enumerate(ilines):
+                    text(P, y + 8 * s + (len(ilines) - 1 - i) * 17 * s, l, 12 * s, MUTED)
+            items.append((26 * s + (len(ilines) - 1) * 17 * s, info))
     if STATE["busy"]:
         def working(y, cb, ct):
             dots = "." * (1 + int(time.time() * 2) % 3)
             text(P, y + 8 * s, "Working" + dots, 12 * s, MUTED)
         items.append((28 * s, working))
     return items
+
+
+def mode_card_item(W, s, P):
+    """The 'Which kind of build?' card (modes.py): (height, draw)."""
+    from . import modes
+    card_ = STATE["mode_card"]
+    x0, x1 = P, W - P
+    pad = 14 * s
+    iw = x1 - x0 - 2 * pad
+    sub = wrap("Your request didn't name a kind of build, so the panel picked the closest. Tap another to change "
+               "it.", 12 * s, iw)
+    later = wrap(modes.LATER, 11 * s, iw)
+    m = modes.MODES[card_["pick"]]
+    rows = []
+    for k, v in (("Guides", m["guides"]), ("Checks", m["checks"])):
+        for i, line in enumerate(wrap(v, 12 * s, iw - 64 * s)):
+            rows.append((k if i == 0 else "", line))
+    kind = modes.scene_kind()
+    n_obj = len(bpy.context.scene.objects)
+    tile_h = 52 * s
+    dry = {"on": False}
+    G = globals()
+
+    def op(name):
+        return (lambda *a, **k: None) if dry["on"] else G[name]
+
+    H = {"h": 0.0}
+
+    def lay(top, cb, ct):
+        """Lay the card out down from `top`; returns the lowest y used."""
+        card, text, icon, hit, rect = (op(n) for n in ("card", "text", "icon", "hit", "rect"))
+        y = top - H["h"]
+        def vis(a0, a1):
+            return a1 > cb and a0 < ct
+
+        card(x0, y + 4 * s, x1, top, 12 * s, SURF, BORDER)
+        cy = top - pad - 16 * s
+        icon("sparkles", x0 + pad, cy - 2 * s, 18 * s)
+        text(x0 + pad + 24 * s, cy, "Which kind of build?", 15 * s, TEXT)
+        cy -= 8 * s
+        for line in sub:
+            cy -= 17 * s
+            text(x0 + pad, cy, line, 12 * s, MUTED)
+        cy -= 10 * s
+        # tiles, two columns
+        gap = 8 * s
+        tw_ = (iw - gap) / 2
+        for i, mid in enumerate(modes.ORDER):
+            mm = modes.MODES[mid]
+            tx0 = x0 + pad + i * (tw_ + gap)
+            ty1, ty0 = cy, cy - tile_h
+            on = mid == card_["pick"]
+            card(tx0, ty0, tx0 + tw_, ty1, 9 * s, TINT if on else BG, ACCENT if on else LINE, 2 if on else 1)
+            icon(("a-" if on else "i-") + mm["icon"], tx0 + 10 * s, ty0 + 17 * s, 18 * s)
+            text(tx0 + 36 * s, ty1 - 21 * s, mm["label"], 13 * s, TEXT)
+            text(tx0 + 36 * s, ty1 - 39 * s, ellipsize(mm["sub"], 11 * s, tw_ - 44 * s), 11 * s, MUTED)
+            if on:
+                icon("check", tx0 + tw_ - 22 * s, ty1 - 22 * s, 14 * s)
+            if vis(ty0, ty1):
+                hit(tx0, max(ty0, cb), tx0 + tw_, min(ty1, ct), "mode_pick", mid)
+        cy -= tile_h + 8 * s
+        for line in later:
+            cy -= 15 * s
+            text(x0 + pad, cy, line, 11 * s, MUTED)
+        cy -= 12 * s
+        rect(x0 + pad, cy, x1 - pad, cy + max(1, s), LINE)
+        cy -= 20 * s
+        text(x0 + pad, cy, m["label"] + ": what changes", 12 * s, TEXT)
+        for k, line in rows:
+            cy -= 17 * s
+            if k:
+                text(x0 + pad, cy, k, 12 * s, MUTED)
+            text(x0 + pad + 64 * s, cy, line, 12 * s, TEXT2)
+        cy -= 10 * s
+        # what happens to the scene
+        if kind == "default":
+            for val, label in (("keep", "Keep my scene (the startup cube, light, camera)"),
+                               ("empty", "Start from an empty scene")):
+                cy -= 24 * s
+                on = card_["scene"] == val
+                icon("radio-on" if on else "radio-off", x0 + pad, cy - 3 * s, 16 * s)
+                text(x0 + pad + 22 * s, cy, ellipsize(label, 12 * s, iw - 24 * s), 12 * s, TEXT2 if on else MUTED)
+                if vis(cy - 6 * s, cy + 16 * s):
+                    hit(x0 + pad, cy - 6 * s, x1 - pad, cy + 16 * s, "mode_scene", val)
+        else:
+            cy -= 24 * s
+            msg = "The scene is empty." if kind == "empty" else f"Your scene ({n_obj} objects) stays as it is."
+            text(x0 + pad, cy, msg, 12 * s, TEXT2)
+        cy -= 14 * s
+        # buttons
+        bx0, by1 = x0 + pad, cy
+        by0 = by1 - 34 * s
+        bw = tw("Start building", 13 * s) + 32 * s
+        card(bx0, by0, bx0 + bw, by1, 9 * s, SEND)
+        text(bx0 + 16 * s, by0 + 11 * s, "Start building", 13 * s, TEXT)
+        if vis(by0, by1):
+            hit(bx0, by0, bx0 + bw, by1, "mode_go")
+        al = "Always use " + m["label"]
+        text(bx0 + bw + 14 * s, by0 + 11 * s, ellipsize(al, 12 * s, iw - bw - 14 * s), 12 * s, ACCENT)
+        if vis(by0, by1):
+            hit(bx0 + bw + 8 * s, by0, x1 - pad, by1, "mode_always")
+        cy = by0 - 8 * s
+        left = card_["deadline"] - time.time()
+        tip = (f"Starts with {m['label']} in {max(0, int(left + 0.99))} s." if left < 3600
+               else "Waiting for you: press Start building.")
+        text(x0 + pad, cy - 13 * s, tip, 11 * s, MUTED)
+        return cy - 13 * s
+
+    # measure: lay it out once from top = 0 without drawing; the lowest line sets the height
+    dry["on"] = True
+    try:
+        H["h"] = -lay(0.0, -1e9, 1e9) + pad
+    finally:
+        dry["on"] = False
+
+    def draw(y, cb, ct):
+        lay(y + H["h"], cb, ct)
+
+    return H["h"], draw
 
 
 # --------------------------------------------------------------- input ----
@@ -456,6 +606,13 @@ def do_action(action, arg):
     elif action == "settings":
         agent.check_online()
         bpy.ops.wm.call_panel(name="MCP_PT_settings", keep_open=True)
+    elif action in ("mode_pick", "mode_scene") and STATE.get("mode_card"):
+        STATE["mode_card"]["pick" if action == "mode_pick" else "scene"] = arg
+        STATE["mode_card"]["deadline"] = float("inf")  # the user is choosing: no timer any more
+    elif action == "open_folder":
+        bpy.ops.wm.path_open(filepath=arg)
+    elif action in ("mode_go", "mode_always"):
+        agent.confirm_mode(always=action == "mode_always")
     elif action == "copy":
         idx, body = arg
         bpy.context.window_manager.clipboard = body
@@ -591,6 +748,9 @@ class MCP_PT_settings(Panel):
             b = core.context_budget(p.context_preset, STATE["n_ctx"])
             col.label(text=f"Working context: {b // 1024}K tokens, compacts at 75%" if b else
                       "Working context: the server's window (unknown yet)")
+        col.prop(p, "default_mode")
+        col.prop(p, "asset_folder")
+        col.prop(p, "look_check")
         col.prop(p, "allow_system")
         col.prop(p, "auto_open")
 
@@ -612,9 +772,20 @@ class MCP_Prefs(AddonPreferences):
         update=lambda self, ctx: (agent.new_chat(), agent.check_online(), None)[-1])
     claude_model: StringProperty(name="Claude model", default="",
                                  description="Empty = Claude Code's default; or e.g. sonnet, opus")
+    look_check: BoolProperty(name="Look check", default=True,
+                             description="Game asset mode: when the build passes its checks, show the local model "
+                                         "the asset and ask whether it looks like the request (needs a vision model)")
+    asset_folder: StringProperty(name="Game asset folder", subtype="DIR_PATH", default="",
+                                 description="Where Game asset mode saves GLBs when the .blend is not saved. "
+                                             "Empty = Documents/Blender Game Assets")
+    default_mode: EnumProperty(name="Build mode", default="ask", items=[
+        ("ask", "Ask when the request doesn't say", "Show the 'Which kind of build?' card"),
+        ("scene", "Scene", "General scenes: build and light"),
+        ("game_asset", "Game asset (GLB for three.js)", "One asset under the triangle budget, exported to GLB")])
 
     def draw(self, ctx):
-        for p in ("backend", "server", "thinking", "context_preset", "claude_model", "allow_system", "auto_open"):
+        for p in ("backend", "server", "thinking", "context_preset", "default_mode", "asset_folder", "claude_model",
+                  "allow_system", "auto_open"):
             self.layout.prop(self, p)
 
 

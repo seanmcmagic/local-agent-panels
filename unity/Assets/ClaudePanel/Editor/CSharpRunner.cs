@@ -62,7 +62,7 @@ namespace ClaudePanel
         static int _n;
         public static double LastCompileMs { get; private set; }
 
-        public static Outcome Run(string code, bool allowSystem)
+        public static Outcome Run(string code, bool allowSystem, string extraFlags = null)
         {
             if (string.IsNullOrWhiteSpace(code))
                 return new Outcome { Output = "No code given." };
@@ -96,7 +96,7 @@ namespace ClaudePanel
             File.WriteAllText(csPath, src);
 
             var sw = Stopwatch.StartNew();
-            var err = Compile(csPath, dllPath, dir);
+            var err = Compile(csPath, dllPath, dir, extraFlags);
             var compileMs = sw.Elapsed.TotalMilliseconds;
             LastCompileMs = compileMs;
             if (err != null)
@@ -135,7 +135,21 @@ namespace ClaudePanel
             };
         }
 
-        static string Compile(string csPath, string dllPath, string dir)
+        /// <summary>Compile a whole source file (a MonoBehaviour from a guide) without loading it. Null = it compiles.</summary>
+        public static string CompileSource(string source, string extraFlags = null)
+        {
+            var proj = Directory.GetParent(Application.dataPath).FullName;
+            var dir = Path.Combine(proj, "Temp", "ClaudePanel", "csharp");
+            Directory.CreateDirectory(dir);
+            var name = "__McpCheck_" + DateTime.Now.Ticks + "_" + (++_n);
+            var cs = Path.Combine(dir, name + ".cs");
+            var dll = Path.Combine(dir, name + ".dll");
+            File.WriteAllText(cs, source);
+            try { return Compile(cs, dll, dir, extraFlags); }
+            finally { try { File.Delete(cs); File.Delete(dll); } catch { /* Temp */ } }
+        }
+
+        static string Compile(string csPath, string dllPath, string dir, string extraFlags = null)
         {
             var data = EditorApplication.applicationContentsPath;
             var exe = Application.platform == RuntimePlatform.WindowsEditor ? "dotnet.exe" : "dotnet";
@@ -166,6 +180,7 @@ namespace ClaudePanel
 
             var rsp = new StringBuilder();
             rsp.AppendLine("-nologo -noconfig -nostdlib+ -target:library -langversion:latest -optimize- -warn:0 -utf8output");
+            if (!string.IsNullOrEmpty(extraFlags)) rsp.AppendLine(extraFlags);   // GuideChecks: obsolete API = error
             rsp.AppendLine("-out:\"" + dllPath + "\"");
             foreach (var r in refs.Values) rsp.AppendLine("-r:\"" + r + "\"");
             rsp.AppendLine("\"" + csPath + "\"");

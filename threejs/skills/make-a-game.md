@@ -4,6 +4,8 @@ description: Turn a scene into a playable game: game scripts, keyboard input, pl
 ---
 # Make a game
 
+> Controls: take every input from `game.actions()` and move with `game.moveVector( camera )`, never hand-written axis or sign math. Check with `game {action: "controls"}`. Details in the controls guide (skill "controls").
+
 **Game code goes in saved scripts.** `run_js({ script: "player", code })` runs the code AND keeps it. Saved scripts are
 re-run after undo and inside the exported game, on a scene that already holds the objects. So a script must:
 - find objects with `byName(...)`, and create one only `if (!byName('x'))`;
@@ -17,21 +19,13 @@ For one-shot actions (jump, shoot), remember the previous state: `const down = g
 **Play mode:** `game({ action: "play" })` sets `game.playing = true`, runs `game.onPlay(fn)` callbacks and turns the orbit
 camera off, so your camera script owns `camera`. `game.onStop(fn)` runs on stop. Reset positions in onPlay, so every play starts fresh.
 
-**Camera that follows the player:**
-```js
-const p = byName('player'), off = new THREE.Vector3(0, 4, 8), want = new THREE.Vector3();
-const ray = new THREE.Raycaster(), dir = new THREE.Vector3(), solid = [];   // fill solid with walls/buildings once
-scene.traverse((o) => { if (o.isMesh && o.name.startsWith('building')) solid.push(o); });
-onFrame((t, dt) => {
-  if (!game.playing) return;
-  want.copy(p.position).add(off);
-  // never let the camera go inside a wall: if something is between player and camera, stop just in front of it
-  dir.subVectors(want, p.position); const len = dir.length(); ray.set(p.position, dir.normalize()); ray.far = len;
-  const hit = ray.intersectObjects(solid, false)[0];
-  if (hit) want.copy(p.position).addScaledVector(dir, Math.max(0.5, hit.distance - 0.4));
-  camera.position.lerp(want, 1 - Math.exp(-6 * dt)); camera.lookAt(p.position);
-});
-```
+**Camera and controls: use the game's mode.** Every game has a mode (the system prompt says which, or asks you to pick):
+first person `mode-first-person`, third person `third-person-camera`, top-down `mode-top-down`, side-scroller
+`mode-side-scroller`, isometric `mode-isometric`, racing `mode-racing`. Read that guide first and save its tested rig as
+your `camera` script (it also does movement and the gamepad through `game.pad()`); change only the numbers. Name the hero `player`: then `game` `press`, `playtest` and `act` check that the hero is well framed
+(`camera_check`), and you fix the camera first whenever that check fails. Do not aim the camera at the player's
+position (that is the feet), and do not use a fixed world offset such as `position + (0, 4, 8)`.
+
 Start the player somewhere open (a street or a rooftop centre), not touching a wall. If a `look` shows one flat colour
 filling the view, the camera is inside something: move the player or the camera before going on.
 

@@ -56,6 +56,44 @@ SKY_HINT = ("Sky, sunset, night and time of day: use the existing SkyAtmosphere 
             "exponential_height_fog for haze. Leave SkyAtmosphere's rayleigh and mie scattering at their defaults: big values make "
             "the air opaque and the whole frame black. Never build a sky out of a sphere, dome or box around the scene: it hides the scene.")
 
+# Guides with tested code (Skills/<name>/SKILL.md in the plugin). UE 5.9's own Unreal MCP also serves <Plugin>/Skills/
+# SKILL.md folders through AgentSkillToolset, so the same files reach Claude Code and other MCP clients.
+SKILLS_DIR = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "Skills"))
+SKILL_HINT = ("The skill tool has guides with tested code: call it with no name to list them, then read build-a-scene before a whole "
+              "scene, unreal-python-basics before your first run_python, and the matching guide before sky/sunset, materials, "
+              "camera or scattering work. Copy their code instead of guessing API names.")
+
+
+def skills():
+    """{name: (description, path)} from Skills/*/SKILL.md front matter."""
+    found = {}
+    if not os.path.isdir(SKILLS_DIR):
+        return found
+    for d in sorted(os.listdir(SKILLS_DIR)):
+        path = os.path.join(SKILLS_DIR, d, "SKILL.md")
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        meta = dict(re.findall(r"^(name|description):\s*(.+)$", text.split("\n---", 1)[0], re.M))
+        found[meta.get("name", d).strip()] = (meta.get("description", "").strip(), path)
+    return found
+
+
+def t_skill(name=""):
+    have = skills()
+    if not have:
+        return "No guides installed (Skills folder missing)."
+    if not name:
+        return "Guides (read one with skill name=...):\n" + "\n".join(f"- {k}: {v[0]}" for k, v in have.items())
+    key = str(name).strip().lower().removesuffix(".md").removesuffix("/skill")
+    if key not in have:
+        return f"No guide called '{name}'. Guides: " + ", ".join(have)
+    with open(have[key][1], encoding="utf-8") as f:
+        text = f.read()
+    return text.split("\n---", 1)[1].lstrip("-\n") if text.startswith("---") else text
+
+
 SYSTEM = (
     "You are the agent inside the user's live Unreal Editor 5.9 (a panel like the ComfyUI MCP panel). "
     "You build and edit the open level with tools. Units are centimetres, Z is up. Engine basic shapes "
@@ -64,7 +102,7 @@ SYSTEM = (
     "run_python (the `unreal` module) for anything they cannot do, batching a whole step into one call and "
     "print()ing what you made. Start with list_actors so you know what is already there. A level with no lights "
     "looks black: add a directional_light and sky_light only if none exist. Call look to check your work before saying you are done. No network, no files outside the "
-    "project unless the user asks. Keep replies short. " + SKY_HINT + " " + CORE["progress_rule"] + " " + CORE["split_rule"]
+    "project unless the user asks. Keep replies short. " + SKY_HINT + " " + SKILL_HINT + " " + CORE["progress_rule"] + " " + CORE["split_rule"]
 )
 
 BLOCKED = re.compile(r"\b(subprocess|socket|urllib|requests|http\.client|shutil\.rmtree|os\.remove|"
@@ -408,9 +446,13 @@ def _mesh_boxes():
     return out
 
 
-def _camera_pose():
-    """Level viewport camera if there is one, else a 3/4 view framing every mesh (backdrops left out)."""
+def _camera_pose(camera=""):
+    """A named CameraActor if asked for, else the level viewport camera, else a 3/4 view framing every mesh
+    (backdrops left out)."""
     STATE["look_backdrops"] = []
+    if camera:
+        cam = _find(camera)
+        return cam.get_actor_location(), cam.get_actor_rotation(), "camera " + cam.get_actor_label()
     try:
         info = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_level_viewport_camera_info()
         if info:
@@ -423,19 +465,53 @@ def _camera_pose():
         pass
     boxes = _mesh_boxes()
     kept, backdrops = lap_checks.framing_boxes(boxes)   # a sky sphere / dome around the scene is not framed
-    cam, target = lap_checks.framed_pose(kept)
+    suns = [a for a in _actors() if isinstance(a, unreal.DirectionalLight)]
+    sr = suns[0].get_actor_rotation() if suns else None
+    low = sr is not None and lap_checks.LOW_SUN_PITCH < sr.pitch < 0
+    cam, target = lap_checks.low_sun_pose(kept, sr.yaw) if low else lap_checks.framed_pose(kept)
     loc = unreal.Vector(*cam)
     rot = unreal.MathLibrary.find_look_at_rotation(loc, unreal.Vector(*target))
     STATE["look_backdrops"] = [b[0] for b in backdrops]
-    return loc, rot, "framed"
+    return loc, rot, "framed toward the low sun" if low else "framed"
 
 
-def t_look(size=640):
-    """Render the level from the viewport camera (or a framing camera) to a PNG. Returns (data_uri, path, note)."""
+def _props_in_view(loc, rot, boxes):
+    """look-note text for named meshes outside the frame or hidden behind another mesh (one line trace each, max 40)."""
+    skip = set(STATE.get("look_backdrops", []))
+    g = lap_checks.ground_box(boxes)
+    if g:
+        skip.add(g[0])
+    cam = (loc.x, loc.y, loc.z)
+    outside, hidden = [], []
+    world = _world()
+    by_label = {a.get_actor_label(): a for a in _actors() if isinstance(a, unreal.StaticMeshActor)}
+    box_of = {b[0]: b for b in boxes}
+    for name, c, e in [b for b in boxes if b[0] not in skip][:40]:
+        top = (c[0], c[1], c[2] + e[2] * 0.9)
+        if not (lap_checks.in_frame(cam, rot.pitch, rot.yaw, c) or lap_checks.in_frame(cam, rot.pitch, rot.yaw, top)):
+            outside.append(name)
+            continue
+        blockers = []
+        for p in (c, top):   # hidden only if both the middle and the top are blocked by something it does not touch
+            hit = unreal.SystemLibrary.line_trace_single(world, loc, unreal.Vector(*p), unreal.TraceTypeQuery.TRACE_TYPE_QUERY1,
+                                                         False, [], unreal.DrawDebugTrace.NONE, True)
+            t = hit.to_tuple() if hit else None
+            other = t[9] if t and t[0] and len(t) > 9 else None   # hit actor
+            label = other.get_actor_label() if other is not None and hasattr(other, "get_actor_label") else ""
+            ok_block = label and label != name and label not in skip and label in box_of and \
+                not lap_checks.touching(box_of[name], box_of[label])
+            blockers.append(label if ok_block else None)
+        if all(blockers) and by_label.get(name) is not None:
+            hidden.append((name, blockers[0]))
+    return lap_checks.props_note(outside, hidden)
+
+
+def t_look(size=640, camera=""):
+    """Render the level from a named camera, the viewport camera or a framing camera to a PNG. Returns (data_uri, path, note)."""
     world = _world()
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
-    loc, rot, src = _camera_pose()
-    frame_warn = None
+    loc, rot, src = _camera_pose(camera)
+    findings = []   # (kind, text): kind 'frame' > 'composition' > 'props'; look shows one warning (lap_checks.compose_warnings)
     L.finish_compilation()
     rt = unreal.RenderingLibrary.create_render_target2d(world, size, int(size * 9 / 16), unreal.TextureRenderTargetFormat.RTF_RGBA8)
     cap = eas.spawn_actor_from_class(unreal.SceneCapture2D, loc, rot)
@@ -449,10 +525,20 @@ def t_look(size=640):
         # Exposure overrides on the capture had no measured effect (2026-12-17), so keep it plain.
         comp.capture_scene()
         comp.capture_scene()
-        try:   # one readback, sampled: is the frame black or one flat colour?
-            frame_warn = lap_checks.frame_warning(_sample_colors(unreal.RenderingLibrary.read_render_target(world, rt)))
+        try:   # one readback; every pixel check runs through lap_checks.pixel_findings (the replay gate covers it)
+            px = list(unreal.RenderingLibrary.read_render_target(world, rt) or [])
+            hh = int(size * 9 / 16)
+            if len(px) == size * hh:
+                rgb = [(c.r, c.g, c.b) for c in px]
+                top, low = lap_checks.region_means(rgb, size, hh)
+                STATE["look_brightness"] = (round(top), round(low))
+                suns = [a for a in _actors() if isinstance(a, unreal.DirectionalLight)]
+                pitch = suns[0].get_actor_rotation().pitch if suns else None
+                ok = lap_checks.ground_reaches_horizon((loc.x, loc.y, loc.z), rot.pitch, rot.yaw, lap_checks.ground_box(_mesh_boxes()))
+                findings += lap_checks.pixel_findings(rgb, size, hh, pitch, ok)
+            else:
+                findings += [("frame", lap_checks.frame_warning(_sample_colors(px)))]
         except Exception as e:   # never silent: the 12-19 live run lost every warning to a swallowed error
-            frame_warn = None
             STATE.setdefault("look_errors", []).append(repr(e)[:200])
         folder = os.path.join(unreal.Paths.project_saved_dir(), "LocalAgentPanel")
         os.makedirs(folder, exist_ok=True)
@@ -466,15 +552,35 @@ def t_look(size=640):
         uri = "data:image/png;base64," + base64.b64encode(f.read()).decode()
     lights = [a for a in _actors() if isinstance(a, (unreal.Light, unreal.SkyLight))]
     note = f"camera: {src} at ({loc.x:.0f}, {loc.y:.0f}, {loc.z:.0f}) looking pitch {rot.pitch:.0f} yaw {rot.yaw:.0f}"
-    if src == "framed" and STATE.get("look_backdrops"):
-        note += "; left out of the framing as a backdrop around the scene: " + ", ".join(STATE["look_backdrops"])
-    walls = [n for n in lap_checks.inside((loc.x, loc.y, loc.z), _mesh_boxes()) if n not in STATE.get("look_backdrops", [])]
+    if src.startswith("framed") and STATE.get("look_backdrops"):
+        note += "; left out of the framing as backdrop or ground: " + ", ".join(STATE["look_backdrops"])
+    boxes = _mesh_boxes()
+    findings.append(("composition", lap_checks.ground_edge_warning((loc.x, loc.y, loc.z), rot.pitch, rot.yaw, lap_checks.ground_box(boxes))))
+    walls = [n for n in lap_checks.inside((loc.x, loc.y, loc.z), boxes) if n not in STATE.get("look_backdrops", [])]
     if walls:
-        note += "; WARNING: the camera is inside " + ", ".join(walls[:4]) + ", so that mesh may block the view"
+        findings.append(("frame", "WARNING: the camera is inside " + ", ".join(walls[:4]) + ", so that mesh may block the view"))
     if not lights:
-        note += "; WARNING: the level has no lights, so the image is dark"
-    if frame_warn:
-        note += "; " + frame_warn
+        findings.append(("frame", "WARNING: the level has no lights, so the image is dark"))
+    suns = [a for a in _actors() if isinstance(a, unreal.DirectionalLight)]
+    if suns:
+        sr = suns[0].get_actor_rotation()
+        note += "; " + lap_checks.sun_note(sr.pitch, sr.yaw, rot.yaw)
+    try:   # which named props the picture misses (run 4: the dock and boat were built but never in view)
+        findings.append(("props", _props_in_view(loc, rot, boxes)))
+    except Exception as e:
+        STATE.setdefault("look_errors", []).append(repr(e)[:200])
+    cams = [a.get_actor_label() for a in _actors() if isinstance(a, unreal.CameraActor)]
+    if cams and not camera:
+        findings.append(("props", "you placed %s: to see through it call look with camera=%s" % (", ".join(cams[:3]), cams[0])))
+    main, minor = lap_checks.compose_warnings([(k, t) for k, t in findings if t])
+    bright = STATE.pop("look_brightness", None)
+    if bright and not main:
+        note += "; measured brightness sky %d, ground %d of 255 (lit)" % bright
+    if main:
+        note += "; " + main
+    if minor:
+        note += "; " + minor
+    STATE.setdefault("look_log", []).append({"look": STATE["looks"], "warning": main[:120], "minor": minor.count(";") + 1 if minor else 0})
     return uri, path, note
 
 
@@ -519,10 +625,13 @@ TOOLS = [
     _fn("delete_actors", "Delete actors by label.", {"labels": {"type": "array", "items": {"type": "string"}}}, ["labels"]),
     _fn("run_python", "Run Python with the `unreal` module in the live editor. Returns what it printed or the "
         "traceback. Batch a whole step into one call.", {"code": {"type": "string"}}, ["code"]),
-    _fn("look", "See the level as an image from the viewport camera. Use it to check your work."),
+    _fn("look", "See the level as an image from the viewport camera. Use it to check your work.",
+        {"camera": {"type": "string", "description": "optional label of a camera actor to look through (see camera-and-framing)"}}),
     _fn("progress", "Replace your progress note (the whole text): the goal, the stages with [x] done / [ ] not done, "
         "the current stage, known bugs, key actor names. It survives when the chat is compacted.",
         {"text": {"type": "string"}}, ["text"]),
+    _fn("skill", "The panel's Unreal guides with tested code: no name lists them, a name reads one.",
+        {"name": {"type": "string", "description": "a guide name from the list, e.g. sky-and-sunset"}}),
     _fn("read_log", "Read the end of the editor's output log, optionally filtered by a regex (e.g. 'Error|Warning').",
         {"lines": {"type": "integer"}, "filter": {"type": "string"}}),
 ]
@@ -545,12 +654,12 @@ def run_tool(name, args):
         log("tool:progress", f"Updated the progress note ({done} of {total} stages done)" if total else "Updated the progress note")
         return "Progress note saved.", None
     if name == "look":
-        uri, path, note = on_main(t_look)
+        uri, path, note = on_main(lambda: t_look(camera=str(args.get("camera") or "")))
         log("image", f"Looked at the level ({note})", path)
         return f"Image attached in the next message. {note}", uri
     fns = {"list_actors": t_list_actors, "spawn_actor": t_spawn_actor, "set_transform": t_set_transform,
            "set_material": t_set_material, "delete_actors": t_delete_actors, "run_python": t_run_python,
-           "read_log": t_read_log}
+           "read_log": t_read_log, "skill": t_skill}
     if name not in fns:
         return f"Unknown tool {name}", None
     out = on_main(lambda: fns[name](**args))
@@ -719,6 +828,12 @@ def agent_run(text):
             if content:
                 log("agent", content)
             if not calls:
+                nudge = lap_checks.unfinished_nudge(STATE.get("progress", ""))
+                if nudge and not run.get("end_nudge"):   # stages left: answer once; a second end is final (run 6)
+                    run["end_nudge"] = {"round": len(run["rounds"]), "text": nudge}
+                    msgs.append({"role": "user", "content": nudge})
+                    log("info", nudge)
+                    continue
                 run["ok"] = True
                 break
             images, stuck = [], False

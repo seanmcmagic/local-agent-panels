@@ -1,5 +1,5 @@
 @echo off
-rem Copies the local-model MCP panel add-on into Blender 5.3's user add-ons folder.
+rem Copies the local-model MCP panel add-on into Blender 5.3.x's user add-ons folder (5.3.0 and 5.3.1 share it).
 rem Double-click it (or run it from your own terminal), then restart Blender. The add-on stays enabled:
 rem the module name, mcp_panel_local, is the same as before.
 set ADDONS=%APPDATA%\Blender Foundation\Blender\5.3\scripts\addons

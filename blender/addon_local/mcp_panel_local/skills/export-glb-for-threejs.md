@@ -14,7 +14,6 @@ bpy.ops.mesh.primitive_cylinder_add(radius=0.5, depth=3, location=(0, 0, 1.5))
 part = bpy.context.active_object
 part.name = "Tower"
 mat = bpy.data.materials.new("White")
-mat.use_nodes = True
 b = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
 b.inputs["Base Color"].default_value = (0.9, 0.9, 0.88, 1)
 part.data.materials.append(mat)
@@ -44,7 +43,18 @@ for o in bpy.context.scene.objects:
         o.evaluated_get(deps).to_mesh_clear()
 ```
 
+## Make it read well in a game (from the 12-19 crate run)
+- Close every side the player can see: a crate needs its lid and bottom, not just four walls.
+- Let parts overlap a little (walls 1-2 cm into the corner posts) or join them; butted edges leave
+  black gaps that show in the render.
+- One flat colour looks like plastic. Give planks two or three Principled colours that differ slightly
+  (or vertex colours, or an image texture): procedural Noise does not export.
+
 ## Check the export by importing it back
+In Game asset mode, don't do this yourself: the panel exports and re-imports the asset in a throw-away
+scene when you finish, and tells you what differs. In other modes, delete what you imported straight
+after (the example does), or the copy stays in the scene and doubles the asset.
+
 ```python
 import bpy, os, tempfile
 path = os.path.join(tempfile.gettempdir(), "panel_test_tower.glb")
@@ -52,5 +62,37 @@ before = set(bpy.data.objects)
 bpy.ops.import_scene.gltf(filepath=path)
 new = [o for o in bpy.data.objects if o not in before]
 print("re-imported", [(o.name, o.type, [s.material.name for s in o.material_slots if s.material]) for o in new])
+for o in new:                                  # remove the copy again
+    bpy.data.objects.remove(o, do_unlink=True)
+print("objects after cleanup:", len(bpy.data.objects) == len(before))
 # expect: 'MESH', ['White
+# expect: objects after cleanup: True
+```
+
+## Exporter notes for 5.3
+- Smaller textures: `export_image_format="WEBP"` (three.js reads WebP). KTX2 is listed in the 5.3
+  notes, but this build's exporter offers only AUTO, JPEG, WEBP and NONE; don't ask for KTX2.
+- Vertex colours: 5.3 fixed their export. With the default `export_vertex_color="MATERIAL"` they
+  go out when a material reads them, and `export_active_vertex_color_when_no_material` (on by
+  default) covers objects without one.
+
+```python
+import bpy
+bpy.ops.mesh.primitive_cube_add(size=1)
+box = bpy.context.active_object
+img = bpy.data.images.new("Tex", 64, 64)
+img.pixels = [0.5] * (64 * 64 * 4)
+img.pack()
+m = bpy.data.materials.new("Tex")
+t = m.node_tree.nodes.new("ShaderNodeTexImage"); t.image = img
+b = next(n for n in m.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+m.node_tree.links.new(t.outputs["Color"], b.inputs["Base Color"])
+box.data.materials.append(m)
+import os
+path = os.path.join(bpy.app.tempdir, "webp_check.glb")
+bpy.ops.object.select_all(action="DESELECT"); box.select_set(True)
+bpy.ops.export_scene.gltf(filepath=path, export_format="GLB", use_selection=True, export_image_format="WEBP")
+data = open(path, "rb").read()
+print("webp texture inside:", b"image/webp" in data, os.path.getsize(path), "bytes")
+# expect: webp texture inside: True
 ```

@@ -121,3 +121,88 @@ three.js panel's own agent loop (OpenAI chat/completions with tools). n = 1 run 
   **Not yet observed:** a live model run with these warnings.
 - **Model:** Qwen 4 35B-A3B SC117 abliterated. **Domain:** any panel whose look tool frames the scene automatically (#5 is the same family).
 
+
+### 12. A game's camera was never checked, so a hero behind the camera passed as "done" (three.js)
+- **Root cause:** (1) The model wrote its own follow camera from a world offset with mixed signs, so the camera ended behind
+  or inside the hero. (2) In play mode the panel still called OrbitControls `update()` every frame, and a framing tween from
+  the last added object kept running. Both re-aimed the camera and undid the game's camera script. (3) No check said the
+  hero was badly framed, and the prompt never said which camera the game should have.
+- **Tried:** (a) a camera check per game mode (`threejs/js/framing-check.js`): it projects the hero's box and fails when the
+  hero is too small, too big, off-centre, behind the camera or hidden behind scenery, with mode rules on top (first person:
+  camera at the eyes, no body in view, centred crosshair; top-down and isometric: pitch ranges; side-scroller: locked side
+  view; racing: camera behind the vehicle). `game` press / playtest / act return it as `camera_check`.
+  (b) Six tested rigs (`threejs/skills/rigs/*.js`) pasted into the mode guides. (c) A **mode card**: a game prompt that names no
+  camera gets a card in the chat before any model call, and the pick goes into the system prompt and the progress note's stages;
+  a prompt that names one gets a chip instead. Headless runs default to "let the model choose", so they never wait on a card.
+  (d) Orbit `update()` and framing tweens only run outside play mode.
+- **Predicted:** the check fails on the original swinging-hero city build and passes with a rig; each mode's check fails when
+  another mode's rig drives the camera.
+- **Observed (MEASURED, headless, software WebGL):** the original build failed 10 of 11 samples and the fixed one 0 of 11, in 7
+  runs. All six rigs passed their own mode's check with keys and with a fake gamepad, and six wrong-rig pairs all failed.
+  Mode detection: 12 of 12 sample prompts. **Not yet observed:** a live model run that reads a mode guide.
+- **Model:** Qwen 4 35B-A3B SC117 (the build); Opus 5.5 in Claude Code (the fix). **Domain:** any panel that builds games.
+- **Later, not built:** Blender, Unity and Unreal could show the same mode card and load the same mode list
+  (`threejs/js/modes.js` has no imports, so its words and lines can be copied). Their checks would need each engine's camera API.
+
+
+### 13. Controls were backwards in a model-made game, and nothing pressed the keys to find out (three.js)
+- **Root cause:** the model wrote its own camera-relative movement: `right = crossVectors( UP, cameraForward )`. That is the
+  camera's **left**, so A and D were swapped. A gamepad layer added later mapped the left stick onto those same keys, so
+  the stick was backwards too. The original build also had no mouse look and no gamepad at all. The playtest pressed keys and
+  showed pictures, but nothing compared what happened on screen with what the key should do.
+- **Tried:** (a) one action map in the runtime, `game.actions()` (`threejs/js/gamepad.js`, embedded in exports too): keyboard,
+  mouse and gamepad land in `move`, `look`, `jump`, `attack` ... with the signs fixed once (stick up is -1 on the gamepad;
+  mouse right turns right; look.y > 0 looks up). `game.moveVector( camera )` gives camera-relative movement from the camera's
+  own axes (right = the camera's X axis flattened, forward = up x right). (b) All six mode rigs read only these. (c) A
+  `controls` guide with the sign rules and "never write axis math". (d) A **controls check** (`threejs/js/controls-check.js`,
+  `game {action:"controls"}`, `run.mjs --page <game> --controls`): it presses W, S, A, D, moves the mouse, pushes both sticks
+  of a fake standard-mapping gamepad and jumps, and checks the result in screen space. Movement is judged on the first 0.35 s
+  after the hero and the camera have settled (follow cameras swing; games have momentum); look is judged by a pair of
+  opposite inputs, so camera drift cancels out.
+- **Predicted:** the check fails on the original build (A/D, no look, no pad) and on the camera-fixed build (A/D and stick
+  right), passes once the build uses the action map, passes on all six rigs, and fails when the rigs are sabotaged.
+- **Observed (MEASURED, headless, software WebGL):** original build 3/11 in 3 of 3 runs (A and D swapped, no look, no pad);
+  camera-fixed build 6/11 in 3 of 3 runs (A and D swapped, left stick right moved the hero left, look results varied between
+  runs); fixed build 11/11 in 4 of 4 runs. Rigs: 11/11, 11/11, 6/6, 5/5, 6/6, 4/4. Sabotage: invert Y -> "looked DOWN" in first
+  and third person; negative mouse speed -> "turned LEFT"; swapped cross product -> A, D and stick right fail in every rig that
+  moves through moveVector; stick Y not negated -> stick forward fails in four rigs. Two false alarms in the check were found
+  and fixed on the way (camera drift read as turning; a curving follow camera and leftover momentum read as wrong direction).
+  The check also needs the game to stay alive while it runs: in the test build the enemies ended the game mid-check and froze
+  the camera. **Not yet observed:** a live model run that reads the controls guide and runs the check.
+- **Model:** Qwen 4 35B-A3B SC117 (the build); Opus 5.5 in Claude Code (the fix). **Domain:** any panel that builds games
+  with keyboard, mouse or gamepad input. Unity, Unreal and Blender games would need the same check with their input APIs.
+
+
+### 14. Every warning is a task to a local model (Unreal, rule for all panels)
+- **Root cause:**
+  - A local model reads each look or check warning as an instruction and works on it before anything else. It does
+    this even when the warning is wrong, or matters less than finishing.
+  - So every new warning changes what the model does. A false or noisy one derails the run.
+- **Evidence (MEASURED, Unreal lighthouse runs 3-5, Qwen 4 SC117, same brief and budget).** Warning noise =
+  `lap_checks.warning_noise`: looks with a warning, and rounds spent after a warning.
+  - **Run 3:** no new warnings live; 0 of 13 looks warned. Finished every stage in 85 rounds, but washed out.
+  - **Run 4:** a new "black strip under the horizon" check fired on dark water under a low sun. It was wrong, because pixels
+    cannot tell dark water from empty space. 14 of 24 looks warned, and 40 rounds were spent after a warning: the model
+    rescaled a 5 km sea and moved the camera until the stall guard stopped the run at round 80.
+  - **Run 5:** a new "props not in view" note counted stacked lighthouse parts as "behind" each other. 22 of 22 looks
+    warned, 90 rounds were spent after a warning, and the model fought the camera until the stall guard stopped it at 100.
+  - Each of those checks fixed a real problem the run before. Each still cost a run.
+- **Tried (Unreal, `lap_checks.compose_warnings`, `pixel_findings`, `tests/replay_lighthouse_test.py`):**
+  - (a) **One warning per look**, by a fixed priority: a broken frame (black, flat, washed out, camera inside a mesh, no
+    lights), then composition (empty space, ground edge), then props and hints. The rest go on one line: "minor, fix only
+    after the warning (you may ignore these)".
+  - (b) **A regression gate.** Every pixel check sits in one registry, and the replay test runs it on saved *lit, finished*
+    looks from runs 3-5 every time. A new check reaches the model only if it stays quiet there. The gate also checks that
+    a known bad frame (run 3's washed-out final) still warns.
+  - (c) **Warning noise is recorded** in every live run (`warning_noise` in the run JSON).
+- **Predicted:** run 6 shows at most one WARNING per look, fewer rounds after a warning than runs 4 and 5, and the
+  stall guard does not stop it.
+- **Observed:** replay 62/62, against 42/62 on the code before these changes. Live run 6: see the Unreal README.
+- **Rule for every panel (three.js, Blender, Unity, Unreal):**
+  - Before a new warning or check text reaches the model, replay it on saved good frames or states from your own runs, and
+    ship it only if it stays quiet there.
+  - Show one warning at a time; put the rest on a line the model is told it may ignore.
+  - Count looks with a warning and rounds after a warning in your run metrics.
+  - When the model loops, check whether a warning is driving it before you blame the model.
+- **Model:** Qwen 4 35B-A3B SC117 abliterated, IQ3_XXS, on Strata (the runs); Opus 5.5 in Claude Code (the checks and fixes).
+  **Domain:** any agent loop that feeds automatic checks back to a local model.

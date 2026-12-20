@@ -9,7 +9,6 @@ Solid viewport shows roughly the same colour).
 import bpy
 def paint(name, rgb, rough=0.5, metal=0.0):
     mat = bpy.data.materials.get(name) or bpy.data.materials.new(name)
-    mat.use_nodes = True
     b = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     b.inputs["Base Color"].default_value = (*rgb, 1)
     b.inputs["Roughness"].default_value = rough
@@ -32,7 +31,6 @@ print("painted", cube.name)
 ```python
 import bpy
 mat = bpy.data.materials.new("LampGlow")
-mat.use_nodes = True
 b = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
 b.inputs["Emission Color"].default_value = (1.0, 0.85, 0.5, 1)
 b.inputs["Emission Strength"].default_value = 20
@@ -45,7 +43,6 @@ Noise Texture into a Color Ramp into Base Color breaks up flat colour (rock, san
 ```python
 import bpy
 mat = bpy.data.materials.new("Rock")
-mat.use_nodes = True
 nt = mat.node_tree
 b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
 noise = nt.nodes.new("ShaderNodeTexNoise")
@@ -62,3 +59,45 @@ print("rock material ready")
 Solid shading keeps GPU memory free for the model. Your materials still apply: check colours with
 look (it shows Solid colours when you set diffuse_color too) and leave the shading alone; the
 panel puts it back to Solid if you change it.
+
+## New in 5.3 (Scene mode: renders only, the GLB does not carry these)
+Dispersion: glass and gems that split light into rainbow colours (Cycles). Set Transmission to 1
+and the Dispersion Scale above 0.
+
+```python
+import bpy
+gem = bpy.data.materials.new("Diamond")
+b = next(n for n in gem.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+b.inputs["Transmission Weight"].default_value = 1.0
+b.inputs["Roughness"].default_value = 0.0
+b.inputs["IOR"].default_value = 2.42                              # diamond
+b.inputs["Transmission Dispersion Scale"].default_value = 1.0
+b.inputs["Transmission Dispersion Abbe Number"].default_value = 55
+print("dispersion", b.inputs["Transmission Dispersion Scale"].default_value)
+# expect: dispersion 1.0
+```
+
+A different colour per object from one material: shader trees now have Index Switch (and Switch,
+Boolean Math, Integer Math, Get Vector Component). Object Info's Random picks a colour per object.
+
+```python
+import bpy
+mat = bpy.data.materials.new("Bricks")
+nt = mat.node_tree
+b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+info = nt.nodes.new("ShaderNodeObjectInfo")
+three = nt.nodes.new("ShaderNodeMath"); three.operation = "MULTIPLY"; three.inputs[1].default_value = 3
+pick = nt.nodes.new("GeometryNodeIndexSwitch")
+pick.data_type = "RGBA"
+while len(pick.index_switch_items) < 3:
+    pick.index_switch_items.new()
+for i, c in enumerate([(0.30, 0.08, 0.05, 1), (0.36, 0.12, 0.06, 1), (0.25, 0.07, 0.05, 1)]):
+    pick.inputs[i + 1].default_value = c
+nt.links.new(info.outputs["Random"], three.inputs[0])
+nt.links.new(three.outputs[0], pick.inputs["Index"])
+nt.links.new(pick.outputs[0], b.inputs["Base Color"])
+print("index switch colours", len(pick.index_switch_items))
+# expect: index switch colours 3
+```
+
+For a game asset use colour-variation instead (vertex colours export; these nodes don't).

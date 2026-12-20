@@ -21,7 +21,9 @@ from . import agent_core as core
 LOG = []                 # [(kind, text, tool)] kind: you | agent | tool | error | info
 STATE = {"busy": False, "stop": False, "model": "", "online": None, "checked": 0.0, "msgs": [],
          "ctx_used": 0, "n_ctx": 0, "progress": "", "requests": [], "recent": [], "notes": [], "runs": [],
-         "calls": []}  # every tool call this chat (name, args, first 2,000 chars of the result) for replays and checks
+         "calls": [],
+         "mode": None,        # build mode for this chat (modes.py); None until the first request picks one
+         "mode_card": None}   # {"text", "pick", "deadline", "scene"} while the "Which kind of build?" card waits  # every tool call this chat (name, args, first 2,000 chars of the result) for replays and checks
 MAIN_Q = queue.Queue()   # (fn, args, result_box) executed on Blender's main thread
 MAX_ROUNDS = 150        # long builds compact as they go (agent_core), so this is a safety net, not the plan
 AGENT_ERRORS = []        # tracebacks from run_python, for read_log
@@ -43,7 +45,9 @@ SYSTEM = (
 
 
 def system_prompt():
-    return SYSTEM + " " + core.t("split_rule") + " " + core.t("progress_rule")
+    from . import modes
+    rules = modes.MODES.get(STATE.get("mode") or "scene", {}).get("rules", "")
+    return SYSTEM + " " + core.t("split_rule") + " " + core.t("progress_rule") + (" " + rules if rules else "")
 
 BLOCKED = re.compile(r"\b(subprocess|socket|urllib|requests|http\.client|shutil\.rmtree|os\.remove|"
                      r"os\.unlink|os\.system|ctypes|winreg)\b")
@@ -89,6 +93,9 @@ def on_main(fn, *args, timeout=120):
 
 
 def pump():
+    card = STATE.get("mode_card")
+    if card and time.time() >= card["deadline"]:
+        confirm_mode()
     while True:
         try:
             fn, args, box, ev = MAIN_Q.get_nowait()
@@ -280,6 +287,9 @@ def call_tool(name, args):
             last = out.strip().splitlines()[-1][:70] if out.strip() else ""
             log("tool" if ok else "error", f"Ran Python: {last}", name)
             notes = on_main(after_python)
+            if STATE.get("mode") == "game_asset":
+                from . import modes
+                notes += on_main(modes.running_notes, STATE)
             if notes:
                 out += "\n\nPanel checks:\n- " + "\n- ".join(notes)
         elif name == "skill":
@@ -536,6 +546,8 @@ def agent_run(text):
             if reply:
                 log("agent", reply)
             if not calls:
+                if STATE.get("mode") == "game_asset" and game_asset_finish(msgs, run):
+                    continue  # the model was asked to fix what the end-of-build check found
                 run["ok"] = True
                 break
             images, stuck = [], False
@@ -622,19 +634,184 @@ def agent_run(text):
         STATE["busy"] = False
 
 
+def shoot_look(turn=0):
+    """Frame the asset (three-quarter view, turned `turn` degrees), draw the viewport, put the user's view back.
+    Returns (data URI, JPEG bytes). Runs on the main thread."""
+    from . import modes
+    saved = modes.frame_for_review(turn)
+    try:
+        uri = t_look(768)
+    finally:
+        modes.restore_view(saved)
+    return uri, base64.b64decode(uri.split(",", 1)[1])
+
+
+LOOK_SHOOT = shoot_look   # tests swap in saved images
+
+
+def look_check(request, turn=0):
+    """Show the model the finished asset once and ask whether it looks like the request. Local backend only.
+    Returns {"looks_like": bool|None, "wrong": [...], "raw": text, "seconds": s, "turn": deg, "jpeg": bytes}."""
+    from . import modes
+    if bpy.app.background and LOOK_SHOOT is shoot_look:
+        raise RuntimeError("no window to look through (background run)")
+    t0 = time.time()
+    uri, jpeg = on_main(LOOK_SHOOT, turn)
+    body = {"model": STATE["model"] or "local", "temperature": 0.1, "max_tokens": 600,
+            "chat_template_kwargs": {"enable_thinking": False},
+            "messages": [{"role": "user", "content": [
+                {"type": "text", "text": modes.LOOK_PROMPT.format(req=request[:300])},
+                {"type": "image_url", "image_url": {"url": uri}}]}]}
+    r = api("/chat/completions", body, timeout=180)
+    raw = r["choices"][0]["message"].get("content") or ""
+    ok, wrong = modes.parse_look(raw)
+    return {"looks_like": ok, "wrong": wrong, "raw": raw[-800:], "seconds": round(time.time() - t0, 1),
+            "turn": turn, "jpeg": jpeg}
+
+
+def look_dir():
+    """Where look images and replies are kept: the test harness's run folder, else _looks beside the GLBs."""
+    from . import modes
+    d = STATE.get("look_dir") or os.path.join(on_main(modes.export_folder, getattr(prefs(), "asset_folder", "")),
+                                              "_looks")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def save_look(look, run, request):
+    """Write look_<n>.jpg (the exact image the model saw) and look_<n>.json (its reply) and drop the bytes."""
+    n = run["look_n"] = run.get("look_n", 0) + 1
+    d = look_dir()
+    stem = os.path.join(d, f"look_{n}")
+    with open(stem + ".jpg", "wb") as f:
+        f.write(look.pop("jpeg", b""))
+    rec = {"n": n, "request": request, **look}
+    with open(stem + ".json", "w", encoding="utf-8") as f:
+        json.dump(rec, f, indent=1)
+    look["image"], look["reply"] = stem + ".jpg", stem + ".json"
+    return look
+
+
+def look_verdict(request, run):
+    """One look; on "doesn't look like it", a second look from another angle. Only two fails count.
+    Returns {"looks_like", "wrong", "looks": [...], "disagreement": bool}."""
+    first = save_look(look_check(request, 0), run, request)
+    looks = [first]
+    if first["looks_like"] is not False:
+        return {"looks_like": first["looks_like"], "wrong": [], "looks": looks, "disagreement": False}
+    second = save_look(look_check(request, 120), run, request)
+    looks.append(second)
+    if second["looks_like"] is False:
+        wrong = second["wrong"] + [w for w in first["wrong"] if w not in second["wrong"]]
+        return {"looks_like": False, "wrong": wrong[:5], "looks": looks, "disagreement": False}
+    run.setdefault("look_disagreements", []).append({"first": first["wrong"], "second": second["looks_like"],
+                                                     "images": [first["image"], second["image"]]})
+    log("info", "Look check: the first look found a problem, a second look from another angle did not; "
+        "not counted (" + "; ".join(first["wrong"])[:160] + ")")
+    return {"looks_like": second["looks_like"], "wrong": [], "looks": looks, "disagreement": True}
+
+
+def game_asset_finish(msgs, run):
+    """End-of-build check in game-asset mode. Returns True when the model should go on fixing (at most twice)."""
+    from . import modes
+    try:
+        folder = on_main(modes.export_folder, getattr(prefs(), "asset_folder", ""))
+        problems, rep = on_main(modes.finish_check, folder, STATE.setdefault("ga_exports", set()), timeout=180)
+    except Exception as e:
+        problems, rep = [f"Export check failed: {e}"], {}
+    if not problems and prefs().backend != "CLAUDE" and getattr(prefs(), "look_check", True):
+        try:
+            rep["look"] = look = look_verdict(STATE["requests"][0] if STATE["requests"] else "", run)
+            log("tool", f"Looked at the asset: {'looks right' if look['looks_like'] else 'something looks wrong'}"
+                + ("" if look["looks_like"] is not None else " (no clear answer)")
+                + (f" ({len(look['looks'])} looks)" if len(look["looks"]) > 1 else ""), "look")
+            if look["looks_like"] is False:
+                problems = [f"Look check: it does not look like what was asked. {w}" for w in look["wrong"]] or \
+                           ["Look check: it does not look like what was asked. Look at it and fix what is wrong."]
+        except Exception as e:  # a model without vision, a busy server: never block the finish on this
+            rep["look"] = {"error": f"{type(e).__name__}: {e}"[:200]}
+    run.setdefault("ga_checks", []).append({"problems": problems, "report": rep})
+    tries = len(run["ga_checks"])
+    if problems and tries <= 2:
+        log("error", f"Game asset check: {len(problems)} to fix, sent back to the model", "check")
+        msgs.append({"role": "user", "content": "Game-asset check before you finish:\n- " + "\n- ".join(problems) +
+                     "\nFix these, then finish."})
+        return True
+    if problems:
+        log("error", f"Game asset check: {len(problems)} still open: " + " ".join(problems)[:300], "check")
+    else:
+        r = rep.get("reimport", {})
+        log("tool", f"Game asset OK: {rep.get('triangles', 0):,} triangles, {r.get('materials', 0)} material{'' if r.get('materials') == 1 else 's'}, "
+            f"re-imported {r.get('meshes', 0)} meshes", "check")
+    if rep.get("glb"):
+        log("file", rep["glb"])  # drawn with an "Open folder" button
+    return False
+
+
 def send(text):
-    """Start a turn. Returns False if the agent is already busy."""
+    """Start a turn. Returns False if the agent is busy or the mode card is waiting.
+    The first request of a chat picks a build mode: named in the request (or the default in settings) starts at
+    once; otherwise the "Which kind of build?" card shows and starts with its pick after modes.CARD_WAIT s."""
+    from . import modes
     text = (text or "").strip()
-    if not text or STATE["busy"]:
+    if not text or STATE["busy"] or STATE["mode_card"]:
         return False
-    log("you", text)
+    if STATE["mode"] is None:
+        mode, named = modes.guess(text)
+        default = getattr(prefs(), "default_mode", "ask")
+        if not named and default != "ask":
+            mode, named, why = default, True, "your default"
+        else:
+            why = "from your request"
+        log("you", text)
+        if named:
+            STATE["mode"] = mode
+            log("info", f"Mode: {modes.MODES[mode]['label']} ({why})")
+        else:
+            STATE["mode_card"] = {"text": text, "pick": mode, "deadline": time.time() + modes.CARD_WAIT,
+                                  "scene": "keep"}
+            log("modecard", "")
+            return True
+    else:
+        log("you", text)
+    _start(text)
+    return True
+
+
+def confirm_mode(always=False):
+    """Main thread: start the waiting request in the card's mode (the card's own button, or its timer)."""
+    from . import modes
+    card = STATE["mode_card"]
+    if not card:
+        return False
+    mode = card["pick"]
+    note = ""
+    if card["scene"] == "empty" and modes.scene_kind() in ("default", "empty"):
+        modes.clear_scene()
+        note = ", started from an empty scene"
+    if always:
+        try:
+            prefs().default_mode = mode
+        except Exception:
+            pass
+    STATE.update(mode=mode, mode_card=None)
+    for i, (kind, _b, _t) in enumerate(LOG):
+        if kind == "modecard":
+            LOG[i] = ("info", f"Mode: {modes.MODES[mode]['label']}{note}", "")
+    _start(card["text"])
+    return True
+
+
+def _start(text):
     STATE.update(busy=True, stop=False)
     if prefs().backend == "CLAUDE":
-        from . import backends
-        threading.Thread(target=backends.claude_run, args=(text,), daemon=True).start()
+        from . import backends, modes
+        rules = modes.MODES.get(STATE["mode"] or "scene", {}).get("rules", "")
+        first = not backends.CLAUDE.get("session")
+        threading.Thread(target=backends.claude_run, args=((rules + "\n\n" + text) if rules and first else text,),
+                         daemon=True).start()
     else:
         threading.Thread(target=agent_run, args=(text,), daemon=True).start()
-    return True
 
 
 def new_chat():
@@ -642,7 +819,7 @@ def new_chat():
         return False
     STATE["msgs"].clear()
     STATE["ctx_used"] = 0
-    STATE.update(progress="", requests=[], recent=[], notes=[], calls=[])
+    STATE.update(progress="", requests=[], recent=[], notes=[], calls=[], mode=None, mode_card=None, ga_exports=set())
     LOG.clear()
     from . import backends
     backends.new_chat()

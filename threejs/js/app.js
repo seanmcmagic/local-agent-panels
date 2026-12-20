@@ -5,7 +5,9 @@
 import { createViewport } from './viewport.js';
 import { buildTools, sceneSummary, runScripts } from './tools.js';
 import { Agent, buildSystem } from './agent.js';
+import { ALL_MODES, modeById, decideMode, modeInstructions } from './modes.js';
 import { createPicker } from './picker.js';
+import { createTestPrompts } from './testprompts.js';
 import { PRESETS as CTX_PRESETS, DEFAULT_PRESET, contextBudget } from '/shared/agent-core/compact.mjs';
 
 const $ = ( id ) => document.getElementById( id );
@@ -207,14 +209,15 @@ function refreshChip() {
 // ------------------------------------------------------------------- agent
 
 const undoStack = [];
+let chatMode = null; // game mode of this chat: null = not decided yet; 'scene', 'auto' or a mode id (js/modes.js)
 
 const agent = new Agent( {
 	tools,
 	settings: () => settings,
-	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.split_rule ].filter( Boolean ).join( '\n' ) ),
+	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.split_rule, modeInstructions( chatMode ) ].filter( Boolean ).join( '\n' ) ),
 	vp,
 	ui: {
-		user: ( t ) => addBubble( 'user', t ),
+		user: ( t ) => ( t ? addBubble( 'user', t ) : null ), // empty: the bubble is already there (mode card)
 		agent: ( t ) => addBubble( 'agent', t ),
 		info: ( t ) => addBubble( 'info', t ),
 		error: ( t ) => addBubble( 'err', t ),
@@ -264,7 +267,7 @@ async function undo() {
 
 }
 
-function newChat() { if ( agent.busy ) return; agent.reset(); vp.clear(); vp.progress = ''; undoStack.length = 0; $( 'qaUndo' ).disabled = true; setContext( 0, agent.server?.ctx || 0 ); showEmpty(); }
+function newChat() { if ( agent.busy ) return; setMode( null ); agent.reset(); vp.clear(); vp.progress = ''; undoStack.length = 0; $( 'qaUndo' ).disabled = true; setContext( 0, agent.server?.ctx || 0 ); showEmpty(); }
 
 function saveScene() {
 
@@ -373,9 +376,107 @@ async function send() {
 	}
 
 	if ( ! agent.server?.online ) await probe();
+	if ( chatMode === null ) {
+
+		const d = decideMode( text );
+		if ( d.action === 'card' ) return showModeCard( text );
+		if ( d.action === 'detected' ) { setMode( d.mode ); const going = agent.run( text ); modeNote( `your prompt said "${ d.matched }"` ); await going; return; } // run() shows the user bubble before its first await
+
+	}
 	await agent.run( text );
 
 }
+
+// ------------------------------------------------------------ game modes
+// A game build whose prompt names no camera gets a card first (no model call until the pick); a prompt that names
+// one gets the mode as a chip. The mode goes into the system prompt (modes.js modeInstructions) and the camera check.
+
+function setMode( id ) {
+
+	chatMode = id;
+	vp.game.mode = id && id !== 'scene' ? id : null;
+	const m = id ? modeById( id ) : null;
+	$( 'modeChip' ).hidden = ! m || id === 'scene';
+	if ( m ) { $( 'modeName' ).textContent = m.name; $( 'modeIcon' ).className = 'pi ' + m.icon; }
+	$( 'modeMenu' ).hidden = true;
+
+}
+
+function modeNote( why ) {
+
+	const m = modeById( chatMode );
+	if ( ! m || chatMode === 'scene' ) return;
+	const b = el( 'div', 'bubble info' );
+	b.append( icon( m.icon ), ' Mode: ', el( 'b', null, m.name ), ` (${ why }). Change it with the chip below.` );
+	b.querySelector( '.pi' ).style.color = 'var(--accent)';
+	b.querySelector( 'b' ).style.color = 'var(--ink2)';
+	// Put it right after the user's message, above the work.
+	const users = log.querySelectorAll( '.bubble.user' ), last = users[ users.length - 1 ];
+	if ( last ) last.after( b ); else log.append( b );
+
+}
+
+function showModeCard( text ) {
+
+	addBubble( 'user', text );
+	const card = el( 'div', 'modecard' );
+	const head = el( 'div', 'modecard-head' ), words = el( 'div' );
+	words.append( el( 'div', 'modecard-title', 'What kind of game is it?' ),
+		el( 'div', 'modecard-sub', 'Your prompt doesn\'t say where the camera goes. Pick one and the model gets that mode\'s guide, a tested camera and controls, and gamepad support.' ) );
+	head.append( icon( 'pi-camera' ), words );
+	const grid = el( 'div', 'modegrid' ), foot = el( 'div', 'modecard-foot' );
+	const pick = async ( id, btn ) => {
+
+		if ( card.classList.contains( 'done' ) ) return;
+		card.classList.add( 'done' ); btn.classList.add( 'on' );
+		for ( const b of card.querySelectorAll( 'button' ) ) b.disabled = true;
+		setMode( id );
+		await agent.run( text, { display: '' } );
+
+	};
+	for ( const m of ALL_MODES.filter( ( x ) => x.guide ) ) {
+
+		const b = el( 'button', 'mode' ), t = el( 'div' );
+		b.dataset.mode = m.id;
+		t.append( el( 'b', null, m.name ), el( 'span', null, m.line ) );
+		b.append( icon( m.icon ), t );
+		b.onclick = () => pick( m.id, b );
+		grid.append( b );
+
+	}
+	for ( const id of [ 'auto', 'scene' ] ) {
+
+		const m = modeById( id ), b = el( 'button', 'ghost' );
+		b.dataset.mode = id;
+		b.append( icon( m.icon ), id === 'scene' ? 'Scene only (not a game)' : m.name );
+		b.onclick = () => pick( id, b );
+		foot.append( b );
+
+	}
+	foot.append( el( 'span', 'note', 'Nothing is sent until you pick' ) );
+	card.append( head, grid, foot );
+	log.append( card );
+	scrollDown();
+	return card;
+
+}
+
+function buildModeMenu() {
+
+	const menu = $( 'modeMenu' );
+	menu.replaceChildren( ...ALL_MODES.map( ( m ) => {
+
+		const b = el( 'button', m.id === chatMode ? 'on' : '' );
+		b.append( icon( m.icon ), el( 'span', null, m.name ) );
+		if ( m.id === chatMode ) b.append( el( 'span', 'spacer' ), icon( 'pi-check' ) );
+		b.onclick = () => { const was = chatMode; setMode( m.id ); if ( was !== m.id ) addBubble( 'info', `Mode changed to ${ m.name }. The model gets it with your next message.` ); };
+		return b;
+
+	} ) );
+
+}
+$( 'modeChip' ).onclick = ( e ) => { e.stopPropagation(); buildModeMenu(); $( 'modeMenu' ).hidden = ! $( 'modeMenu' ).hidden; };
+document.addEventListener( 'click', ( e ) => { if ( ! $( 'modeMenu' ).contains( e.target ) ) $( 'modeMenu' ).hidden = true; } );
 
 // ------------------------------------------------------- "/" autocomplete
 
@@ -481,11 +582,13 @@ const picker = createPicker( {
 
 loadProfiles();
 $( 'modelChip' ).addEventListener( 'click', () => loadProfiles() );
-const toggleSettings = () => { $( 'settings' ).hidden = ! $( 'settings' ).hidden; };
+const toggleSettings = () => { $( 'settings' ).hidden = ! $( 'settings' ).hidden; $( 'about' ).hidden = true; };
+$( 'aboutBtn' ).onclick = () => { $( 'about' ).hidden = ! $( 'about' ).hidden; $( 'settings' ).hidden = true; };
 $( 'status' ).onclick = toggleSettings;
 document.addEventListener( 'pointerdown', ( e ) => {
 
 	if ( ! $( 'settings' ).hidden && ! e.target.closest( '#settings, #status' ) ) $( 'settings' ).hidden = true;
+	if ( ! $( 'about' ).hidden && ! e.target.closest( '#about, #aboutBtn' ) ) $( 'about' ).hidden = true;
 
 } );
 
@@ -559,7 +662,9 @@ function exportRun() {
 
 }
 
-window.panel = { agent, vp, tools, run: ( t ) => agent.run( t ), probe, export: exportRun, undo, skills: () => skillList, system: () => buildSystem( skillList ) };
+const testPrompts = createTestPrompts( { view: $( 'view' ), agent, vp, settings, setMode, newChat, getMode: () => chatMode, sceneCount: () => sceneSummary( vp, 0 ).count,
+	onRunStart: () => testPrompts.show( false ) } ); // watch the build in the viewport; come back to Test prompts for the numbers
+window.panel = { testPrompts, settings, setMode, agent, vp, tools, run: ( t ) => agent.run( t ), probe, export: exportRun, undo, skills: () => skillList, system: () => buildSystem( skillList ) };
 
 buildSettings();
 refreshChip();
@@ -590,6 +695,7 @@ if ( params.get( 'mock' ) === 'picker' ) {
 		const job = await fetch( '/api/job/' + encodeURIComponent( id ) ).then( ( r ) => r.json() );
 		const demo = job.settings?.demo;
 		Object.assign( settings, { effects: !! demo, stepDelay: demo ? 300 : 0 }, job.settings || {} );
+		setMode( job.settings?.mode || 'auto' ); // headless: never wait on the mode card
 		applyEffects();
 		buildSettings();
 		await skillsReady;

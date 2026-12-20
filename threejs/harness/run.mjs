@@ -5,6 +5,8 @@
 //   node harness/run.mjs --descriptor "Build a snowman" --base http://127.0.0.1:8080/v1
 //   node harness/run.mjs --mock [empty|picker]  (no model: the scripted demo, the empty chat or the picker)
 //   node harness/run.mjs --page exports/my-game.html [--keys w,space --wait 4]  (smoke-test an exported game)
+//   node harness/run.mjs --page exports/my-game.html --controls [--mode third-person] [--actions a,b] [--pre "<js>"]  (controls check: js/controls-check.js)
+//   node harness/run.mjs --eval "(await import('/tests/rigs.page.js')).testRigs()"  (run a page test in the empty panel)
 //
 // Starts the panel server on a free port, opens the panel in headless Chrome (software GL, so
 // the browser never takes GPU memory from the model), lets the model build, and writes to
@@ -19,6 +21,8 @@
 //          --demo (watch mode: types the prompt, objects grow in, camera follows, slow orbit at the end)
 //          --context small|medium|large|max|<tokens> (working budget; auto-compacts at 75%)
 //          --record (writes demo.mp4 of the whole page; needs ffmpeg on PATH or FFMPEG=<path>)
+//          --mode first-person|third-person|top-down|side-scroller|isometric|racing|scene|auto (game mode; default:
+//            auto, the model chooses, so a headless run never waits on the mode card)
 
 import fs from 'node:fs';
 import os from 'node:os';
@@ -113,7 +117,9 @@ const dataUrlToBuf = ( u ) => Buffer.from( u.slice( u.indexOf( ',' ) + 1 ), 'bas
 async function main() {
 
 	const o = args();
-	const mock = !! o.mock, page = typeof o.page === 'string' ? o.page : null;
+	const evalExpr = typeof o.eval === 'string' ? o.eval : null;
+	const mock = !! o.mock || !! evalExpr, page = typeof o.page === 'string' ? o.page : null;
+	if ( evalExpr ) o.mock = 'empty';
 	let descriptor = '';
 	if ( ! mock && ! page ) {
 
@@ -136,6 +142,7 @@ async function main() {
 	if ( typeof o.label === 'string' ) settings.label = o.label;
 	if ( typeof o.credit === 'string' ) settings.credit = o.credit;
 	if ( o.context ) settings.contextPreset = String( o.context );
+	settings.mode = typeof o.mode === 'string' ? o.mode : 'auto';
 	if ( o.demo ) settings.demo = { introMs: 2500, typeMs: + o[ 'type-ms' ] || 28, outroMs: 7000 };
 
 	const server = createServer();
@@ -193,9 +200,25 @@ async function main() {
 
 		await cdp.send( 'Page.navigate', { url } );
 
-		if ( page ) {
+		if ( page && o.controls ) {
+
+			// Controls check: press each action and check the screen-space result (js/controls-check.js).
+			await sleep( ( + o.wait || 4 ) * 1000 );
+			const src = [ 'framing-check.js', 'controls-check.js' ].map( ( n ) => fs.readFileSync( path.join( ROOT, 'js', n ), 'utf8' ).replace( /^export /gm, '' ) ).join( '\n' );
+			const mode = typeof o.mode === 'string' ? o.mode : null;
+			if ( o.pre ) await cdp.send( 'Runtime.evaluate', { expression: String( o.pre ), returnByValue: true } ); // e.g. keep the hero alive for the check
+			const r = await cdp.send( 'Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(async () => { ${ src }; const g = window.__game; if ( ! g ) return { skipped: 'no window.__game' };
+				return controlsCheck( { THREE: g.THREE, scene: g.scene, camera: g.camera, hero: findHero( g.scene ), mode: ${ JSON.stringify( mode ) } || g.mode || 'third-person', actions: ${ JSON.stringify( o.actions ? String( o.actions ).split( ',' ) : null ) } } ); })()` } );
+			res = { ok: ! consoleLines.some( ( l ) => /^\[(error|exception)/.test( l ) ) };
+			res.controls = r.result?.value ?? { error: r.exceptionDetails?.exception?.description || r.exceptionDetails?.text };
+			if ( res.controls?.ok === false ) res.ok = false;
+
+		} else if ( page ) {
 
 			await sleep( ( + o.wait || 4 ) * 1000 );
+			// Third-person games: sample the hero's framing every 0.4 s while the keys are pressed (js/framing-check.js).
+			const check = fs.readFileSync( path.join( ROOT, 'js', 'framing-check.js' ), 'utf8' ).replace( /^export /gm, '' );
+			await cdp.send( 'Runtime.evaluate', { expression: `(() => { ${ check }; window.__framing = []; const g = window.__game; if ( ! g ) return; const h = findHero( g.scene ); if ( ! h && ( g.mode || ${ JSON.stringify( o.mode || '' ) } ) !== 'first-person' ) return; const take = () => window.__framing.push( modeFraming( g.THREE, g.scene, g.camera, h, ${ JSON.stringify( typeof o.mode === 'string' ? o.mode : null ) } || g.mode, document ) ); take(); window.__framingTimer = setInterval( take, 400 ); window.__fps = { n: 0, t0: performance.now(), on: true }; const tick = () => { if ( window.__fps.on ) { window.__fps.n ++; requestAnimationFrame( tick ); } }; requestAnimationFrame( tick ); })()` } );
 			for ( const k of String( o.keys || '' ).split( ',' ).filter( Boolean ) ) {
 
 				await cdp.send( 'Input.dispatchKeyEvent', { type: 'keyDown', key: k === 'space' ? ' ' : k } );
@@ -204,7 +227,21 @@ async function main() {
 
 			}
 
+			await sleep( 1000 );
 			res = { ok: ! consoleLines.some( ( l ) => /^\[(error|exception)/.test( l ) ) };
+			const fr = await cdp.send( 'Runtime.evaluate', { returnByValue: true, expression: `(() => { clearInterval( window.__framingTimer ); const s = window.__framing;
+				if ( ! window.__game ) return { skipped: 'no window.__game (exported before 0.1.1)' };
+				if ( ! s || ! s.length ) return { skipped: 'no object named player/hero' };
+				const bad = s.filter( ( x ) => ! x.ok ), counts = {};
+				for ( const x of bad ) for ( const p of x.problems ) { const k = p.replace( /[0-9.]+%?|"[^"]*"/g, '#' ); counts[ k ] = ( counts[ k ] || 0 ) + 1; }
+				const hs = s.map( ( x ) => x.height_frac ).filter( ( v ) => v != null ).sort( ( a, b ) => a - b );
+				const F = window.__fps; F.on = false; const fps = +( F.n / ( ( performance.now() - F.t0 ) / 1000 ) ).toFixed( 1 );
+				const info = window.__game.renderer.info.render;
+				return { ok: bad.length / s.length <= 0.2, fps, draw_calls: info.calls, triangles: info.triangles, samples: s.length, failed: bad.length, fail_share: +( bad.length / s.length ).toFixed( 2 ), hero: s[ 0 ].hero,
+					height_frac_median: hs.length ? hs[ hs.length >> 1 ] : null, height_frac_min: hs[ 0 ] ?? null, problems: counts, worst: bad.at( -1 ) || null, last: s.at( -1 ) };
+			})()` } );
+			res.framing = fr.result?.value ?? { error: fr.exceptionDetails?.text };
+			if ( res.framing && res.framing.ok === false ) res.ok = false;
 
 		} else if ( mock ) {
 
@@ -218,8 +255,17 @@ async function main() {
 			}
 
 			await sleep( 800 );
-			const r = await cdp.send( 'Runtime.evaluate', { expression: 'JSON.stringify(window.panel.export())', returnByValue: true } );
-			res = { ok: true, ...JSON.parse( r.result.value ) };
+			if ( evalExpr ) {
+
+				const r = await cdp.send( 'Runtime.evaluate', { expression: `(async () => ( ${ evalExpr } ))()`, awaitPromise: true, returnByValue: true } );
+				res = r.exceptionDetails ? { ok: false, error: r.exceptionDetails.exception?.description || r.exceptionDetails.text } : { ok: true, eval: r.result.value };
+
+			} else {
+
+				const r = await cdp.send( 'Runtime.evaluate', { expression: 'JSON.stringify(window.panel.export())', returnByValue: true } );
+				res = { ok: true, ...JSON.parse( r.result.value ) };
+
+			}
 
 		} else {
 
@@ -300,7 +346,8 @@ async function main() {
 	if ( descriptor ) fs.writeFileSync( path.join( out, 'descriptor.txt' ), descriptor + '\n' );
 	fs.writeFileSync( path.join( out, 'console.txt' ), consoleLines.join( '\n' ) + '\n' );
 	const n = res?.summary?.count ?? 0;
-	console.log( JSON.stringify( { ok: !! res?.ok && ! failure, out, wall_s: wall, objects: n, error: res?.error || failure || null } ) );
+	if ( res?.framing ) fs.writeFileSync( path.join( out, 'framing.json' ), JSON.stringify( res.framing, null, 1 ) );
+	console.log( JSON.stringify( { ok: !! res?.ok && ! failure, out, wall_s: wall, objects: n, error: res?.error || failure || null, ...( res?.framing ? { framing: res.framing } : {} ), ...( res && 'eval' in res ? { eval: res.eval } : {} ), ...( res?.controls ? { controls: res.controls } : {} ) } ) );
 	// exit explicitly: the page server and DevTools socket would otherwise keep the process (and a GPU lock) alive
 	process.exit( res?.ok && ! failure ? 0 : 1 );
 

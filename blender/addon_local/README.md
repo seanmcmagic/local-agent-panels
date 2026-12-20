@@ -1,4 +1,4 @@
-# Blender Local MCP Panel (Blender 5.3)
+# Blender Local MCP Panel (Blender 5.3.x, tested on 5.3.1)
 
 A ComfyUI-MCP-panel-style chat inside Blender, driven by a local model (Strata / llama.cpp on
 `http://127.0.0.1:8080/v1`, OpenAI-compatible tool calls). Nothing leaves the PC.

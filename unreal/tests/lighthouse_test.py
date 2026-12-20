@@ -50,4 +50,8 @@ except Exception:
 R["progress"] = lap.STATE.get("progress")
 R["transcript"] = lap.STATE["transcript"]
 R["panel_messages"] = unreal.LocalAgentPanelLibrary.get_messages_json()
+try:   # warning noise: every look warning is a task to a local model (shared LESSONS.md)
+    R["warning_noise"] = lap.lap_checks.warning_noise(R["run"]["rounds"])
+except Exception as e:
+    R["warning_noise"] = repr(e)
 dump("lighthouse_%s.json" % TAG, R)

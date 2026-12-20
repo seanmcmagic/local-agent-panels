@@ -1,0 +1,41 @@
+local-agent-panels
+Copyright (c) 2026 Sean McMagic. MIT License (see LICENSE).
+
+This project bundles or is built with the following third-party work. Each keeps its own licence; the licence
+files ship next to the bundled copies.
+
+three.js r187 (threejs/vendor/three/)
+  Copyright (c) 2010-2026 three.js authors. MIT License. threejs/vendor/three/LICENSE
+  https://threejs.org
+
+PrimeIcons (threejs/vendor/primeicons/)
+  Copyright (c) 2016-present PrimeTek. MIT License. threejs/vendor/primeicons/PRIMEICONS_LICENSE.txt
+  https://github.com/primefaces/primeicons
+
+CloudAI-X three.js skills (threejs/skills/cloudai-x/)
+  Copyright (c) 2026 CloudAI-X. MIT License. threejs/skills/cloudai-x/LICENSE
+
+awesome-gamedev-agent-skills (threejs/skills/gamedev/)
+  Copyright 2026 Abhishek Barali and the awesome-gamedev-agent-skills contributors.
+  Apache License 2.0. threejs/skills/gamedev/LICENSE and threejs/skills/gamedev/NOTICE
+
+CCORE Three.js 3D Scenes dataset (threejs/datasets/ccore/, converted prompts and small thumbnails)
+  Copyright (c) 2026 CCORE. MIT License. threejs/datasets/ccore/LICENSE
+  https://huggingface.co/datasets/ccore/ThreeJS-3D-Scenes
+  Used for the panel's Test prompts. Converted and downscaled; rows were dropped where needed.
+
+Unity panel guides (unity/Assets/ClaudePanel/Guides/)
+  Ideas from CoplayDev/unity-mcp (MIT), awesome-gamedev-agent-skills (Apache-2.0) and Unity-Technologies/skills
+  (Unity Companion License), rewritten; no third-party text or code is included. Credited in unity/CREDITS.md.
+
+Desktop app (threejs-desktop/)
+  Electron, Copyright (c) Electron contributors and GitHub Inc. MIT License. Installed apps carry
+  LICENSE.electron.txt and Chromium's notices in LICENSES.chromium.html.
+  https://www.electronjs.org
+  electron-builder, MIT License, used to package the app. https://www.electron.build
+
+Blender panel guides (blender/addon_local/mcp_panel_local/skills/)
+  Parts of bevel-and-normals, bake-to-textures, colour-variation and wear-and-imperfection are adapted from
+  EL4CTEO/blender-skills, Copyright (c) 2026 EL4CTEO, MIT License, and arjun988/blender-skills,
+  Copyright (c) 2026 blender-skills contributors, MIT License.
+  Full licence texts: blender/addon_local/mcp_panel_local/skills/THIRD_PARTY_LICENSES.txt

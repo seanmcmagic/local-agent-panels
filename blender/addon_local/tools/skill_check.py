@@ -45,7 +45,8 @@ for name, (summary, path) in have.items():
 R["expects"] = sum(len(re.findall(r"^# expect: ", c, re.M)) for n in have for c in re.findall(r"```python\n(.*?)```", A.t_skill(n), re.S))
 R["missing"] = [n for n in ("run-python-cheatsheet", "sky-and-world", "camera-framing", "materials",
                             "modeling-basics", "lighting-and-render", "assets-and-scale",
-                            "export-glb-for-threejs", "build-a-scene") if n not in have]
+                            "export-glb-for-threejs", "build-a-scene", "bevel-and-normals", "bake-to-textures",
+                            "colour-variation", "wear-and-imperfection", "real-world-sizes") if n not in have]
 R["failures"] += [f"{n}: missing" for n in R["missing"]]
 R["blocks_run"] = sum(len(g["blocks"]) for g in R["guides"].values())
 R["blocks_ok"] = sum(b["ok"] for g in R["guides"].values() for b in g["blocks"])

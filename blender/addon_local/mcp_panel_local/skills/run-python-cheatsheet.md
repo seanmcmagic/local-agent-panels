@@ -41,7 +41,6 @@ Node names are translated in other languages. Look them up by .type.
 ```python
 import bpy
 mat = bpy.data.materials.new("Paint")
-mat.use_nodes = True
 bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
 bsdf.inputs["Base Color"].default_value = (0.8, 0.1, 0.1, 1)
 print(bsdf.name, "set")
@@ -61,3 +60,17 @@ print("found" if obj else "missing", "Post_0")
 - No network, processes or files outside Blender's temp folder: the panel refuses that code.
 - When an error comes back, read the line it names; don't send the same code again.
 - Call look after a visible change, before you say it is done.
+
+## Changed in 5.3 (don't write the old way)
+- `material.use_nodes = True` / `world.use_nodes = True`: not needed. New materials and worlds
+  already have a node tree, and the property warns it will be removed in 6.0.
+- Colour spaces: prefer `colorspace_settings.interop_id` ("data", "srgb_rec709_display") over names.
+- The Sky Texture sun disc now lights the scene (see sky-and-world).
+- A PropertyGroup's built-in `name` is read-only; don't assign it.
+- `bpy.data.all_ids` order changed and is not guaranteed: look things up by name or type.
+- New: `bpy.ops.mesh.primitive_quad_sphere_add`, `mesh.relax_edge_loops`,
+  `mesh.space_edge_loops_evenly`, `mesh.curve_edge_loops_between_selected`;
+  `obj.constraints.new("COPY_LOCATION", name="Follow")`; `obj.convert_rotation_mode(...)` and
+  `bpy.ops.anim.rotation_mode_convert`; `scene.compositor_effects` (see lighting-and-render).
+- Removed earlier in 5.x and still tempting: `mesh.use_auto_smooth` (use `mesh.shade_smooth()` and a
+  Weighted Normal modifier, or `bpy.ops.object.shade_auto_smooth()`).

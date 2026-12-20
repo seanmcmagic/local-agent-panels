@@ -13,23 +13,27 @@ import bpy, math
 sc = bpy.context.scene
 w = sc.world or bpy.data.worlds.new("World")
 sc.world = w
-w.use_nodes = True
 nt = w.node_tree
 nt.nodes.clear()
 sky = nt.nodes.new("ShaderNodeTexSky")
 sky.sky_type = "MULTIPLE_SCATTERING"
 sky.sun_elevation = math.radians(3)
 sky.sun_rotation = math.radians(200)
+sky.sun_disc = False      # 5.3: the disc now lights the scene; off here because a Sun light does the sun
 bg = nt.nodes.new("ShaderNodeBackground")
 bg.inputs["Strength"].default_value = 0.6
 out = nt.nodes.new("ShaderNodeOutputWorld")
 nt.links.new(sky.outputs["Color"], bg.inputs["Color"])
 nt.links.new(bg.outputs["Background"], out.inputs["Surface"])
-print("sky set", sky.sky_type)
-# expect: sky set MULTIPLE_SCATTERING
+print("sky set", sky.sky_type, "sun disc", sky.sun_disc)
+# expect: sky set MULTIPLE_SCATTERING sun disc False
 ```
 
 Match a Sun light to the sky: same rotation, low angle, warm colour (see lighting-and-render).
+
+New in 5.3: the Sky Texture's sun disc (on by default) now adds sunlight in EEVEE as well, so a sky
+with the disc on plus a Sun light gives two suns and a blown-out scene. Pick one: disc off plus a
+Sun light (shadows you can aim, as above), or disc on and no Sun light.
 
 ## 2. A stylised gradient
 Drive a Color Ramp with the Generated coordinate's Z (up is up, whatever the camera does).
@@ -38,7 +42,6 @@ Drive a Color Ramp with the Generated coordinate's Z (up is up, whatever the cam
 import bpy
 w = bpy.context.scene.world or bpy.data.worlds.new("World")
 bpy.context.scene.world = w
-w.use_nodes = True
 nt = w.node_tree
 nt.nodes.clear()
 tc = nt.nodes.new("ShaderNodeTexCoord")

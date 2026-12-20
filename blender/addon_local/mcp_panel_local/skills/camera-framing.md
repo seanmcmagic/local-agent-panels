@@ -47,3 +47,24 @@ for o in [bpy.data.objects["Tower"]]:          # your main subject's parts
 The panel runs the same check after you move the camera and names what pokes out.
 Then look through the camera to judge the composition: a low camera makes towers look tall,
 and the subject a little off centre usually reads better than dead centre.
+
+## 360 and fisheye shots (EEVEE renders these too since 5.3)
+A panoramic camera sees all around: good for a 360 image of an environment or a fisheye look.
+
+```python
+import bpy
+cam_data = bpy.data.cameras.new("Pano")
+cam_data.type = "PANO"
+cam_data.panorama_type = "EQUIRECTANGULAR"       # or FISHEYE_EQUISOLID, MIRRORBALL, ...
+cam = bpy.data.objects.new("PanoCam", cam_data)
+bpy.context.scene.collection.objects.link(cam)
+cam.location = (0, 0, 1.6)                       # eye height, upright: rotation (90 deg, 0, 0)
+cam.rotation_euler = (1.5708, 0, 0)
+bpy.context.scene.camera = cam
+r = bpy.context.scene.render
+r.resolution_x, r.resolution_y = 2048, 1024      # equirectangular is 2:1
+print("camera", cam_data.type, cam_data.panorama_type)
+# expect: camera PANO EQUIRECTANGULAR
+```
+
+In EEVEE panoramic cameras have no depth of field, no raytracing yet. Scene mode only.

@@ -50,11 +50,12 @@ the Claude window opens it too.
 | Tool | Does |
 |---|---|
 | `get_scene` | Hierarchy with components, selection, console counts |
-| `create_object` | cube / sphere / plane / cylinder / capsule / quad / empty / lights / camera, with transform and colour |
-| `modify_object` | transform, rename, parent, show/hide, colour, add component, set `Component.member` values, delete (all undoable) |
+| `create_object` | cube / sphere / plane / cylinder / capsule / quad / empty / lights / camera, with transform, colour and glow (`emission`); warns when the parent is stretched and when a quad is used (one-sided) |
+| `modify_object` | transform, rename, parent, show/hide, colour, glow, add component (a script the agent just wrote is queued, see below), set `Component.member` values, delete (all undoable) |
 | `run_csharp` | A C# snippet compiled **out of process** by Unity's own bundled compiler, loaded from bytes: no domain reload, nothing written to Assets |
 | `menu_item` | Any editor menu item |
-| `look` | Scene view (or Game view) as a JPEG sent back to the model; with no Scene view open (batch mode) an overview camera frames the scene |
+| `look` | Scene view (or Game view) as a JPEG sent back to the model; with no Scene view open (batch mode) an overview camera frames the scene (a huge flat sea or ground is left out of the framing) |
+| `guide` | Reads a how-to page from `Assets/ClaudePanel/Guides/` (see below) |
 | `read_console` | Errors / warnings / logs |
 
 Settings (⚙ in the panel, stored in `EditorPrefs`): server URL, **let the model think** (off by
@@ -70,6 +71,38 @@ Unity.exe -batchmode -projectPath <project> -executeMethod ClaudePanel.LocalAgen
 
 It writes `<project>/SmokeOut/report.json` (per-round tokens and timings, every tool call, the
 scene afterwards) and the `look` images.
+
+### Guides (`guide` tool)
+
+Short pages with tested values and code, read on demand so they cost context only when used. The `guide`
+tool's description lists them, and the system prompt asks the model to read the matching one before that
+kind of work:
+
+| Guide | Covers |
+|---|---|
+| `lighting-and-sky` | sun angle by time of day, procedural sky, ambient light, fog |
+| `materials` | Built-in vs URP shader and property names, shared material assets, real-world values, glass, glow |
+| `many-copies` | grouping parts under an empty, prefabs and instances, instancing and static batching |
+| `camera-framing` | fitting a camera to the subject (not the sea), angles, Game view check |
+| `player-controls` | input backend check, camera-relative movement, orbit-follow camera scripts |
+
+`GuideChecks` runs every example headlessly: each ```` ```csharp ```` block runs in a fresh scene through
+`run_csharp`'s own runner, each ```` ```csharp-script ```` block (a whole MonoBehaviour) is compiled, and a
+deprecated API (CS0618) counts as a failure. Credits for the ideas: `CREDITS.md`.
+
+```sh
+Unity.exe -batchmode -nographics -projectPath <project> -executeMethod ClaudePanel.GuideChecks.Run -logFile guides.log
+```
+
+### Scripts the agent writes
+
+A new `.cs` only becomes a type after Unity compiles it and reloads the domain, and a reload in the middle
+of a run used to kill the agent ("interrupted: scripts recompiled"). Now the panel holds reloads
+(`EditorApplication.LockReloadAssemblies`) while a run is busy, so your own script edits also wait until
+the run ends. `add_component` for a script that exists but is not compiled yet is queued
+(`PendingAttach.cs`); after the run, Unity compiles and the panel adds it, with a chat note. If the script
+fails to compile, the note says so and the queue is dropped. `menu_item "Edit/Play"` is refused during a
+run (play mode needs a reload).
 
 ### Long builds (shared agent-core)
 
@@ -125,7 +158,7 @@ put back on exit.
 In the panel's settings (click the status pill), **Agent backend** switches between the **Local model** and
 **Claude**. With Claude, the panel starts Claude Code (`claude -p`, your own subscription, found on PATH) and
 points it at this editor's tools through a local MCP endpoint (`UnityMcpServer`, `http://127.0.0.1:8793+/mcp`,
-a bearer token per editor session, bound to 127.0.0.1 only). Claude gets exactly the 7 tools above and nothing
+a bearer token per editor session, bound to 127.0.0.1 only). Claude gets exactly the 8 tools above and nothing
 else: no shell, no file edits, no web (`--strict-mcp-config`, `--disallowedTools`). Steps show as the same cards,
 follow-ups resume the same Claude session, and `look` images reach Claude as MCP image content.
 

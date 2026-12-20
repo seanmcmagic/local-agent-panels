@@ -1,5 +1,5 @@
 // LocalAgent.Claude.cs — the "Claude" agent backend: Claude Code on the user's own subscription
-// drives the editor through UnityMcpServer (the same 7 tools the local model uses). Nothing runs on
+// drives the editor through UnityMcpServer (the same 8 tools the local model uses). Nothing runs on
 // the GPU, which matters when the local model and a visible editor would fight over it.
 //
 // Mirrors bridge/server.mjs in this repo: `claude -p --output-format stream-json` with the

@@ -22,7 +22,10 @@ None of these servers has been measured with a local model on this machine yet.
 3. **Where official servers win:**
    - Roblox: Studio's built-in server has 33 tools and a screenshot tool.
    - Blender: Blender Lab's server is local only and has docs search, but it is GPL.
-   - Unity's official server needs a Unity AI subscription and a Unity Cloud project.
+   - Unity's official route is now the free Unity CLI: `unity mcp configure claude`, local only (localhost), Unity 6.0 LTS
+     or later to drive a running Editor, and no Unity AI subscription needed. Unity deprecated the MCP server inside
+     `com.unity.ai.assistant` ([docs](https://docs.unity.com/en-us/unity-cli/replace-mcp-server-unity-cli), read
+     2026-12-19). Not installed or tested here.
    - Comfy-Org's official server is AGPL.
    - Godot has no official server.
 
@@ -40,7 +43,7 @@ None of these servers has been measured with a local model on this machine yet.
 | App | Best third-party | Official | Pick for small models |
 |---|---|---|---|
 | Blender | ahujasid (40k stars, 13 tools; 5 are paid cloud tools) | Blender Lab (about 20 tools, 3 screenshot tools, docs search) | Blender Lab's design, but write our own code (both are GPL) |
-| Unity | CoplayDev (16.8k stars, 50 tools, 25 on by default); IvanMurzak (4.9k stars, RQL) | Unity AI Assistant (subscription and cloud) | IvanMurzak's RQL |
+| Unity | CoplayDev (16.8k stars, 50 tools, 25 on by default); IvanMurzak (4.9k stars, RQL) | Unity CLI `unity mcp` (free, local; replaces the deprecated AI Assistant server) | IvanMurzak's RQL |
 | Unreal | ChiR24 (1 gateway tool, 750+ actions, GBNF, MIT) | Epic plugin, UE 5.8+, Experimental, HTTP or SSE only | ChiR24's gateway |
 | ComfyUI | artokun (38 tools plus panel tools, compact mode) | Comfy-Org (44 tools, AGPL) | artokun's compact mode |
 | Godot | hi-godot (47 tools, 210 operations, MIT) | none | hi-godot, trimmed |

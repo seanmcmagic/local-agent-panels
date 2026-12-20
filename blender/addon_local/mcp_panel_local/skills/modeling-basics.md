@@ -89,3 +89,37 @@ roof.parent = tower
 roof.matrix_parent_inverse = tower.matrix_world.inverted()   # keeps the roof where it is
 print("collection", [o.name for o in col.objects])
 ```
+
+## New in 5.3: Quad-Sphere and edge-loop tools
+A Quad-Sphere is a sphere made of even quads (no poles), so it bevels, subdivides and UV-unwraps
+cleanly: use it for balls, lamps, knobs, boulders and heads instead of a UV sphere.
+
+```python
+import bpy
+bpy.ops.mesh.primitive_quad_sphere_add(radius=0.5, location=(0, 0, 0.5))
+ball = bpy.context.active_object
+print("quad sphere faces", len(ball.data.polygons), "all quads",
+      all(len(p.vertices) == 4 for p in ball.data.polygons))
+# expect: quad sphere faces 96 all quads True
+```
+
+The old Loop Tools add-on is built in: `mesh.relax_edge_loops` smooths a wobbly loop,
+`mesh.space_edge_loops_evenly` evens out its spacing, and `mesh.curve_edge_loops_between_selected`
+bends loops into a curve. They work on the selected edges in Edit Mode.
+
+```python
+import bpy, random
+random.seed(1)
+bpy.ops.mesh.primitive_circle_add(vertices=24, radius=1, location=(3, 0, 0))
+ring = bpy.context.active_object
+for v in ring.data.vertices:                         # make it wobbly
+    v.co *= random.uniform(0.85, 1.15)
+spread = lambda: max(v.co.length for v in ring.data.vertices) - min(v.co.length for v in ring.data.vertices)
+before = spread()
+bpy.ops.object.mode_set(mode="EDIT")
+bpy.ops.mesh.select_all(action="SELECT")
+bpy.ops.mesh.relax_edge_loops(iterations=10)
+bpy.ops.object.mode_set(mode="OBJECT")
+print("loop relaxed:", "smoother" if spread() < before * 0.7 else "NOT smoother")
+# expect: loop relaxed: smoother
+```

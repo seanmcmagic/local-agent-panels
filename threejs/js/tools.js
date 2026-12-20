@@ -7,6 +7,26 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildStandaloneHTML } from './export.js';
+import { findHero, modeFraming } from './framing-check.js';
+import { MODES, modeFromNote } from './modes.js';
+const MODE_GUIDES = Object.fromEntries( MODES.map( ( m ) => [ m.id, m.guide ] ) );
+import { makePad, makeInput } from './gamepad.js';
+import { controlsCheck } from './controls-check.js';
+
+/** Third-person games: is the hero framed? Null when the scene has no player object. Plain words for the model. */
+function cameraCheck( vp ) {
+
+	const hero = findHero( vp.scene );
+	let mode = vp.game.mode;
+	if ( mode === 'auto' ) mode = modeFromNote( vp.progress ) || 'third-person'; // the model chose: read it from the note
+	if ( ! hero && mode !== 'first-person' ) return null;
+	if ( mode === 'scene' ) return null;
+	const r = modeFraming( THREE, vp.scene, vp.camera, hero, mode, document );
+	const guide = MODE_GUIDES[ r.mode ] || 'third-person-camera';
+	if ( r.ok ) return { ok: true, mode: r.mode, ...( r.height_frac != null ? { hero_height: r.height_frac, hero_center: r.center } : {} ) };
+	return { ok: false, mode: r.mode, problems: r.problems, fix: `Fix the camera script before anything else: read the ${ guide } guide (skill "${ guide }").` };
+
+}
 
 const AsyncFunction = Object.getPrototypeOf( async function () {} ).constructor;
 const DEG = Math.PI / 180;
@@ -241,6 +261,20 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 	const game = vp.gameApi ??= {
 		get playing() { return vp.game.playing; },
 		key: ( k ) => vp.game.keys.has( String( k ).toLowerCase() ),
+		...( ( p ) => {
+
+			// One pad reader and one action map per viewport (js/gamepad.js): game.pad(), game.actions(), game.moveVector().
+			const input = makeInput( THREE, vp.game.keys, p );
+			return {
+				pad: () => p( vp.game.frameNo ),
+				actions: () => input.actions( vp.game.frameNo, vp.game.dt || 1 / 60 ),
+				cameraBasis: ( cam = vp.camera ) => input.cameraBasis( cam ),
+				moveVector: ( cam = vp.camera, a = null ) => input.moveVector( cam, a || input.actions( vp.game.frameNo, vp.game.dt || 1 / 60 ) ),
+				input: input.settings,
+			};
+
+		} )( makePad() ),
+		get mode() { return vp.game.mode; },
 		onPlay: ( f ) => { vp.game.playFns.add( f ); return () => vp.game.playFns.delete( f ); },
 		onStop: ( f ) => { vp.game.stopFns.add( f ); return () => vp.game.stopFns.delete( f ); },
 		get ui() { return gameUI(); },
@@ -669,12 +703,12 @@ export function buildTools( vp, opts = {} ) {
 		{
 			name: 'game',
 			icon: 'pi-play',
-			label: ( a ) => ( { play: 'Pressing play', stop: 'Stopping play mode', press: `Playtesting: pressing ${ ( a.keys || [] ).join( ' + ' ) || 'keys' }`, playtest: `Playing the game (${ ( a.steps || [] ).length } moves)`, live: 'Starting to play the game', act: `Playing: ${ a.move?.note || ( a.move?.keys || a.keys || [] ).join( ' + ' ) || ( a.move?.click || a.click ? 'click' : a.move?.look || a.look ? 'looking around' : 'waiting' ) }`, export: 'Exporting the game' } )[ a.action ] || 'Play mode',
-			description: 'Play mode and export. play: start the game (game.playing = true, game.onPlay callbacks run, orbit controls off). press: while playing, hold keys for `seconds`, then get a picture back. playtest: PLAY YOUR OWN GAME like a player: a list of moves (keys, clicks, mouse-look, waits); you get one strip of numbered pictures (one after each move), your `watch` values after each move, the on-screen HUD text, console errors and frames per second. Use it after every gameplay stage to check that controls, goals and scoring really work, then fix what you saw. live + act: really PLAY it, move by move: live shows the current frame (game time freezes while you think), each act runs one move and shows the next frame with your watch values and the HUD. Use it to play a level, find a bug, or check that it is fun. stop ends it. stop: leave play mode. export: save the scene plus all game scripts as one standalone HTML file that runs offline; returns its link.',
+			label: ( a ) => ( { play: 'Pressing play', stop: 'Stopping play mode', press: `Playtesting: pressing ${ ( a.keys || [] ).join( ' + ' ) || 'keys' }`, playtest: `Playing the game (${ ( a.steps || [] ).length } moves)`, controls: 'Checking the controls', live: 'Starting to play the game', act: `Playing: ${ a.move?.note || ( a.move?.keys || a.keys || [] ).join( ' + ' ) || ( a.move?.click || a.click ? 'click' : a.move?.look || a.look ? 'looking around' : 'waiting' ) }`, export: 'Exporting the game' } )[ a.action ] || 'Play mode',
+			description: 'Play mode and export. play: start the game (game.playing = true, game.onPlay callbacks run, orbit controls off). press: while playing, hold keys for `seconds`, then get a picture back. playtest: PLAY YOUR OWN GAME like a player: a list of moves (keys, clicks, mouse-look, waits); you get one strip of numbered pictures (one after each move), your `watch` values after each move, the on-screen HUD text, console errors and frames per second. Use it after every gameplay stage to check that controls, goals and scoring really work, then fix what you saw. live + act: really PLAY it, move by move: live shows the current frame (game time freezes while you think), each act runs one move and shows the next frame with your watch values and the HUD. Use it to play a level, find a bug, or check that it is fun. stop ends it. controls: the controls check: presses every action like a player (W A S D, mouse, gamepad sticks, jump) and checks what happens on screen (W moves the hero up the screen, D right, mouse or stick right turns the view right, stick up looks up, jump goes up). Run it after the camera and controls stage and after any change to movement; fix what it reports (read the controls guide) until it passes. stop: leave play mode. export: save the scene plus all game scripts as one standalone HTML file that runs offline; returns its link.',
 			parameters: {
 				type: 'object',
 				properties: {
-					action: { type: 'string', enum: [ 'play', 'stop', 'press', 'playtest', 'live', 'act', 'export' ] },
+					action: { type: 'string', enum: [ 'play', 'stop', 'press', 'playtest', 'controls', 'live', 'act', 'export' ] },
 					move: { type: 'object', description: 'act: one move, same form as a playtest step, e.g. {"keys":["w"],"seconds":0.5} or {"click":[0.5,0.4]} or {"look":[-150,0]}.' },
 					steps: { type: 'array', description: 'playtest: up to 8 moves, played in order. Each: { "keys": ["w","space"], "seconds": 1 } holds keys; { "click": [0.5, 0.5] } clicks at that point of the view (0 to 1); { "look": [dx, dy] } moves the mouse by pixels (mouse-look); { "wait": 1 } just waits. Add "note" to say what you expect.', items: { type: 'object' } },
 					watch: { type: 'array', items: { type: 'string' }, description: 'playtest: JavaScript expressions read after every move, e.g. "byName(\'player\').position.y", "game.score". Same scope as run_js.' },
@@ -700,7 +734,8 @@ export function buildTools( vp, opts = {} ) {
 					await new Promise( ( r ) => setTimeout( r, Math.min( 10, Math.max( 0.1, + a.seconds || 1 ) ) * 1000 ) );
 					for ( const k of keys ) fire( 'keyup', k );
 					const image = vp.capture( { width: opts.lookWidth || 896, height: opts.lookHeight || 560 } );
-					return { text: JSON.stringify( { ok: true, ...state(), held: keys, new_console: consoleLines.slice( n0 ).slice( - 15 ) } ), image };
+					const cam = cameraCheck( vp );
+					return { text: JSON.stringify( { ok: true, ...state(), held: keys, new_console: consoleLines.slice( n0 ).slice( - 15 ), ...( cam ? { camera_check: cam } : {} ) } ), image };
 
 				}
 
@@ -787,10 +822,29 @@ export function buildTools( vp, opts = {} ) {
 					let m;
 					try { m = await doMove( st ); } finally { vp.game.frozen = true; }
 					const image = vp.capture( { width: 768, height: 480 } );
-					return { text: JSON.stringify( { ok: true, ...m, values: await read(), hud: hudText() } ), image };
+					const cam = cameraCheck( vp );
+					return { text: JSON.stringify( { ok: true, ...m, values: await read(), hud: hudText(), ...( cam ? { camera_check: cam } : {} ) } ), image };
 
 				}
 
+				if ( a.action === 'controls' ) {
+
+					// Press every action and check the screen-space result (js/controls-check.js). The hero is put back afterwards.
+					let mode = vp.game.mode;
+					if ( mode === 'auto' || ! mode ) mode = modeFromNote( vp.progress ) || 'third-person';
+					if ( mode === 'scene' ) return JSON.stringify( { ok: true, skipped: 'scene mode has no controls' } );
+					if ( ! vp.game.playing ) vp.play( true );
+					const hero = findHero( vp.scene );
+					const saved = hero && { p: hero.position.clone(), r: hero.rotation.clone() };
+					if ( document.activeElement && document.activeElement !== document.body ) document.activeElement.blur?.(); // keys must reach the game, not the chat box
+					const n0 = consoleLines.length;
+					const r = await controlsCheck( { THREE, scene: vp.scene, camera: vp.camera, hero, mode, invertY: !! vp.gameApi?.input?.invertY } );
+					if ( saved ) { hero.position.copy( saved.p ); hero.rotation.copy( saved.r ); }
+					return JSON.stringify( { ok: r.ok, mode, passed: `${ r.passed ?? 0 }/${ r.of ?? 0 }`, actions: r.actions.map( ( x ) => `${ x.ok ? 'ok' : 'WRONG' } ${ x.action }: ${ x.observed }` ),
+						...( r.ok ? {} : { problems: r.problems, fix: 'Read the controls guide (skill "controls"): take every input from game.actions() and move with game.moveVector(camera). Then run controls again.' } ),
+						new_errors: consoleLines.slice( n0 ).filter( ( l ) => /^\[error\]/.test( l ) ).slice( - 4 ) } );
+
+				}
 				if ( a.action === 'playtest' ) {
 
 					if ( ! vp.game.playing ) vp.play( true );
@@ -799,18 +853,22 @@ export function buildTools( vp, opts = {} ) {
 					const n0 = consoleLines.length;
 					const log = [ { step: 0, what: 'start', values: await read(), hud: hudText() } ];
 					const frames = [];
+					let camChecks = null;
 					for ( let i = 0; i < steps.length; i ++ ) {
 
 						const m = await doMove( steps[ i ] || {} );
 						frames.push( vp.capture( { width: 384, height: 240 } ) );
-						log.push( { step: i + 1, what: m.what, values: await read(), hud: hudText(), fps: m.fps, errors: m.errors } );
+						const cam = cameraCheck( vp );
+						log.push( { step: i + 1, what: m.what, values: await read(), hud: hudText(), fps: m.fps, errors: m.errors, ...( cam && ! cam.ok ? { camera_problems: cam.problems } : {} ) } );
+						if ( cam ) ( camChecks ??= [] ).push( cam.ok );
 
 					}
 
 					// drop repeated HUD text to keep the result short
 					for ( let i = log.length - 1; i > 0; i -- ) if ( log[ i ].hud === log[ i - 1 ].hud ) delete log[ i ].hud;
 					const image = await tileImages( frames );
-					return { text: JSON.stringify( { ok: true, playing: vp.game.playing, moves: log, all_errors: consoleLines.slice( n0 ).filter( ( l ) => /^\[error\]/.test( l ) ).slice( - 6 ), picture: 'one numbered frame per move, left to right, top to bottom' } ), image };
+					const camera_check = camChecks ? { ok: camChecks.filter( ( x ) => ! x ).length / camChecks.length <= 0.2, failed_moves: camChecks.filter( ( x ) => ! x ).length, of: camChecks.length, ...( camChecks.every( Boolean ) ? {} : { fix: 'The hero was badly framed after some moves (see camera_problems). Fix the camera script: read the third-person-camera guide.' } ) } : undefined;
+					return { text: JSON.stringify( { ok: true, playing: vp.game.playing, ...( camera_check ? { camera_check } : {} ), moves: log, all_errors: consoleLines.slice( n0 ).filter( ( l ) => /^\[error\]/.test( l ) ).slice( - 6 ), picture: 'one numbered frame per move, left to right, top to bottom' } ), image };
 
 				}
 

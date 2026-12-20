@@ -35,7 +35,7 @@ walls = lap.lap_checks.inside((loc.x, loc.y, loc.z), lap._mesh_boxes())
 checks = {
     "rebuilt the run's meshes": made >= 20,
     "framing camera used": src == "framed",
-    "sky sphere left out as a backdrop": lap.STATE.get("look_backdrops") == ["SunsetSkySphere"],
+    "sky sphere left out as a backdrop (and the water as ground)": "SunsetSkySphere" in (lap.STATE.get("look_backdrops") or []),
     "camera within 5,000 cm of the island": dist < 5000,
     "frame sampling works on an unreal.Array (live run 12-19 lost every frame warning)": isinstance(sampled, list) and len(sampled) == 20,
     "a black unreal.Array frame is flagged": isinstance(sampled, list) and "almost black" in (lap.lap_checks.frame_warning(sampled) or ""),

@@ -1,0 +1,29 @@
+{
+	"about": "Test prompts for the panel's Test prompts page and harness/suite.mjs. A prompt is either inline (text) or a file under examples/prompts (the part after its first --- line). Private prompts go in test-prompts.local.json beside this file (same shape, gitignored, never shipped).",
+	"groups": [
+		{ "id": "scenes", "name": "Scenes", "icon": "pi-image" },
+		{ "id": "games", "name": "Games by mode", "icon": "pi-play" },
+		{ "id": "stress", "name": "Stress tests", "icon": "pi-bolt" }
+	],
+	"prompts": [
+		{ "id": "lighthouse", "group": "scenes", "title": "Lighthouse at sunset", "mode": "scene", "file": "lighthouse-island.md", "note": "The README demo prompt: one sentence." },
+		{ "id": "table-mug", "group": "scenes", "title": "Table and mug", "mode": "scene", "text": "Build a small scene: a grey floor about 8 x 8 metres, a wooden table (about 1.6 m long, 0.8 m wide, 0.75 m tall) with four legs in the middle of it, a red mug standing on the table top, and a warm directional light coming from one side so the table casts a shadow. Check your work with look before you finish." },
+		{ "id": "village", "group": "scenes", "title": "Small village", "mode": "scene", "file": "small-village.md" },
+		{ "id": "campfire", "group": "scenes", "title": "Campfire", "mode": "scene", "text": "Make a campfire with logs, stones and a flickering flame" },
+		{ "id": "snow-globe", "group": "scenes", "title": "Winter village snow globe", "mode": "scene", "file": "library/winter-snow-globe.md" },
+		{ "id": "attic", "group": "scenes", "title": "Cozy attic bedroom", "mode": "scene", "file": "library/cozy-attic-bedroom.md" },
+
+		{ "id": "fp-maze", "group": "games", "title": "Hedge maze escape", "mode": "first-person", "text": "Make a first-person game: escape a small hedge maze at dusk. Walls of hedges about 2.5 m tall, a glowing gate at the exit, three keys to collect on the way (the gate opens when you have all three), a key counter and a timer on screen. Mouse look and WASD, and it should play with a gamepad too." },
+		{ "id": "tp-islands", "group": "games", "title": "Island hopper", "mode": "third-person", "text": "Build a third-person platformer: a small fox jumps across six floating islands to reach a lighthouse on the last one. Falling into the sea puts you back on the last island you stood on. Show the island count on screen, and make it play with a gamepad." },
+		{ "id": "td-slimes", "group": "games", "title": "Slime arena", "mode": "top-down", "text": "Make a top-down twin-stick arena shooter: a small round arena with low walls, waves of green slimes that crawl toward the player, shots that pop them, a health bar and a wave counter. Left stick or WASD moves, right stick or the mouse aims, RT or the mouse button fires." },
+		{ "id": "ss-runner", "group": "games", "title": "Rooftop cat runner", "mode": "side-scroller", "text": "Make a side-scrolling game: a cat runs and jumps across city rooftops at sunset, collecting fish. Gaps between roofs, a few chimneys to jump over, a fish counter, and a flag at the end of the level. Keyboard and gamepad." },
+		{ "id": "iso-defense", "group": "games", "title": "Island tower defense", "mode": "isometric", "text": "Build an isometric tower defense game on a small island: a winding sand path from the beach to a lighthouse, enemy crabs walking the path in waves, and spots where the player places cannon towers with coins earned from each crab. Show coins, lives and the wave number." },
+		{ "id": "race-kart", "group": "games", "title": "Beach kart race", "mode": "racing", "text": "Make a kart racing game on a beach track: a loop of sand road lined with palms and cones, three laps against two simple AI karts, a lap counter, a speed readout and a finish screen with your place. Throttle on RT or W, brake on LT or S, steer with the left stick or A and D." },
+		{ "id": "jet-ski", "group": "games", "title": "Jet ski race", "mode": "racing", "file": "library/jet-ski-race.md" },
+
+		{ "id": "bowling", "group": "stress", "title": "Bowling alley (game, staged)", "mode": "auto", "file": "bowling-alley.md", "note": "A long staged build with play-testing." },
+		{ "id": "voxel-village", "group": "stress", "title": "Voxel fishing village (many objects)", "mode": "scene", "file": "library/voxel-fishing-village.md" },
+		{ "id": "lighthouse-night", "group": "stress", "title": "Lighthouse cove at night (r187 features)", "mode": "scene", "file": "r187-lighthouse-night.md" },
+		{ "id": "hundred-houses", "group": "stress", "title": "A town of 200 objects", "mode": "scene", "text": "Build a hillside town with at least 200 objects: houses of three sizes with roofs, chimneys and windows, a church with a tower, streets, street lamps, trees and a harbour with boats. Use instancing or merged geometry where shapes repeat, and check the frame rate with look at the end." }
+	]
+}

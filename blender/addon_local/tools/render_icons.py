@@ -25,6 +25,7 @@ CP = {
     "check": 0xE909, "exclamation-triangle": 0xE922, "sparkles": 0xEA31, "arrow-up-right": 0xE9D4,
     "list": 0xE967, "eye": 0xE966, "info-circle": 0xE924, "palette": 0xE995, "video": 0xE962,
     "sun": 0xE9C8, "plus-circle": 0xE90E, "bolt": 0xE9DB, "circle-fill": 0xE9DD, "code": 0xE9E7,
+    "box": 0xE9D9, "circle": 0xE9DC,
 }
 
 # (file name, glyph, colour, glyph scale)
@@ -36,9 +37,10 @@ ICONS = [
     ("arrow", "arrow-up-right", MUTED, 0.62),
     ("dot-ok", "circle-fill", OK, 0.42), ("dot-err", "circle-fill", ERR, 0.42),
     ("dot-wait", "circle-fill", WARN, 0.42),
+    ("radio-on", "circle-fill", ACCENT, 0.5), ("radio-off", "circle", MUTED, 0.62),
 ]
 # tool / action icons: accent for cards and activity rows, ink for the composer's icon buttons
-for name in ("list", "eye", "info-circle", "palette", "video", "sun", "plus-circle", "bolt", "code"):
+for name in ("list", "eye", "info-circle", "palette", "video", "sun", "plus-circle", "bolt", "code", "box"):
     ICONS.append((f"a-{name}", name, ACCENT, 0.78))
     ICONS.append((f"i-{name}", name, INK, 0.78))
 

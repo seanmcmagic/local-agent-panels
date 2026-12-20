@@ -106,7 +106,8 @@ autocomplete menu (arrow keys, Tab or Enter to pick). The menu also has commands
 
 Where guides come from:
 - `skills/*.md`: short guides written for this panel's tools (`build-basics`, `look-and-light`,
-  `recipes`, `animate`, `run-js-cheatsheet`, `make-a-game`, `modeling` for clean characters and props), MIT like the rest of the repo.
+  `recipes`, `animate`, `run-js-cheatsheet`, `make-a-game`, the game-mode guides `mode-first-person`, `third-person-camera`, `mode-top-down`, `mode-side-scroller`,
+  `mode-isometric` and `mode-racing` (each with a tested rig in `skills/rigs/`), `modeling` for clean characters and props), MIT like the rest of the repo.
 - `skills/gamedev/`: fifteen game-design and web-game guides (game feel, cameras, enemy AI, input, level design,
   procedural generation, physics tuning, performance, audio, UI, playtesting, fast prototyping, and three r187 scene /
   materials / glTF guides) from https://github.com/gamedev-skills/awesome-gamedev-agent-skills (commit 47ad654),
@@ -159,6 +160,18 @@ mode: orbit controls off, `onPlay` callbacks run, and the keyboard goes to the g
 runs offline with a double-click. The `make-a-game` guide teaches the model these rules.
 `node harness/run.mjs --page exports/<file>.html --keys w,space` smoke-tests an export headless.
 
+**Game modes.** A game prompt that doesn't say where the camera goes gets a card in the chat before anything is sent:
+first person, third person, top-down, side-scroller, isometric, racing, "Let the model choose" or "Scene only". A prompt
+that names one ("FPS", "top-down", "kart racing") gets a mode chip in the composer instead, which you can change. The
+mode goes into the system prompt with its guide and rig. Scripts can read the gamepad with `game.pad()` (sticks with a
+deadzone, `pad.a`, `pad.hit('a')`). Headless runs take `--mode <id>`, and without it the model chooses.
+
+**Camera check.** When the scene has an object named `player`, `game` `press`, `playtest` and `act` also check the
+camera: the hero must fill 8-60% of the frame height, sit in the middle of the frame, and not be hidden behind scenery
+or behind the camera. A failing check says what is wrong (`camera_check`) and points the model to the
+`third-person-camera` guide, which has a tested follow-camera rig. `--page` runs the same check on an export, sampled
+every 0.4 s, and also reports frames per second and draw calls.
+
 ## Picking the model
 
 The model chip in the composer opens a picker drawn like the ComfyUI MCP panel's. The **Model** tab has a
@@ -191,6 +204,41 @@ In [`examples/prompts/`](examples/prompts):
 | [bowling-alley](examples/prompts/bowling-alley.md) | a small playable game: scripts, play mode, self-playtest, export |
 | [r187-lighthouse-night](examples/prompts/r187-lighthouse-night.md) | a longer lighthouse brief |
 | [library/](examples/prompts/library/INDEX.md) | 20 staged prompts, beginner to hard (scenes, shader pieces, small games) |
+
+## Test prompts
+
+The **Test prompts** tab over the viewport lists ready-made prompts: **Scenes**, **Games by mode** (one or more per
+game mode), **Stress tests** and, when it is set up, the **Dataset**. **Run** builds one with the current model, mode and
+budget; each row then shows the last result (model, rounds, time, tok/s, stages, tool errors, finished or not) and a
+thumbnail. **Compare** shows the latest run of a prompt per model; click a card for the run and its clip.
+
+- The list is `examples/test-prompts.json`. Private prompts go in `test-prompts.local.json` next to it (same shape,
+  gitignored, never in a release).
+- Results go to `data/test-results.jsonl` with thumbnails in `data/results/` (gitignored).
+- Headless batches fill the same results: `node harness/suite.mjs --suite games` (a group), `--suite lighthouse,fp-maze`
+  (ids), `--suite dataset:random:10`, `--suite dataset:domain:41` (one per domain), or
+  `--suite dataset:domain=aircraft,level=1-3:5`. Add `--base`, `--model`, `--context` or `--mode` as for run.mjs; `--list` shows the prompts
+  without running them.
+
+**Dataset.** The Dataset group uses [ccore/ThreeJS-3D-Scenes](https://huggingface.co/datasets/ccore/ThreeJS-3D-Scenes)
+(Copyright (c) 2026 CCORE, MIT licence). A converted copy ships in `datasets/ccore/` (about 60 MB): 4,125 scenes in 41
+domains, levels 1-10, with prompts reworded for the panel's tools ("Build this scene: ..."), 256 px WebP thumbnails packed per domain, and
+the dataset's own answers packed per domain (`ref/<domain>.json.gz`). Scenes that matched the release's word filter
+were dropped. Filter by domain, level and voxel, search, or take **Random 10** or **One per domain**.
+
+**Model vs reference** puts the model's result beside the dataset's answer, run in a sandboxed frame. The answers were
+written for three.js 0.160 from cdnjs; the panel serves them with its own three.js (r187), so they work offline. A
+handful use the old r128 build and still load it from the internet.
+
+To rebuild the copy from the full download (Python with pyarrow and Pillow):
+
+```
+python -I harness/dataset/convert_ccore.py <dataset folder>
+node harness/dataset/filter_leaks.mjs
+node harness/dataset/pack_thumbs.mjs
+```
+
+`THREEJS_PANEL_DATASET` points at another converted copy.
 
 ## Watching it build
 

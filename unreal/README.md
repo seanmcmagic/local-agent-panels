@@ -14,10 +14,191 @@ Slate tab (C++, draws only)  <-- LocalAgentPanelLibrary -->  local_agent_panel.p
    composer + model name
 ```
 
+## Lighthouse run 7: all stages finished (2026-12-19, 11:23 pm, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
+Same brief, budget and route (LAP_TAG=run7, code at a5afbdd). Log: `tests/results/lighthouse_2026-12-19_run7.json`.
+Before/after: `shots/lighthouse_run6_vs_run7.png`.
+
+| MEASURED | run 6 | run 7 |
+|---|---|---|
+| how it ended | the model stopped at 99 rounds, sunset stage unticked | the model stopped at 105 rounds with **all 4 stages ticked** |
+| "stage isn't done" reply | not built yet | not needed (never fired) |
+| time / tool errors | 277 s / 30 | 217 s / 24 |
+| stall guard | warned at 45 and 89 | warned once, at 50 |
+| looks with a warning / rounds after one | 8 of 9 / 78 | 10 of 10 / 39 |
+| decode median / VRAM peak | 275 tok/s / 14,186 MiB | 293 tok/s / 14,756 MiB |
+| final look: sky / ground | 112 / 33 | 36 / 58 |
+
+- **Better:**
+  - This is the first run to finish every stage.
+  - The sun is at pitch -6, 12 lux, with fog at 0.008 and dim warm inscattering, as the guide says.
+  - The water material is used.
+  - The low-sun framing shows the whole lighthouse with its glowing lamp room.
+- **Still weak (seen in the frame):**
+  - The sea reads as flat orange sand, not water.
+  - The sky band above the horizon is dark.
+  - The island is a square block.
+  - The dock is out of view, and the boat is a small dark block.
+  - Every look still carried one warning, the props note. The model moved two rocks for it, then went on.
+- **Not tested live:** the reply to an early end, because the model never ended early. Headless end_nudge_test passes 5/5.
+
+## Lighthouse run 6: one warning per look (2026-12-19, 11:09 pm, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
+Same brief, budget and route (LAP_TAG=run6, code at 205517d). Log: `tests/results/lighthouse_2026-12-19_run6.json`.
+Before/after: `shots/lighthouse_run5_vs_run6.png`. The shared rule this tests is LESSONS #14, "every warning is a task to a local model".
+
+| MEASURED | run 5 | run 6 |
+|---|---|---|
+| how it ended | stall stop, 100 rounds | the model stopped by itself after 99 rounds, sunset stage unticked |
+| time / tool errors | 225 s / 27 | 277 s / 30 |
+| looks with a warning | 22 of 22 | 8 of 9; never more than one WARNING per look |
+| rounds after a warning | 90 | 78 |
+| decode median / VRAM peak | 292 tok/s / 14,209 MiB | 275 tok/s / 14,186 MiB |
+| water material used | no | yes |
+| final look: sky / ground | 175 / 85 | 112 / 33; the default camera saw only the tower's middle |
+
+- **Better:**
+  - The stall guard never stopped it; it only warned at rounds 45 and 89.
+  - The model used the water material.
+  - Every look had one warning at most.
+- **Still wrong:**
+  - The one warning on 8 of 9 looks was "not in view", and this time it was true. The default framing camera
+    (`framed_pose`, distance = radius x 1.15 + 150) stood too close for a 28 m tower on a 9 m island, so the whole scene
+    was outside the frame. The model kept building and never fixed the camera; its last look used its own camera and
+    still missed the top of the tower.
+  - It stopped with the sunset lighting stage not done.
+- **Fixed after the run (no GPU):**
+  - `framed_pose` now fits both width and height, seen from 30 degrees up.
+  - The ground or sea is left out of the framing when it is much bigger than the rest.
+  - The new replay check, built from run 6's real actors, fails on 205517d and passes now: replay 63/63, against 60/63 before.
+  - Headless look 7/7, props 8/8, guides 23/23, agent loop 10/10.
+  - Not yet live.
+
+## Lighthouse run 5: water material and props note live (2026-12-19, 10:54 pm, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
+Same brief, budget and route (LAP_TAG=run5, code at 6daae02). Log: `tests/results/lighthouse_2026-12-19_run5.json`.
+Before/after with the water check: `tests/results/lighthouse_frames/` (the run 4 vs 5 picture was removed to keep five photos).
+
+| MEASURED | run 4 | run 5 |
+|---|---|---|
+| rounds / time | 80 / 178 s, stall stop on stage 4 | 100 / 225 s, stall stop on stage 4 |
+| tool errors | 15 | 27 |
+| decode median | 304 tok/s | 292 tok/s (n=76) |
+| VRAM peak | 15,433 MiB | 14,209 MiB |
+| final look: sky / ground | 134 / 36 | 175 / 85 |
+| guides read | 9 | 5; the water material was never used |
+
+- **Water check (GPU, before the run)**: brightness of the open sea at sun pitch -6, of 255: plain 0.9, water material with
+  SkyGlow 1 15, SkyGlow 2 52 (too bright: it reads as sand). The guide's default is now 1. The rendered skills test passed 23/23,
+  including the water material compile.
+- **Worse in run 5: the props note.**
+  - It fired on all 22 looks, and most of it was noise: stacked lighthouse parts were reported "behind" each other.
+  - The model fought the camera. It placed a CameraActor but called look without `camera=`, so it never saw its own shot.
+  - It also ignored the guide's lighting (80 lux, sky light 25, fog 0.03, a post process volume) and never used the water material.
+  - The low-sun framing cut off the roof of a 17 m tower.
+- **Fixed after the run (no GPU):**
+  - Parts that touch are no longer reported behind each other.
+  - A prop counts as hidden only if both its middle and its top are blocked.
+  - look tells the model to use `camera=<its camera>`.
+  - The framing distance fits the subject's height.
+  - replay_lighthouse_test: 48/48, against 44/48 on the code before these fixes. props_view_test: 8/8.
+  - Not yet live.
+
+## Lighthouse run 4: side light, 2 km sea, fog measured (2026-12-19, 10:37 pm, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
+Same brief, budget and route (LAP_TAG=run4, code at bbb0422). Log: `tests/results/lighthouse_2026-12-19_run4.json`.
+Before/after: `tests/results/lighthouse_frames/dark_sea_run4_final.png` (the run 3 vs 4 picture was removed to keep five photos).
+
+| MEASURED | run 3 | run 4 |
+|---|---|---|
+| rounds / time | 85 / 331 s, finished | 80 / 178 s, stopped by the stall guard on stage 4 |
+| tool errors | 29 | 15 |
+| decode median | 242 tok/s | 304 tok/s (n=53) |
+| VRAM peak | 14,713 MiB | 15,433 MiB |
+| final look: sky / ground | 172 / 139, washed out | 134 / 36, not washed out |
+| water | 40 m cube | basic plane scale 5000 (5 km) |
+| final sun | pitch -10, 25 lux | pitch -6, 50 lux, fog 0.006 |
+
+- **Better:** the colours are back: red and white stripes, a glowing lamp, the sand ring. The tower is lit from the side,
+  with a sunset gradient behind it and the sea reaching the horizon. The model read 9 guides.
+- **Regression from this session's own check:**
+  - The "black strip under the horizon" warning fired 8 times on dark water under a low sun.
+  - The model kept rescaling the sea and moving the camera until the stall guard stopped it.
+  - Root cause: pixels can't tell dark water from empty space.
+  - Fix: look now skips that warning when the geometry shows the camera over ground whose edge is out of view
+    (`ground_reaches_horizon`).
+  - replay_lighthouse_test: 45/45 after, 37/45 on the commit before the fix.
+- **Still open:** the sea renders nearly black at a low sun (dark water colour at a grazing angle). The dock and boat
+  were built but not in view of the final camera. The model raised the sun to 50 lux.
+
+**Fog sweep** (`tests/fog_sweep.py`; 2 km sea, coloured island, sun -8):
+- Density 0 to 0.03 with a bright or dim inscattering colour never washed the scene out.
+- Fog only brightened the sky and horizon: 52 to 117 with bright orange, 56 to 70 with dim.
+- Sky light 1 against 5: no difference.
+- Run 3's wash is therefore put down to fog filling the space past its 40 m plane (INFERRED).
+
+**Camera sweep:**
+- Tower brightness at frame centre was 12 / 19 / 31 / 57 at 45 / 70 / 90 / 120 degrees from looking into the sun.
+- So the low-sun framing turns 120 degrees. Sheet: `tests/results/sunset_calibration/side_light_angles.png`.
+
+## Lighthouse run 3: guides and sunset fixes live (2026-12-19, 9:55 pm, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
+Same brief, 9,000-token budget and headless route as run 2 (LAP_TAG=run3, code at c66b3d3). Tool log:
+`tests/results/lighthouse_2026-12-19_run3.json`. Before/after: `tests/results/lighthouse_frames/washed_out_run3_final.png`.
+
+| MEASURED | run 2 | run 3 |
+|---|---|---|
+| rounds / time | 108 / 276 s, stopped by the stage-stall guard | 85 / 331 s, finished by itself, every stage [x] |
+| stall-guard warnings | 3 (warn 35, warn 83, stop 108) | 1 (warn at round 63) |
+| tool errors | 43 | 29 |
+| guides read (`skill`) | - | 11 calls: build-a-scene, sky-and-sunset, unreal-python-basics, materials, scatter-props |
+| decode median | 256 tok/s (n=92) | 242 tok/s (n=64) |
+| VRAM peak | 15,314 MiB | 14,713 MiB |
+| final look: sky / ground brightness | 3 / 74 (black top: empty space past a 60 m plane) | 172 / 139 |
+| final sun | pitch -45 (afternoon) | pitch -10, warm, 25 lux, fog 0.015 |
+
+- **Better:** the sunset finished. The sun is low, the sky is orange with the sun in frame, and the look camera went low and faced
+  the sun by itself ("framed toward the low sun ... pitch -7").
+- **Still wrong:**
+  - Every surface is the same orange-brown, so the stripes and material colours are lost. The model saw this and
+    noted it but did not fix it.
+  - The tower is a silhouette because the camera looks straight into the sun.
+  - The water plane is still small (scale 40), and fog hides the edge.
+  - None of the look warnings fires on a washed-out frame.
+  - The cause of the colour wash is not measured. INFERRED (50%): fog inscattering over the whole short scene, plus backlight.
+- Run 3 ran before the empty-space check below existed, so that check was not live in it.
+
+## Empty-space check (no GPU)
+`look` warns when a black strip lies under a lit sky or the top of a daytime frame is black: that is empty world past the
+edge of the ground or water. It counts the share of black pixels in 24 horizontal strips. MEASURED: just under the sky, a 60 m
+plane gave 0.45-0.54 black, a 2 km plane 0.00-0.05. `replay_lighthouse_test.py`: 30/30, against 16/30 on the code before
+these changes. It flags run 2's final frame and the 60 m calibration frame. It does not flag the 2 km plane by day or at
+sunset, or a dark night sky.
+
+## Guides, sky check and the UE 5.9 agent landscape (2026-12-19 night, Opus 5.5 in Claude Code)
+- **Guides with tested code**: `LocalAgentPanel/Skills/<name>/SKILL.md` (build-a-scene, unreal-python-basics, sky-and-sunset,
+  materials, camera-and-framing, scatter-props). The model reads them with the new `skill` tool. The folder layout is
+  the one UE 5.9's own Unreal MCP serves from `<Plugin>/Skills/` (AgentSkillToolset), so Claude Code on Epic's server sees
+  them too. All are written fresh; Epic's PCG skills and toolset headers (EULA) were read for ideas only.
+- **Why these guides**: in the two lighthouse runs most failed rounds were API guesses (`actor_label`, `set_actor_rotation`
+  without its second argument, LinearColor into `light_color`, `fog_density =`), and the sunset never finished.
+- **Check**: `tests/skills_test.py` runs every code block headless and compares its output to the `# expect:` lines.
+  It went from 0/5 (no guides) to 23/23. `materials#0` compiles a material, so it needs a rendering run to prove.
+- **look**:
+  - It takes `camera=<label>` to look through a placed CameraActor.
+  - Every note now says the sun's pitch and yaw in words (high, golden hour, low, below the horizon) and where the sun
+    is relative to the camera.
+  - It warns when the sky is lit but the ground is black: run 2's looks 13-16 had sky brightness 110-139 and ground 0.
+  - A lit frame gets its measured brightness, so the model stops calling a dim dusk frame "black".
+  - `replay_lighthouse_test.py`: 22/22, against 16/22 on the previous commit.
+- **Not adopted** (survey: `docs/MCP_SURVEY_2026-12-19.md`):
+  - Epic's Unreal MCP toolsets (~50, on `:8000/mcp`). They are AICallable, not Python-callable, and `describe_toolset`
+    can run to six-figure tokens, too big for a local model's context. They are a candidate for later as a small
+    curated bridge (TraceWorld, CaptureEditorViewport, PCG).
+  - PCG graph authoring from Python. It is slow and fragile for a 27-35B model, so scatter-props covers up to a few
+    hundred props.
+  - Community servers: chongdashu, flopperam, kvick and UnrealClaude have no LICENSE file. ChiR24, VibeUE, ue-mcp
+    and monolith are MIT, but each is a whole server, so we take ideas only.
+
 ## Live re-run with the fixes (2026-12-19 night, Opus 5.5 in Claude Code driving Qwen 4 SC117 on Strata :8080)
 
 Same staged lighthouse brief, 9,000-token budget, headless with rendering (`tests/lighthouse_test.py`, LAP_TAG=run2).
-Tool log: `tests/results/lighthouse_2026-12-19_run2.json`. Final picture: `shots/lighthouse_2026-12-19_run2_final.png`.
+Tool log: `tests/results/lighthouse_2026-12-19_run2.json`. Final picture: `tests/results/lighthouse_frames/lit_ground_run2_final.png`.
 - **MEASURED, the stage-stall guard worked live:** it warned at rounds 35 and 83 and stopped the turn at round 108 with
   "The model spent 50 rounds on stage 5 of 5 without finishing it...". 276 s, against 200 rounds and 652 s in the first run.
 - **MEASURED, the sky hint worked:** the model reused the existing SkyAtmosphere and built no sky sphere. The final frame shows the island,
@@ -53,7 +234,7 @@ Tool log: `tests/results/lighthouse_2026-12-19_run2.json`. Final picture: `shots
 
 `tests/lighthouse_test.py`: the shared lighthouse brief split into 4 stages, context budget forced to 9,000 tokens, editor on the
 headless route with real rendering (`-RenderOffscreen -AllowCommandletRendering`). Every tool call with its arguments and result:
-`tests/results/lighthouse_2026-12-19.json`. Picture after stage 3: `shots/lighthouse_2026-12-19_stage3.png`.
+`tests/results/lighthouse_2026-12-19.json`. (Its stage-3 picture was removed to keep five photos.)
 - **MEASURED:** it ran 200 rounds (the cap) in 652 s and did not finish. 65,057 tokens were generated. Decode speed per round, counting
   rounds of 50 or more tokens (n=171): median 219 tok/s, p10 184, p90 281. The largest prompt was 7,947 tokens. 0 cut-offs.
   Auto-compaction ran 30+ times, with the progress note kept each time. 42 tool errors.

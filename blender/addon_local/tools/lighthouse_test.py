@@ -21,7 +21,7 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT = argv[0] if argv else os.path.join(HERE, "lighthouse")
 PORT = int(argv[1]) if len(argv) > 1 else 8080
 MINUTES = float(argv[2]) if len(argv) > 2 else 20
-BRIEF = "Make a small island with a lighthouse at sunset."
+BRIEF = os.environ.get("MCP_BRIEF") or "Make a small island with a lighthouse at sunset."
 os.makedirs(OUT, exist_ok=True)
 
 bpy.context.preferences.view.show_splash = False
@@ -34,6 +34,9 @@ p = A.prefs()
 p.server = f"http://127.0.0.1:{PORT}/v1"
 p.backend = "LOCAL"
 p.context_preset = "medium"
+A.STATE["look_dir"] = OUT        # look_<n>.jpg / .json beside report.json
+if os.environ.get("MCP_ASSET_FOLDER"):          # prop_batch.py: GLBs go to its own folder
+    p.asset_folder = os.environ["MCP_ASSET_FOLDER"]
 FRAMES = []
 R = {"brief": BRIEF, "port": PORT, "t0": time.time()}
 

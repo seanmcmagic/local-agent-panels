@@ -18,6 +18,11 @@ namespace ClaudePanel
             ("create_object", "scale", "quad", "the alternative that faces Z"),
             ("modify_object", "scale", "10x10 m in X and Z", "same hint where the model rescales"),
             ("run_csharp", "", "sharedMaterial", "12-19 live run: renderer.material in edit mode leaked a material (console error)"),
+            ("create_object", "parent", "empty", "12-19 6000.7.1f1 run: palm leaves parented to a stretched trunk came out as slivers"),
+            ("create_object", "parent", "local", "same run: a point light given a world position under a parent landed 5 m above the lamp"),
+            ("create_object", "emission", "#rrggbb", "same run: the lamp room was a plain yellow cube with no glow"),
+            ("modify_object", "emission", "#rrggbb", "glow can be added later"),
+            ("guide", "", "lighting-and-sky", "the guide list is in the tool description, so the model sees what exists"),
         };
 
         public static void Run()

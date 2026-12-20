@@ -62,3 +62,25 @@ bpy.ops.render.render(write_still=True)
 print("saved", sc.render.filepath)
 # expect: panel_test_render.png
 ```
+
+## Glow on bright things: the Bloom effect (new in 5.3)
+The compositor now has a stack of effects on the scene, and Bloom ships as a built-in one. It makes
+lamps, windows, neon and sunsets glow in the final render (Scene mode; the GLB never carries it).
+
+```python
+import bpy, os
+sc = bpy.context.scene
+lib = os.path.join(os.path.dirname(bpy.app.binary_path), "%d.%d" % bpy.app.version[:2], "datafiles",
+                   "assets", "nodes", "compositing_nodes_essentials.blend")
+if "Bloom" not in bpy.data.node_groups:
+    with bpy.data.libraries.load(lib) as (src, dst):
+        dst.node_groups = ["Bloom"]
+fx = sc.compositor_effects.new(name="Bloom")        # takes only a name ...
+fx.node_group = bpy.data.node_groups["Bloom"]       # ... then the effect's node group
+print("effects:", [(e.name, e.node_group.name) for e in sc.compositor_effects])
+# expect: effects: [('Bloom', 'Bloom')]
+```
+
+Only pixels brighter than the Threshold (1.0) glow, so it needs emissive parts or strong lights.
+MEASURED on 5.3.1 (64 px Cycles CPU test, bright emissive ball on black): 42 lit pixels without
+Bloom, 2,407 with it. Remove it with `sc.compositor_effects.remove(fx)`.

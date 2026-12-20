@@ -14,6 +14,8 @@ async function text( url ) {
 // Inside a <script type="text/plain"> block only "</script" needs escaping.
 const embed = ( s ) => s.replace( /<\/script/gi, '<\\/script' );
 
+import { PAD_SRC, INPUT_SRC } from './gamepad.js';
+
 export async function buildStandaloneHTML( vp, { title = 'three.js game' } = {} ) {
 
 	vp.finishPops();
@@ -36,7 +38,7 @@ export async function buildStandaloneHTML( vp, { title = 'three.js game' } = {} 
 <script type="text/plain" id="three-module">${ embed( mod ) }</script>
 ${ addons.map( ( a, i ) => `<script type="text/plain" id="addon-${ i }">${ embed( a ) }</script>` ).join( '\n' ) }
 <script type="application/json" id="scene">${ embed( JSON.stringify( scene ) ) }</script>
-<script type="application/json" id="game">${ embed( JSON.stringify( { cam, scripts, env } ) ) }</script>
+<script type="application/json" id="game">${ embed( JSON.stringify( { cam, scripts, env, mode: vp.game.mode || null } ) ) }</script>
 <script type="module">
 const src = ( id ) => document.getElementById( id ).textContent;
 const blob = ( s ) => URL.createObjectURL( new Blob( [ s ], { type: 'text/javascript' } ) );
@@ -58,6 +60,7 @@ scene.environmentIntensity = data.env ?? 0.6;
 const camera = new THREE.PerspectiveCamera( data.cam.fov, innerWidth / innerHeight, 0.05, 5000 );
 camera.position.fromArray( data.cam.position );
 const controls = new OrbitControls( camera, renderer.domElement );
+window.__game = { THREE, scene, camera, renderer, mode: data.mode || null }; // for automated playtests (harness/run.mjs --page)
 controls.target.fromArray( data.cam.target );
 controls.update();
 const resize = () => { renderer.setSize( innerWidth, innerHeight, false ); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
@@ -68,7 +71,12 @@ addEventListener( 'keydown', ( e ) => keys.add( e.key.toLowerCase() ) );
 addEventListener( 'keyup', ( e ) => keys.delete( e.key.toLowerCase() ) );
 addEventListener( 'blur', () => keys.clear() );
 const byName = ( n ) => scene.getObjectByName( n );
-const game = { playing: true, key: ( k ) => keys.has( String( k ).toLowerCase() ), onPlay: ( f ) => { playFns.add( f ); }, onStop: () => {}, scripts: () => [], source: () => null, saveScript: async () => '', ui: document.body };
+let frameNo = 0;
+let frameDt = 1 / 60;
+const padFn = ${ PAD_SRC };
+const input = ${ INPUT_SRC }( THREE, keys, padFn );
+const game = { playing: true, mode: data.mode || null, pad: () => padFn( frameNo ), actions: () => input.actions( frameNo, frameDt ),
+	cameraBasis: ( cam = camera ) => input.cameraBasis( cam ), moveVector: ( cam = camera, a = null ) => input.moveVector( cam, a || input.actions( frameNo, frameDt ) ), input: input.settings, key: ( k ) => keys.has( String( k ).toLowerCase() ), onPlay: ( f ) => { playFns.add( f ); }, onStop: () => {}, scripts: () => [], source: () => null, saveScript: async () => '', ui: document.body };
 const AsyncFunction = Object.getPrototypeOf( async function () {} ).constructor;
 for ( const s of data.scripts ) {
 	try { await new AsyncFunction( 'scene', 'THREE', 'camera', 'renderer', 'controls', 'byName', 'print', 'onFrame', 'game', s.code )(
@@ -79,9 +87,10 @@ controls.enabled = ! data.scripts.length; // a game with scripts drives its own 
 for ( const f of playFns ) { try { f(); } catch ( e ) { console.error( e ); } }
 const timer = new THREE.Timer();
 renderer.setAnimationLoop( ( t ) => {
-	timer.update( t ); const dt = timer.getDelta(), now = timer.getElapsed();
+	timer.update( t ); frameNo ++; const dt = timer.getDelta(), now = timer.getElapsed(); frameDt = dt;
 	for ( const h of hooks ) { try { h( now, dt ); } catch ( e ) { hooks.delete( h ); console.error( e ); } }
-	controls.update(); renderer.render( scene, camera );
+	if ( controls.enabled ) controls.update(); // update() re-aims at controls.target and would undo the game's camera script
+	renderer.render( scene, camera );
 } );
 </script>
 </body></html>

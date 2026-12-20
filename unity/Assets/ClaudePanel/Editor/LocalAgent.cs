@@ -73,6 +73,8 @@ namespace ClaudePanel
             "with tools, the same way the ComfyUI MCP panel's agent edits a ComfyUI graph. " +
             "Prefer create_object and modify_object; use run_csharp only for what they cannot do. " +
             "Unity units are metres and Y is up; a default plane is 10x10 m and a default cube is 1 m. " +
+            "Before lighting and sky, materials, many copies of one thing, player input or a camera/controls, " +
+            "read that guide once with the guide tool: it has tested values and code for this Unity. " +
             "After building, call look to check your work before you say you are done. " +
             "Keep a game's UI (Canvas, HUD, menus) inside the Game view; never maximize the Game view or cover the editor. " +
             "Place cameras in the open with a clear line to what they film; if look shows one flat colour, the camera " +
@@ -209,8 +211,32 @@ namespace ClaudePanel
             Restore();
         }
 
+        /// <summary>An info line in the chat from outside the loop (PendingAttach after a recompile).</summary>
+        public static void Note(string text) { Log("info", text); _changed = true; }
+
+        // Held while a run is busy so a script the agent writes cannot reload the domain under it (PendingAttach.cs).
+        static bool _reloadLocked, _awaitingAttach;
+        public static bool ReloadLocked => _reloadLocked;
+
         static void Pump()
         {
+            if (_reloadLocked && !Busy)
+            {
+                _reloadLocked = false;
+                EditorApplication.UnlockReloadAssemblies();
+                if (PendingAttach.Lines().Count > 0) { AssetDatabase.Refresh(); _awaitingAttach = true; }   // compile now; PendingAttach runs after the reload
+            }
+            // A script that fails to compile never reloads, so PendingAttach would wait silently: say so and drop the queue.
+            if (_awaitingAttach && !EditorApplication.isCompiling && !EditorApplication.isUpdating)
+            {
+                _awaitingAttach = false;
+                if (EditorUtility.scriptCompilationFailed && PendingAttach.Lines().Count > 0)
+                {
+                    var names = string.Join(", ", PendingAttach.Lines().Select(l => l.Substring(l.LastIndexOf('|') + 1)));
+                    PendingAttach.Clear();
+                    Note($"Not added: {names}. A script has a compile error (read_console shows it); fix it and add the component again.");
+                }
+            }
             while (_queue.TryDequeue(out var j))
             {
                 try { j.Val = j.Fn(); }
@@ -362,6 +388,7 @@ namespace ClaudePanel
             InitBackend();
             Log("you", text);
             Busy = true;
+            if (!_reloadLocked) { EditorApplication.LockReloadAssemblies(); _reloadLocked = true; }
             _stop = false;
             var projectDir = System.IO.Directory.GetParent(Application.dataPath).FullName;
             var tempDir = System.IO.Path.Combine(projectDir, "Temp", "ClaudePanel");

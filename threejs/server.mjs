@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDocs, searchDocs, getDoc, trimDoc } from './docs-search.mjs';
+import { refHtml, thumbBytes, loadTests, testItem, dataset, datasetQuery, readResults, addResult, thumbPath, resultFile, DATASET } from './testlib.mjs';
 
 const ROOT = path.dirname( fileURLToPath( import.meta.url ) );
 const VERSION = '0.1.1';
@@ -20,7 +21,7 @@ const TYPES = {
 	'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
 	'.css': 'text/css; charset=utf-8', '.json': 'application/json', '.ttf': 'font/ttf', '.png': 'image/png',
 	'.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream',
-	'.txt': 'text/plain; charset=utf-8', '.ktx2': 'image/ktx2', '.webp': 'image/webp',
+	'.txt': 'text/plain; charset=utf-8', '.ktx2': 'image/ktx2', '.webp': 'image/webp', '.mp4': 'video/mp4',
 };
 
 // Skills: the panel's own guides (skills/*.md), the CloudAI-X three.js reference skills shipped
@@ -166,12 +167,12 @@ function listModels() {
 
 }
 
-function serveFile( res, file ) {
+function serveFile( res, file, extra = {} ) {
 
 	fs.stat( file, ( err, st ) => {
 
 		if ( err || ! st.isFile() ) return send( res, 404, { error: 'not found' } );
-		res.writeHead( 200, { 'Content-Type': TYPES[ path.extname( file ).toLowerCase() ] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-store' } );
+		res.writeHead( 200, { 'Content-Type': TYPES[ path.extname( file ).toLowerCase() ] || 'application/octet-stream', 'Content-Length': st.size, 'Cache-Control': 'no-store', ...extra } );
 		fs.createReadStream( file ).pipe( res );
 
 	} );
@@ -256,6 +257,56 @@ export function createServer() {
 
 			}
 
+			// Test prompts page (testlib.mjs): the prompt list, the dataset group and the results store.
+			if ( p === '/api/tests' ) {
+
+				const t = loadTests(), d = dataset();
+				return send( res, 200, { ...t, prompts: t.prompts.map( ( { text, ...x } ) => x ), dataset: d ? { ...d.meta, domains: d.domains } : null } );
+
+			}
+			if ( p === '/api/tests/item' ) { const it = testItem( url.searchParams.get( 'id' ) ); return it ? send( res, 200, it ) : send( res, 404, { error: 'no such test prompt' } ); }
+			if ( p === '/api/dataset' ) return send( res, 200, datasetQuery( Object.fromEntries( url.searchParams ) ) );
+			if ( p.startsWith( '/dataset/' ) ) {
+
+				// thumb/<id>.webp from datasets/ccore, ref/<id>.html from the local refs folder. The page shows a reference only
+				// in a sandboxed iframe (no same-origin).
+				const d = dataset(), rel = p.slice( '/dataset/'.length );
+				const rm = rel.match( /^ref\/([\w-]+)\.html$/ );
+				if ( d && rm ) {
+
+					// Offline: the references import three.js 0.160 from cdnjs; point them at the panel's own copy (r187).
+					// A few use the old non-module r128 build, which has no local copy: those still need internet.
+					const html = refHtml( rm[ 1 ] );
+					if ( ! html ) return send( res, 404, { error: 'no reference for this scene' } );
+					const local = `http://${ req.headers.host }/vendor/three/three.module.js`;
+					const out = html.replace( /https:\/\/cdnjs\.cloudflare\.com\/ajax\/libs\/three\.js\/0\.160\.0\/three\.module(?:\.min)?\.js/g, local );
+					res.writeHead( 200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' } );
+					return res.end( out );
+
+				}
+				const tm = rel.match( /^thumb\/([\w-]+)\.(?:webp|jpg)$/ ); // .jpg kept for older callers; the bytes are WebP
+				if ( d && tm ) {
+
+					const b = thumbBytes( tm[ 1 ] );
+					if ( ! b ) return send( res, 404, { error: 'no thumbnail' } );
+					res.writeHead( 200, { 'Content-Type': 'image/webp', 'Content-Length': b.length, 'Cache-Control': 'max-age=86400' } );
+					return res.end( b );
+
+				}
+				return send( res, 404, { error: 'no dataset' } );
+
+			}
+			if ( p === '/api/results' && req.method === 'POST' ) {
+
+				const body = JSON.parse( ( await readBody( req, 20 * 1024 * 1024 ) ).toString( 'utf8' ) );
+				const { thumb, ...row } = body;
+				return send( res, 200, addResult( row, thumb ) );
+
+			}
+			if ( p === '/api/results' ) return send( res, 200, { results: readResults() } );
+			if ( p.startsWith( '/results/thumb/' ) ) { const f = thumbPath( decodeURIComponent( p.slice( 15 ) ) ); return f ? serveFile( res, f ) : send( res, 403, { error: 'forbidden' } ); }
+			if ( p === '/api/results/file' ) { const f = resultFile( url.searchParams.get( 'rid' ), url.searchParams.get( 'name' ) || '' ); return f ? serveFile( res, f ) : send( res, 404, { error: 'not found' } ); }
+
 			if ( p === '/api/skills' ) return send( res, 200, { skills: listSkills().map( ( { file, ...k } ) => k ) } );
 			if ( p.startsWith( '/api/skills/' ) ) {
 
@@ -292,9 +343,10 @@ export function createServer() {
 
 			}
 
-			if ( p.startsWith( '/harness/' ) || p.startsWith( '/out/' ) || p.endsWith( '.mjs' ) ) return send( res, 404, { error: 'not found' } );
+			if ( p.startsWith( '/harness/' ) || p.startsWith( '/out/' ) || p.startsWith( '/data/' ) || p.endsWith( '.mjs' ) || p.endsWith( '.local.json' ) ) return send( res, 404, { error: 'not found' } );
 			const f = inside( ROOT, p === '/' ? 'index.html' : p.slice( 1 ) );
-			return f ? serveFile( res, f ) : send( res, 403, { error: 'forbidden' } );
+			// three.js may be loaded by the sandboxed reference frames (opaque origin), which need CORS for module scripts.
+			return f ? serveFile( res, f, p.startsWith( '/vendor/three/' ) ? { 'Access-Control-Allow-Origin': '*' } : {} ) : send( res, 403, { error: 'forbidden' } );
 
 		} catch ( e ) {
 

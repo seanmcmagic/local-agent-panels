@@ -9,12 +9,14 @@ The panels follow the design of the agent panel in Artokun's
 [comfyui-mcp](https://github.com/artokun/comfyui-mcp) (MIT): a chat column on the left, each tool call a small card,
 the app's own viewport on the right.
 
-**v0.1.0, first public release.** Young software, tested on one Windows 11 machine. Read
+**v0.1.1.** v0.1.0 was the first public release; v0.1.1 adds a [Windows desktop app](#desktop-app-windows) for the
+three.js panel. Young software, tested on one Windows 11 machine. Read
 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) before you rely on it.
 
 | Panel | Folder | App | Status |
 |---|---|---|---|
 | three.js Local Agent Panel | [`threejs/`](threejs) | a local web page, three.js r187 | Works; easiest to try (Node 22+, no build step) |
+| three.js desktop app | [`threejs-desktop/`](threejs-desktop) | Windows app (Electron), same panel | New in 0.1.1; installer or portable exe, unsigned |
 | Blender Local MCP Panel | [`blender/addon_local/`](blender/addon_local) | Blender 5.3 | Works; 9 tested guides |
 | Unity Local MCP Panel | [`unity/`](unity) | Unity 6000.7.1f1 LTS (also 6000.6.8f1) | Works |
 | Unreal Local MCP Panel | [`unreal/`](unreal) | Unreal 5.9 (C++ plugin + Python agent) | Works; build the plugin from a short path |
@@ -53,6 +55,25 @@ step by step, which also makes it a good test bed for agent loops.
 Blender, Unity and Unreal each have an install section in their README. They all default to
 `http://127.0.0.1:8080/v1`.
 
+## Desktop app (Windows)
+
+Rather have an app than a browser tab? [`threejs-desktop/`](threejs-desktop) is the same three.js panel in its own
+window, with its server built in, so you don't need Node installed.
+
+1. From the [Releases page](https://github.com/seanmcmagic/local-agent-panels/releases), download
+   `threejs-local-agent-panel-0.1.1-setup.exe` (an installer, recommended) or
+   `threejs-local-agent-panel-0.1.1-portable.exe` (a single file you don't install; it unpacks itself on every
+   launch, so it takes about 20 seconds to open).
+2. **The exes are not code-signed, so Windows SmartScreen will warn you** ("Windows protected your PC"). Click
+   **More info**, then **Run anyway**. The release notes list each file's SHA-256 if you want to check your download.
+3. Start a model server as in step 1 above and pick it from the panel's model chip.
+
+The app keeps exports and models in `Documents\three.js Local Agent Panel\`. It uses port 8870, or the first
+free port from 8871 to 8879. Run it once at a time; opening it again brings the open window to the front.
+
+To build it yourself (Node 22.12+): `cd threejs-desktop`, `npm install`, `npm run dist`. See
+[threejs-desktop/README.md](threejs-desktop/README.md).
+
 ## What's in the box for local agents
 
 - [docs/LOCAL_AGENTS.md](docs/LOCAL_AGENTS.md): which models and settings worked, the lighthouse test across all
@@ -85,10 +106,15 @@ scene to Anthropic, so the panels show a consent card first.
   these follow, and with whom the ComfyUI panel is co-built.
 - [three.js](https://threejs.org) r187 by mrdoob and contributors (MIT), vendored with its docs.
 - [PrimeIcons](https://github.com/primefaces/primeicons) (MIT), the icon font shared with the ComfyUI panel.
+- [Electron](https://www.electronjs.org/) (MIT, with Chromium's licences in `LICENSES.chromium.html`) and
+  [electron-builder](https://www.electron.build/) (MIT), for the desktop app.
+- [CCORE Three.js 3D Scenes](https://huggingface.co/datasets/ccore/ThreeJS-3D-Scenes) (MIT, Copyright (c) 2026 CCORE):
+  the three.js panel's Test prompts, converted with small thumbnails in `threejs/datasets/ccore/`.
 - [CloudAI-X three.js skills](threejs/skills/cloudai-x/README.md) (MIT) and
   [awesome-gamedev-agent-skills](threejs/skills/gamedev/README.md) (Apache-2.0, see its NOTICE).
 - Qwen, ISTA-DASLab and SC117 for the models and quants in the demos (links in docs/LOCAL_AGENTS.md).
 - Built by Sean McMagic with Claude (Anthropic) in Claude Code.
+- Full third-party notices: [NOTICE](NOTICE).
 
 ## Contributing
 

@@ -1,0 +1,100 @@
+{
+  "name": "threejs-local-agent-panel",
+  "productName": "three.js Local Agent Panel",
+  "version": "0.1.1",
+  "description": "Desktop app for the three.js Local Agent Panel: runs the panel server and opens it in its own window.",
+  "license": "MIT",
+  "author": "seanmcmagic",
+  "type": "module",
+  "main": "main.mjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "icon": "electron scripts/make-icon.mjs",
+    "test": "node scripts/test-app.mjs",
+    "dist": "electron-builder --win portable nsis dir"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.seanmcmagic.threejs-local-agent-panel",
+    "productName": "three.js Local Agent Panel",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.mjs",
+      "package.json",
+      "build/icon.png"
+    ],
+    "extraResources": [
+      {
+        "from": "../threejs",
+        "to": "panel/threejs",
+        "filter": [
+          "**/*",
+          "!out/**",
+          "!shots/**",
+          "!exports/**",
+          "!harness/**",
+          "!models/**",
+          "!**/*.bak*",
+          "!**/.qwen*",
+          "!data/**",
+          "!**/*.local.json",
+          "!tests/results/**"
+        ]
+      },
+      {
+        "from": "../shared/agent-core",
+        "to": "panel/shared/agent-core",
+        "filter": [
+          "*.json",
+          "*.mjs",
+          "*.md",
+          "!*.local.json",
+          "!*.bak*"
+        ]
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE.panel.txt"
+      }
+    ],
+    "asar": true,
+    "npmRebuild": false,
+    "win": {
+      "target": [
+        "dir",
+        "portable",
+        "nsis"
+      ],
+      "icon": "build/icon.ico"
+    },
+    "portable": {
+      "artifactName": "threejs-local-agent-panel-${version}-portable.exe"
+    },
+    "nsis": {
+      "artifactName": "threejs-local-agent-panel-${version}-setup.exe",
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "three.js Local Agent Panel"
+    },
+    "extraFiles": [
+      {
+        "from": "../NOTICE",
+        "to": "NOTICE.txt"
+      },
+      {
+        "from": "../LICENSE",
+        "to": "LICENSE.txt"
+      }
+    ]
+  }
+}

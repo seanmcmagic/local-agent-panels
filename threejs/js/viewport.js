@@ -67,7 +67,9 @@ export function createViewport( host ) {
 		// Live play freezes game time while the model thinks: callbacks and animations only advance
 		// during its moves, and `now` is game time, so nothing jumps when time runs again.
 		const raw = timer.getDelta();
+		game.frameNo ++;
 		const dt = game.frozen ? 0 : raw;
+		game.dt = dt;
 		gameTime += dt;
 		const now = gameTime;
 		for ( const m of mixers ) m.update( dt );
@@ -87,6 +89,7 @@ export function createViewport( host ) {
 
 		}
 
+		if ( tween && game.playing ) tween = null; // in play mode the game's camera script owns the camera
 		if ( tween ) {
 
 			const k = Math.min( 1, ( ms - tween.t0 ) / tween.ms ), e = k * k * ( 3 - 2 * k );
@@ -96,13 +99,14 @@ export function createViewport( host ) {
 
 		}
 
-		controls.update();
+		// Only while orbiting: update() re-aims the camera at controls.target, which would undo a game's own camera script.
+		if ( controls.enabled ) controls.update();
 		renderer.render( scene, camera );
 
 	} );
 
 	// Game state for play mode: scripts saved as source (run_js script: "name"), and callbacks.
-	const game = { playing: false, frozen: false, scripts: new Map(), playFns: new Set(), stopFns: new Set(), keys: new Set() };
+	const game = { playing: false, frozen: false, frameNo: 0, mode: null, scripts: new Map(), playFns: new Set(), stopFns: new Set(), keys: new Set() };
 	window.addEventListener( 'keydown', ( e ) => game.keys.add( e.key.toLowerCase() ) );
 	window.addEventListener( 'keyup', ( e ) => game.keys.delete( e.key.toLowerCase() ) );
 	window.addEventListener( 'blur', () => game.keys.clear() );

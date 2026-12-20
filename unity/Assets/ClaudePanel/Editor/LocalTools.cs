@@ -1,4 +1,4 @@
-// LocalTools.cs — the seven tools the local model gets. All run on the main thread.
+// LocalTools.cs — the eight tools the local model gets. All run on the main thread.
 //
 //   get_scene      hierarchy + components (reuses Ops.SceneInfo)
 //   create_object  primitive / light / camera / empty with transform and colour
@@ -7,6 +7,7 @@
 //   run_csharp     a C# snippet compiled out of process (CSharpRunner), for the rest
 //   menu_item      any editor menu item (reuses Ops.Menu)
 //   look           Scene view (or Game view) as a JPEG the model can see
+//   guide          a how-to page from ../Guides/*.md (Guides.cs)
 //   read_console   errors / warnings / logs (reuses ClaudeBridge.ReadConsole)
 //
 // mcp-unity's argument shapes were the model here; it is not a dependency (it needs a
@@ -76,9 +77,10 @@ namespace ClaudePanel
                     ("rotation", Vec("[x, y, z] euler degrees")),
                     ("scale", Vec("[x, y, z]. A plane is 10x10 m in X and Z and lies flat: scale x and z, keep y 1 (scale [3, 1, 3] = 30x30 m). A quad is 1x1 m facing Z.")),
                     ("color", P("string", "Colour as #rrggbb (material colour, or light colour for lights)")),
+                    ("emission", P("string", "Glow colour #rrggbb for lamps, windows and screens: the surface shines in its own colour; it does not light other objects (add a point light for that)")),
                     ("intensity", P("number", "Light intensity (lights only)")),
                     ("look_at", P("string", "Face another object by name, e.g. aim a new camera at \"Cube\"")),
-                    ("parent", P("string", "Name or path of a parent object"))),
+                    ("parent", P("string", "Name or path of a parent object. With a parent, position/rotation/scale are local to it and multiplied by its scale: group parts under an empty, not under a stretched primitive"))),
                 "kind"),
             Tool("modify_object",
                 "Change an existing object found by name or path (Parent/Child). Every field is optional. " +
@@ -90,6 +92,7 @@ namespace ClaudePanel
                     ("look_at", P("string", "Turn to face another object by name, e.g. aim a camera or light at \"Cube\"")),
                     ("scale", Vec("[x, y, z]. A plane is 10x10 m in X and Z and lies flat: scale x and z, keep y 1 (scale [3, 1, 3] = 30x30 m). A quad is 1x1 m facing Z.")),
                     ("color", P("string", "#rrggbb")),
+                    ("emission", P("string", "Glow colour #rrggbb, or \"#000000\" to turn the glow off")),
                     ("rename", P("string", "New name")),
                     ("parent", P("string", "New parent name, or \"\" for the scene root")),
                     ("active", P("boolean", "Show or hide")),
@@ -104,6 +107,10 @@ namespace ClaudePanel
                 Obj(("code", P("string", "C# statements"))), "code"),
             Tool("menu_item", "Run a Unity editor menu item by its full path, e.g. \"GameObject/Align With View\".",
                 Obj(("path", P("string", "Menu path"))), "path"),
+            Tool("guide",
+                "Read a short how-to page with tested values and code before that kind of work: " + Guides.Index() +
+                ". Call with no name to list them.",
+                Obj(("name", P("string", "Guide name")))),
             Tool("look", "See the scene as an image to check your work. view: scene (default) or game (through the scene camera).",
                 Obj(("view", P("string", "scene or game")))),
             Tool("read_console", "Read the Unity console: error and warning counts and the latest entries.",
@@ -131,16 +138,27 @@ namespace ClaudePanel
                 case "menu_item":
                 {
                     var path = Json.GetStr(a, "path", "") ?? "";
+                    // Play mode needs a domain reload, and reloads are held while the agent runs (PendingAttach.cs).
+                    if (LocalAgent.ReloadLocked && path.Trim().TrimEnd('/').Equals("Edit/Play", StringComparison.OrdinalIgnoreCase))
+                        return Fail("Play mode can't start while you are working (Unity would reload scripts under you). " +
+                                    "Finish this message and tell the user to press Play.", "Refused Play during a run");
                     var t = Ops.Menu(path);
                     return t.StartsWith("Executed") ? Ok(t, "Menu - " + path) : Fail(t, "Menu refused - " + path);
                 }
                 case "look": return Look(Json.GetStr(a, "view", "scene"));
+                case "guide":
+                {
+                    var g = Guides.Read(Json.GetStr(a, "name", ""));
+                    var n = Json.GetStr(a, "name", "");
+                    return g.ok ? Ok(g.text, string.IsNullOrEmpty(n) ? "Listed the guides" : "Read the " + n + " guide")
+                                : Fail(g.text, "No guide " + n);
+                }
                 case "read_console":
                     return Ok(ClaudeBridge.ReadConsole(Json.GetStr(a, "level", "all"), Json.GetInt(a, "limit", 20), false),
                         $"Read the console ({ClaudeBridge.ErrorCount} errors)");
                 default:
                     return Fail($"Unknown tool {name}. Tools: get_scene, create_object, modify_object, run_csharp, " +
-                                "menu_item, look, read_console.", "Unknown tool " + name);
+                                "menu_item, look, guide, read_console.", "Unknown tool " + name);
             }
         }
 
@@ -187,8 +205,10 @@ namespace ClaudePanel
             ApplyTransform(go, a);
             var notes = new List<string>();
             if (a.TryGetValue("color", out var col) && col != null) notes.Add(SetColor(go, col));
+            if (a.TryGetValue("emission", out var em) && em != null) notes.Add(SetEmission(go, em));
             var faced = Face(go, a);
             if (faced != null) notes.Add(faced + ".");
+            notes.AddRange(Warnings(go, kind));
             if (a.TryGetValue("intensity", out var inten) && inten is double di && go.TryGetComponent<Light>(out var li))
                 li.intensity = (float)di;
             Selection.activeGameObject = go;
@@ -237,12 +257,20 @@ namespace ClaudePanel
             if (!string.IsNullOrEmpty(rn)) { go.name = rn; done.Add("renamed"); }
             if (a.TryGetValue("active", out var act) && act is bool ab) { go.SetActive(ab); done.Add(ab ? "shown" : "hidden"); }
             if (a.TryGetValue("color", out var col) && col != null) done.Add(SetColor(go, col));
+            if (a.TryGetValue("emission", out var em) && em != null) done.Add(SetEmission(go, em));
 
             var add = Json.GetStr(a, "add_component", null);
             if (!string.IsNullOrEmpty(add))
             {
                 var type = FindComponentType(add);
-                if (type == null) errs.Add($"no component type '{add}'");
+                var script = type == null ? PendingAttach.UncompiledScript(add) : null;
+                if (type == null && script != null)
+                {
+                    PendingAttach.Queue(go, add);
+                    done.Add($"{add} queued: {script} is not compiled yet. Unity compiles new scripts when this run ends " +
+                             "and the panel adds the component then, so do not retry it; set its fields in a later message");
+                }
+                else if (type == null) errs.Add($"no component type '{add}'");
                 else if (go.GetComponent(type) != null) done.Add($"already has {type.Name}");
                 else { Undo.AddComponent(go, type); done.Add("added " + type.Name); }
             }
@@ -256,8 +284,10 @@ namespace ClaudePanel
 
             Dirty();
             var t = go.transform;
+            var warn = a.ContainsKey("parent") || a.ContainsKey("scale") ? Warnings(go, null) : new List<string>();
             var text = $"'{Path(go)}': {(done.Count > 0 ? string.Join(", ", done) : "nothing changed")}. " +
                        $"Now at {V(t.position)}, rotation {V(t.eulerAngles)}, scale {V(t.localScale)}." +
+                       (warn.Count > 0 ? " " + string.Join(" ", warn) : "") +
                        (errs.Count > 0 ? " PROBLEMS: " + string.Join("; ", errs) : "");
             return errs.Count > 0 ? Fail(text, $"Modified {go.name} with problems") : Ok(text, $"Modified {go.name}");
         }
@@ -352,12 +382,22 @@ namespace ClaudePanel
             };
         }
 
-        static Bounds SceneBounds()
+        /// <summary>What the overview frames: every renderer except a huge flat ground or sea (LESSONS 11: a 500 m
+        /// sea plane shrank a 16 m island to a dot). Returns all renderers when nothing else is there.</summary>
+        public static Bounds SceneBounds()
         {
-            var rs = Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude);
+            var rs = Object.FindObjectsByType<Renderer>(FindObjectsInactive.Exclude)
+                .Where(r => !(r is ParticleSystemRenderer) && r.gameObject.hideFlags == HideFlags.None).ToArray();
             if (rs.Length == 0) return new Bounds(Vector3.zero, Vector3.one * 4);
-            var b = rs[0].bounds;
-            foreach (var r in rs) b.Encapsulate(r.bounds);
+            bool Flat(Bounds x) => x.size.y < 0.05f * Mathf.Max(x.size.x, x.size.z);
+            var rest = rs.Where(r => !Flat(r.bounds)).ToArray();
+            if (rest.Length == 0) rest = rs;
+            var b = rest[0].bounds;
+            foreach (var r in rest) b.Encapsulate(r.bounds);
+            // Keep flat pieces that are about the content's size (a jetty deck, a floor), drop the ones far larger.
+            var span = Mathf.Max(b.size.x, b.size.z, 2f);
+            foreach (var r in rs)
+                if (Flat(r.bounds) && Mathf.Max(r.bounds.size.x, r.bounds.size.z) <= span * 1.5f) b.Encapsulate(r.bounds);
             return b;
         }
 
@@ -416,6 +456,44 @@ namespace ClaudePanel
             Undo.RecordObject(r, "MCP colour");
             r.sharedMaterial = mat;
             return "colour #" + ColorUtility.ToHtmlStringRGB(c);
+        }
+
+        /// <summary>Glow: _EmissionColor + the _EMISSION keyword, the same names in Built-in Standard and URP Lit.</summary>
+        static string SetEmission(GameObject go, object value)
+        {
+            if (!TryColor(value, out var c)) return $"(emission '{value}' not understood, use #rrggbb)";
+            var r = go.GetComponent<Renderer>();
+            if (r == null) return "(no renderer to make glow)";
+            var src = r.sharedMaterial;
+            var mat = src != null && src.name.EndsWith(" colour") ? src
+                : src != null ? new Material(src) { name = go.name + " colour" } : new Material(Shader.Find("Standard")) { name = go.name + " colour" };
+            Undo.RecordObject(mat, "MCP emission");
+            var on = c.maxColorComponent > 0.001f;
+            mat.SetColor("_EmissionColor", on ? c : Color.black);   // x1: brighter clips to white without HDR tonemapping
+            if (on) mat.EnableKeyword("_EMISSION"); else mat.DisableKeyword("_EMISSION");
+            mat.globalIlluminationFlags = on ? MaterialGlobalIlluminationFlags.RealtimeEmissive : MaterialGlobalIlluminationFlags.EmissiveIsBlack;
+            if (r.sharedMaterial != mat) { Undo.RecordObject(r, "MCP emission"); r.sharedMaterial = mat; }
+            return on ? "glow #" + ColorUtility.ToHtmlStringRGB(c) : "glow off";
+        }
+
+        /// <summary>Cheap checks for mistakes seen in live runs (12-19 lighthouse on 6000.7.1f1).</summary>
+        static List<string> Warnings(GameObject go, string kind)
+        {
+            var w = new List<string>();
+            var p = go.transform.parent;
+            if (p != null)
+            {
+                var s = p.lossyScale;
+                float mx = Mathf.Max(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z)), mn = Mathf.Min(Mathf.Abs(s.x), Mathf.Abs(s.y), Mathf.Abs(s.z));
+                if (mn > 0 && mx / mn > 1.5f)
+                    w.Add($"WARNING: parent '{p.name}' is stretched (scale {V(s)}), so this child is squashed and skewed with it. " +
+                          "Make an empty as the group's parent and put both under it.");
+                if (go.TryGetComponent<Light>(out _) || go.TryGetComponent<Camera>(out _))
+                    w.Add("Note: position is local to the parent (world position is shown above).");
+            }
+            if (kind == "quad")
+                w.Add("Note: a quad is one-sided (invisible from behind). For leaves, sails or signs seen from both sides use a flattened cube or sphere.");
+            return w;
         }
 
         static bool TryColor(object v, out Color c)
