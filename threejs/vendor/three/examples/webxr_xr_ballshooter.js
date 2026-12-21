@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_xr_ballshooter  (https://threejs.org/examples/#webxr_xr_ballshooter, MIT, three.js authors)
+// three.js r188 official example: webxr_xr_ballshooter  (https://threejs.org/examples/#webxr_xr_ballshooter, MIT, three.js authors)
 // xr - ball shooter
 // Add-ons: geometries/BoxLineGeometry.js, webxr/XRButton.js, webxr/XRControllerModelFactory.js, physics/RapierPhysics.js, controls/OrbitControls.js
 

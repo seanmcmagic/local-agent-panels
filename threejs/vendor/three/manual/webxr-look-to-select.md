@@ -1,6 +1,6 @@
 # VR - Look to Select
 
-(three.js r187 manual: https://threejs.org/manual/#en/webxr-look-to-select, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/webxr-look-to-select, MIT, three.js authors)
 
 NOTE: The examples on this page require a VR capable
 device. Without one they won't work. See previous article

@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_exporter_gltf  (https://threejs.org/examples/#misc_exporter_gltf, MIT, three.js authors)
+// three.js r188 official example: misc_exporter_gltf  (https://threejs.org/examples/#misc_exporter_gltf, MIT, three.js authors)
 // webgl - exporter - gltf
 // Add-ons: exporters/GLTFExporter.js, loaders/GLTFLoader.js, loaders/KTX2Loader.js, libs/meshopt_decoder.module.js, libs/lil-gui.module.min.js, utils/WebGLTextureUtils.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/uv_grid_opengl.jpg, textures/hardwood2_diffuse.jpg, models/gltf/ShaderBall.glb, models/gltf/

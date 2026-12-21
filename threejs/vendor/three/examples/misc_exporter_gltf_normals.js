@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_exporter_gltf_normals  (https://threejs.org/examples/#misc_exporter_gltf_normals, MIT, three.js authors)
+// three.js r188 official example: misc_exporter_gltf_normals  (https://threejs.org/examples/#misc_exporter_gltf_normals, MIT, three.js authors)
 // webgl - exporter - gltf - normals | webgl - exporter - gltf - normals
 // Add-ons: controls/OrbitControls.js, exporters/GLTFExporter.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/NormalMapOpenGL.png, textures/NormalMapDirectX.png

@@ -4,10 +4,10 @@ Copyright (c) 2026 Sean McMagic. MIT License (see LICENSE).
 This project bundles or is built with the following third-party work. Each keeps its own licence; the licence
 files ship next to the bundled copies.
 
-three.js r187 (threejs/vendor/three/)
+three.js r188 (threejs/vendor/three/)
   Copyright (c) 2010-2026 three.js authors. MIT License. threejs/vendor/three/LICENSE
   https://threejs.org
-  Includes the r187 WebGL add-ons (threejs/vendor/three/addons/, from examples/jsm), the official examples' module
+  Includes the r188 WebGL add-ons (threejs/vendor/three/addons/, from examples/jsm), the official examples' module
   code as recipes (threejs/vendor/three/examples/) and the manual as text (threejs/vendor/three/manual/), all MIT.
   Third-party code inside the add-ons keeps its own licence (headers in each file):
     libs/draco (Google Draco, Apache-2.0), libs/basis (Basis Universal, Binomial, Apache-2.0),
@@ -17,7 +17,7 @@ three.js r187 (threejs/vendor/three/)
     libs/stats.module.js (MIT), libs/motion-controllers.module.js (WebXR input profiles, MIT),
     libs/mikktspace.module.js (port of Morten S. Mikkelsen's MikkTSpace, zlib-style licence).
 
-three.js typeface fonts (threejs/vendor/three/fonts/, from three.js r187 examples/fonts)
+three.js typeface fonts (threejs/vendor/three/fonts/, from three.js r188 examples/fonts)
   helvetiker, optimer: MgOpen fonts, Copyright (c) 2004 MAGENTA Ltd., permissive MgOpen licence: threejs/vendor/three/fonts/LICENSE
   gentilis: Copyright (c) 2003-2008 SIL International, SIL Open Font License 1.1 (text inside the font file)
   droid: Copyright (c) 2005-2008 The Android Open Source Project, Apache License 2.0: threejs/vendor/three/fonts/droid/NOTICE
@@ -33,8 +33,27 @@ meshoptimizer 0.25 simplifier (threejs/vendor/meshoptimizer/meshopt_simplifier.m
 
 Character mode drives Humanoit (https://github.com/azakhary/humanoit, MIT code, Avetis Zakharyan), which the user
 installs separately. No Humanoit code, assets or exports are included here, except that `threejs/skills/character-styles.md`
-adapts text from Humanoit's guides (MIT, Copyright (c) 2026 Avetis Zakharyan and Humanoit contributors; the MIT permission notice is in LICENSE); Humanoit's character assets are under
+and the eleven workflow guides `threejs/skills/humanoit-wizard.md`, `humanoit-fitting.md`, `humanoit-body.md`, `humanoit-face.md`,
+`humanoit-hair.md`, `humanoit-clothing.md`, `humanoit-hands.md`, `humanoit-feet.md`, `humanoit-smoothing.md`,
+`humanoit-stylization.md` and `humanoit-anime.md` adapt text from Humanoit's guides (MIT, Copyright (c) 2026 Avetis Zakharyan and Humanoit contributors; the MIT permission notice is in LICENSE); Humanoit's character assets are under
 Epic Games' terms, which each user accepts in Humanoit.
+
+The three.js panel's asset search fetches assets from these sources when the user asks for them. None of
+these assets are included in this repository:
+  Poly Haven (https://polyhaven.com), CC0. Asset search is powered by Poly Haven.
+  CMU Graphics Lab Motion Capture Database (http://mocap.cs.cmu.edu), created with funding from NSF EIA-0196217;
+    The 100STYLE Dataset by Ian Mason et al. (https://www.ianxmason.com/100style/), CC BY 4.0;
+    hhtools Parkour Mocap by YaojieShen, Apache-2.0; all three as GLB conversions by codepawl on Hugging Face.
+  SFXMint (https://sfxmint.com), CC0, AI-generated sound effects.
+Files in a user's own asset folders are never fetched, copied or distributed by the panel.
+
+The three.js panel includes ZzFX by Frank Force (https://github.com/KilledByAPixel/ZzFX), MIT, in
+threejs/vendor/zzfx with its licence. It generates the built-in game sounds.
+
+The three.js panel can run Sculta (https://github.com/wrong-nebula/sculta, GPL-3.0-or-later) when the user has
+installed it. Sculta is optional and is not bundled: no Sculta code, binary, reference text or grammar is included
+here. The panel only starts the user's own copy and reads what it prints; `threejs/skills/sculta-props.md` is
+written for this panel.
 
 PrimeIcons (threejs/vendor/primeicons/)
   Copyright (c) 2016-present PrimeTek. MIT License. threejs/vendor/primeicons/PRIMEICONS_LICENSE.txt

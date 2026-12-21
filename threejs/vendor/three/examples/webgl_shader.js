@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shader  (https://threejs.org/examples/#webgl_shader, MIT, three.js authors)
+// three.js r188 official example: webgl_shader  (https://threejs.org/examples/#webgl_shader, MIT, three.js authors)
 // webgl - shader [Monjori] | shader demo. featuring Monjori by Mic
 // Add-ons: none
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_camera_array  (https://threejs.org/examples/#webgl_camera_array, MIT, three.js authors)
+// three.js r188 official example: webgl_camera_array  (https://threejs.org/examples/#webgl_camera_array, MIT, three.js authors)
 // webgl - arraycamera
 // Add-ons: none
 

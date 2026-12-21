@@ -1,6 +1,6 @@
 # VR - 3DOF Point to Select
 
-(three.js r187 manual: https://threejs.org/manual/#en/webxr-point-to-select, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/webxr-point-to-select, MIT, three.js authors)
 
 NOTE: The examples on this page require a VR capable
 device with a pointing device. Without one they won't work. See this article

@@ -1,4 +1,4 @@
-// three.js r187 official example: css2d_label  (https://threejs.org/examples/#css2d_label, MIT, three.js authors)
+// three.js r188 official example: css2d_label  (https://threejs.org/examples/#css2d_label, MIT, three.js authors)
 // css2d - label
 // Add-ons: controls/OrbitControls.js, renderers/CSS2DRenderer.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/planets/earth_atmos_2048.jpg, textures/planets/earth_specular_2048.jpg, textures/planets/earth_normal_2048.jpg, textures/planets/moon_1024.jpg

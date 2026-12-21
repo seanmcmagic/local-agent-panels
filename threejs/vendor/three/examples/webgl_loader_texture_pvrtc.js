@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_pvrtc  (https://threejs.org/examples/#webgl_loader_texture_pvrtc, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_pvrtc  (https://threejs.org/examples/#webgl_loader_texture_pvrtc, MIT, three.js authors)
 // webgl - materials - compressed textures | webgl - PVR compressed textures
 // Add-ons: loaders/PVRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/compressed/disturb_4bpp_rgb.pvr, textures/compressed/disturb_4bpp_rgb_v3.pvr, textures/compressed/disturb_4bpp_rgb_mips.pvr, textures/compressed/disturb_2bpp_rgb.pvr, textures/compressed/flare_4bpp_rgba.pvr, textures/compressed/flare_2bpp_rgba.pvr, textures/compressed/park3_cube_nomip_4bpp_rgb.pvr, textures/compressed/park3_cube_mip_2bpp_rgb_v3.pvr

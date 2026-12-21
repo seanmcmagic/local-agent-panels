@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_framebuffer_texture  (https://threejs.org/examples/#webgl_framebuffer_texture, MIT, three.js authors)
+// three.js r188 official example: webgl_framebuffer_texture  (https://threejs.org/examples/#webgl_framebuffer_texture, MIT, three.js authors)
 // webgl - framebuffer - texture | framebuffer to texture
 // Add-ons: controls/OrbitControls.js, utils/GeometryUtils.js
 

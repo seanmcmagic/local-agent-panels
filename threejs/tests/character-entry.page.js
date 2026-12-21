@@ -58,3 +58,36 @@ export async function testCharacterEntry() {
 	return out;
 
 }
+
+/** Humanoit's workflows as Character-mode guides: listed, loadable, named in the mode's instructions, and the
+ *  read-only measuring tool is there.  node harness/run.mjs --eval "(await import('/tests/character-entry.page.js')).testHumanoitGuides()" */
+export async function testHumanoitGuides() {
+
+	const { characterInstructions, characterTools } = await import( '/js/character.js' );
+	const bad = [], need = ( ok, what ) => { if ( ! ok ) bad.push( what ); };
+	const NAMES = [ 'wizard', 'fitting', 'body', 'face', 'hair', 'clothing', 'hands', 'feet', 'smoothing', 'stylization', 'anime' ].map( ( n ) => 'humanoit-' + n );
+	const list = ( await ( await fetch( '/api/skills' ) ).json() ).skills.map( ( s ) => s.name );
+	need( NAMES.every( ( n ) => list.includes( n ) ), 'guides missing from the skills list: ' + NAMES.filter( ( n ) => ! list.includes( n ) ) );
+	need( ! list.includes( 'humanoit-tripo' ), 'the Tripo workflow must not be offered' );
+	const { buildSystem } = await import( '/js/agent.js' ), sys = buildSystem( ( await ( await fetch( '/api/skills' ) ).json() ).skills );
+	need( /humanoit-wizard/.test( sys ) && ! /humanoit-wizard: /.test( sys ), 'the guides should be named in the skills index as one short group, not described one by one' );
+	const sizes = {};
+	for ( const n of NAMES ) {
+
+		const g = await ( await fetch( '/api/skills/' + n ) ).json();
+		sizes[ n ] = ( g.text || '' ).length;
+		need( /Humanoit's own guide/.test( g.text || '' ), n + ': no credit line' );
+		need( ! /humanoit_[a-z]/.test( g.text || '' ), n + ': names a raw Humanoit tool the model cannot call' );
+		need( sizes[ n ] > 600 && sizes[ n ] < 7000, n + ': ' + sizes[ n ] + ' characters' );
+
+	}
+	const text = characterInstructions( 'character' );
+	need( /humanoit-wizard/.test( text ) && /look, compare/.test( text ), 'Character mode instructions do not send the model to the wizard guide and its review loop' );
+	need( NAMES.every( ( n ) => text.includes( n ) ), 'instructions do not name every guide' );
+	need( characterInstructions( 'scene' ) === '', 'the guides leak into other modes' );
+	const tool = characterTools( window.__vp, {} ).find( ( t ) => t.name === 'character_measure' );
+	need( !! tool, 'no character_measure tool' );
+	if ( bad.length ) throw new Error( bad.join( ' | ' ) );
+	return { ok: true, sizes };
+
+}

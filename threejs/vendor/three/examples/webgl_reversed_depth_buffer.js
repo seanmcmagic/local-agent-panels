@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_reversed_depth_buffer  (https://threejs.org/examples/#webgl_reversed_depth_buffer, MIT, three.js authors)
+// three.js r188 official example: webgl_reversed_depth_buffer  (https://threejs.org/examples/#webgl_reversed_depth_buffer, MIT, three.js authors)
 // webgl - reverse depth buffer | reverse depth buffer
 // Add-ons: libs/stats.module.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/OutputPass.js
 

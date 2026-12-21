@@ -1,4 +1,4 @@
-// three.js r187 official example: physics_rapier_basic  (https://threejs.org/examples/#physics_rapier_basic, MIT, three.js authors)
+// three.js r188 official example: physics_rapier_basic  (https://threejs.org/examples/#physics_rapier_basic, MIT, three.js authors)
 // physics - rapier3d basic | physics - rapier basic
 // Add-ons: controls/OrbitControls.js, physics/RapierPhysics.js, helpers/RapierHelper.js, geometries/RoundedBoxGeometry.js, libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/grid.png

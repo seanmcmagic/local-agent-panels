@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_modifier_edgesplit  (https://threejs.org/examples/#webgl_modifier_edgesplit, MIT, three.js authors)
+// three.js r188 official example: webgl_modifier_edgesplit  (https://threejs.org/examples/#webgl_modifier_edgesplit, MIT, three.js authors)
 // webgl - modifier - Edge Split modifier | threejs - Edge Split modifier
 // Add-ons: controls/OrbitControls.js, loaders/OBJLoader.js, modifiers/EdgeSplitModifier.js, utils/BufferGeometryUtils.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/obj/cerberus/Cerberus.obj, ./models/obj/cerberus/Cerberus_A.jpg

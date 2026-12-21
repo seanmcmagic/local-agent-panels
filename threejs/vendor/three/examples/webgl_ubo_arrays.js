@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_ubo_arrays  (https://threejs.org/examples/#webgl_ubo_arrays, MIT, three.js authors)
+// three.js r188 official example: webgl_ubo_arrays  (https://threejs.org/examples/#webgl_ubo_arrays, MIT, three.js authors)
 // WebGL 2 - Uniform Buffer Objects Arrays | Uniform Buffer Objects Arrays
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, libs/lil-gui.module.min.js
 

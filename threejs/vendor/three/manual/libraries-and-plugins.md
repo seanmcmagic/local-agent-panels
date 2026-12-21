@@ -1,6 +1,6 @@
 # Libraries and Plugins
 
-(three.js r187 manual: https://threejs.org/manual/#en/libraries-and-plugins, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/libraries-and-plugins, MIT, three.js authors)
 
 Listed here are externally developed compatible libraries and plugins for three.js. This
 list and the associated packages are maintained by the community and not guaranteed
@@ -10,7 +10,7 @@ to be up to date. If you'd like to update this list make a PR!
 
 - [link:https://github.com/lo-th/Oimo.js/ Oimo.js]
 
-- [link:https://enable3d.io/ enable3d]
+- [link:https://enable3d.github.io/ enable3d]
 
 - [link:https://github.com/kripken/ammo.js/ ammo.js]
 

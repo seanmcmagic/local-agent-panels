@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_envmaps  (https://threejs.org/examples/#webgl_materials_envmaps, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_envmaps  (https://threejs.org/examples/#webgl_materials_envmaps, MIT, three.js authors)
 // webgl - materials - environment maps | webgl environment mapping example
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/Bridge2/, textures/2294472375_24a3b8ef46_o.jpg

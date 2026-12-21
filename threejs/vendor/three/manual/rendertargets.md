@@ -1,6 +1,6 @@
 # Render Targets
 
-(three.js r187 manual: https://threejs.org/manual/#en/rendertargets, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/rendertargets, MIT, three.js authors)
 
 A render target in three.js is basically a texture you can render to.
 After you render to it you can use that texture like any other texture.

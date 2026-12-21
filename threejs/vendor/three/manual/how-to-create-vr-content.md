@@ -1,6 +1,6 @@
 # How to create VR content
 
-(three.js r187 manual: https://threejs.org/manual/#en/how-to-create-vr-content, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/how-to-create-vr-content, MIT, three.js authors)
 
 This guide provides a brief overview of the basic components of a web-based VR application
 made with three.js.

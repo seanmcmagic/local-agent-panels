@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lines_fat_wireframe  (https://threejs.org/examples/#webgl_lines_fat_wireframe, MIT, three.js authors)
+// three.js r188 official example: webgl_lines_fat_wireframe  (https://threejs.org/examples/#webgl_lines_fat_wireframe, MIT, three.js authors)
 // webgl - lines - fat - wireframe | fat lines
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, lines/LineMaterial.js, lines/Wireframe.js, lines/WireframeGeometry2.js
 

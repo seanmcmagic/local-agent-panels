@@ -1,6 +1,6 @@
 # Prerequisites
 
-(three.js r187 manual: https://threejs.org/manual/#en/prerequisites, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/prerequisites, MIT, three.js authors)
 
 These articles are meant to help you learn how to use three.js.
 They assume you know how to program in JavaScript. They assume

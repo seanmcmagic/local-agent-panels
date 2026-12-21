@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_texture2darray  (https://threejs.org/examples/#webgl_texture2darray, MIT, three.js authors)
+// three.js r188 official example: webgl_texture2darray  (https://threejs.org/examples/#webgl_texture2darray, MIT, three.js authors)
 // webgl - 2D texture array | 2D Texture array
 // Add-ons: libs/stats.module.js, libs/fflate.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/3d/head256x256x109.zip

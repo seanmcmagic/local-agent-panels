@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_pixel  (https://threejs.org/examples/#webgl_postprocessing_pixel, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_pixel  (https://threejs.org/examples/#webgl_postprocessing_pixel, MIT, three.js authors)
 // webgl - post processing - pixelation | Pixelation pass with optional single pixel outlines by
 // Add-ons: controls/OrbitControls.js, postprocessing/EffectComposer.js, postprocessing/RenderPixelatedPass.js, postprocessing/OutputPass.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/checker.png

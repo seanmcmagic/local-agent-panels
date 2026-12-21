@@ -1,6 +1,6 @@
 # Canvas Textures
 
-(three.js r187 manual: https://threejs.org/manual/#en/canvas-textures, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/canvas-textures, MIT, three.js authors)
 
 This article continues from the article on textures.
 If you haven't read that yet you should probably start there.

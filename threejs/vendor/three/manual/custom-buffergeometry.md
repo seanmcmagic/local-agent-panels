@@ -1,6 +1,6 @@
 # Custom BufferGeometry
 
-(three.js r187 manual: https://threejs.org/manual/#en/custom-buffergeometry, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/custom-buffergeometry, MIT, three.js authors)
 
 BufferGeometry is three.js's way of representing all geometry. A BufferGeometry
 essentially a collection named of BufferAttributes.

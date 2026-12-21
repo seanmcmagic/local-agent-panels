@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_raycaster_bvh  (https://threejs.org/examples/#webgl_raycaster_bvh, MIT, three.js authors)
+// three.js r188 official example: webgl_raycaster_bvh  (https://threejs.org/examples/#webgl_raycaster_bvh, MIT, three.js authors)
 // raycaster - bvh | raycaster - three-mesh-bvh
 // Add-ons: libs/stats.module.js, loaders/FBXLoader.js, controls/OrbitControls.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/fbx/stanford-bunny.fbx

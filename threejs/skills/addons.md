@@ -1,10 +1,10 @@
 ---
 name: addons
-description: Every official three.js r187 add-on (sky, water, post effects, text, controls, loaders, physics): how to import and look them up.
+description: Every official three.js r188 add-on (sky, water, post effects, text, controls, loaders, physics): how to import and look them up.
 ---
 # three.js add-ons in this panel
 
-The panel ships every WebGL add-on of three.js r187 (`three/addons/...`, 320 files: objects, postprocessing, geometries,
+The panel ships every WebGL add-on of three.js r188 (`three/addons/...`, 302 files: objects, postprocessing, geometries,
 controls, loaders, math, utils, physics, ...). **Write the import lines exactly as the official examples do**, at the top
 of a run_js call; the panel turns them into loads of its own local copy, so they work offline and in exported games:
 
@@ -29,8 +29,7 @@ create only what is missing.
 Guides for the common ones: `sky-and-water` (Sky, Water, sunsets), `post-effects` (bloom, outline, anti-aliasing, AO),
 `text-3d` (3D letters, fonts, rounded boxes), `physics` (real collisions with Rapier).
 
-Useful add-ons: `objects/Sky.js`, `objects/Water.js` (ocean), `objects/Water2.js` (flowing water: needs normal-map
-images, prefer Water.js), `objects/Reflector.js` (mirror), `objects/Lensflare.js`, `geometries/TextGeometry.js`,
+Useful add-ons: `objects/Sky.js`, `objects/Water.js` (ocean; `Water2` and `Refractor` were removed in r188), `objects/Reflector.js` (mirror), `objects/Lensflare.js`, `geometries/TextGeometry.js`,
 `geometries/RoundedBoxGeometry.js`, `geometries/ConvexGeometry.js`, `math/SimplexNoise.js` and `math/ImprovedNoise.js`
 (terrain), `utils/BufferGeometryUtils.js` (merge), `misc/Timer.js`, `controls/PointerLockControls.js`, `csm/CSM.js`
 (cascaded shadows for big scenes), `lights/RectAreaLightUniformsLib.js`, `environments/RoomEnvironment.js`.

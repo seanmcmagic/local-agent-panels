@@ -1,6 +1,6 @@
 # Primitives
 
-(three.js r187 manual: https://threejs.org/manual/#en/primitives, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/primitives, MIT, three.js authors)
 
 This article is one in a series of articles about three.js.
 The first article was about fundamentals.

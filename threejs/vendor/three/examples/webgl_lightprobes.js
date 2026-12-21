@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lightprobes  (https://threejs.org/examples/#webgl_lightprobes, MIT, three.js authors)
+// three.js r188 official example: webgl_lightprobes  (https://threejs.org/examples/#webgl_lightprobes, MIT, three.js authors)
 // webgl - light probe volume | light probe volume
 // Add-ons: controls/OrbitControls.js, libs/lil-gui.module.min.js, lighting/LightProbeGridWebGL.js, helpers/LightProbeGridHelperWebGL.js
 

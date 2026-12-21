@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_boxselection  (https://threejs.org/examples/#misc_boxselection, MIT, three.js authors)
+// three.js r188 official example: misc_boxselection  (https://threejs.org/examples/#misc_boxselection, MIT, three.js authors)
 // webgl - box selection
 // Add-ons: libs/stats.module.js, interactive/SelectionBox.js, interactive/SelectionHelper.js
 

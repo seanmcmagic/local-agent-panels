@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_text  (https://threejs.org/examples/#webgl_geometry_text, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_text  (https://threejs.org/examples/#webgl_geometry_text, MIT, three.js authors)
 // webgl - geometry - text | procedural 3D text
 // Add-ons: loaders/FontLoader.js, geometries/TextGeometry.js, libs/lil-gui.module.min.js
 

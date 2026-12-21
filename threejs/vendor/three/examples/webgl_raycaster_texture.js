@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_raycaster_texture  (https://threejs.org/examples/#webgl_raycaster_texture, MIT, three.js authors)
+// three.js r188 official example: webgl_raycaster_texture  (https://threejs.org/examples/#webgl_raycaster_texture, MIT, three.js authors)
 // raycaster - texture
 // Add-ons: libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/uv_grid_opengl.jpg

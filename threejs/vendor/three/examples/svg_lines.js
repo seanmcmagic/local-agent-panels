@@ -1,4 +1,4 @@
-// three.js r187 official example: svg_lines  (https://threejs.org/examples/#svg_lines, MIT, three.js authors)
+// three.js r188 official example: svg_lines  (https://threejs.org/examples/#svg_lines, MIT, three.js authors)
 // svg - lines
 // Add-ons: renderers/SVGRenderer.js
 

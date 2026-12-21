@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_exporter_draco  (https://threejs.org/examples/#misc_exporter_draco, MIT, three.js authors)
+// three.js r188 official example: misc_exporter_draco  (https://threejs.org/examples/#misc_exporter_draco, MIT, three.js authors)
 // webgl - exporter - draco
 // Add-ons: controls/OrbitControls.js, exporters/DRACOExporter.js, libs/lil-gui.module.min.js
 

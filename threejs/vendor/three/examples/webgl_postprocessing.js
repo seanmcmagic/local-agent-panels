@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing  (https://threejs.org/examples/#webgl_postprocessing, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing  (https://threejs.org/examples/#webgl_postprocessing, MIT, three.js authors)
 // webgl - postprocessing
 // Add-ons: postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/ShaderPass.js, shaders/RGBShiftShader.js, shaders/DotScreenShader.js, postprocessing/OutputPass.js
 

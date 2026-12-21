@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_3dlut  (https://threejs.org/examples/#webgl_postprocessing_3dlut, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_3dlut  (https://threejs.org/examples/#webgl_postprocessing_3dlut, MIT, three.js authors)
 // webgl - 3d luts | 3D LUTs
 // Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/UltraHDRLoader.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/OutputPass.js, postprocessing/LUTPass.js, loaders/LUTCubeLoader.js, loaders/LUT3dlLoader.js, loaders/LUTImageLoader.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, models/gltf/DamagedHelmet/glTF/, luts/${name}.png

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_colors_lookuptable  (https://threejs.org/examples/#webgl_geometry_colors_lookuptable, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_colors_lookuptable  (https://threejs.org/examples/#webgl_geometry_colors_lookuptable, MIT, three.js authors)
 // webgl - lookup table | webgl - lookup table
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, math/Lut.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/json/pressure.json

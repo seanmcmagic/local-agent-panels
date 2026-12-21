@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_nurbs  (https://threejs.org/examples/#webgl_geometry_nurbs, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_nurbs  (https://threejs.org/examples/#webgl_geometry_nurbs, MIT, three.js authors)
 // webgl - geometry - NURBS | NURBS curve and surface example
 // Add-ons: libs/stats.module.js, curves/NURBSCurve.js, curves/NURBSSurface.js, curves/NURBSVolume.js, geometries/ParametricGeometry.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/uv_grid_opengl.jpg

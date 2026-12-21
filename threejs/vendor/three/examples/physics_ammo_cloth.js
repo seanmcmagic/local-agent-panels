@@ -1,4 +1,4 @@
-// three.js r187 official example: physics_ammo_cloth  (https://threejs.org/examples/#physics_ammo_cloth, MIT, three.js authors)
+// three.js r188 official example: physics_ammo_cloth  (https://threejs.org/examples/#physics_ammo_cloth, MIT, three.js authors)
 // Ammo.js softbody cloth demo | Ammo.js physics soft body cloth demoPress Q or A to move the arm.
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/grid.png

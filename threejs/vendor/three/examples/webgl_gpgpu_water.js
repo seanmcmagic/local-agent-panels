@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_gpgpu_water  (https://threejs.org/examples/#webgl_gpgpu_water, MIT, three.js authors)
+// three.js r188 official example: webgl_gpgpu_water  (https://threejs.org/examples/#webgl_gpgpu_water, MIT, three.js authors)
 // webgl - gpgpu - water | webgl gpgpu water
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, misc/GPUComputationRenderer.js, math/SimplexNoise.js, loaders/GLTFLoader.js, loaders/HDRLoader.js, loaders/DRACOLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./textures/equirectangular/, models/gltf/

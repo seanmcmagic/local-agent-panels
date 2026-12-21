@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_cubemap_mipmaps  (https://threejs.org/examples/#webgl_materials_cubemap_mipmaps, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_cubemap_mipmaps  (https://threejs.org/examples/#webgl_materials_cubemap_mipmaps, MIT, three.js authors)
 // webgl - materials - cubemap mipmaps | cubemap customized mipmaps demo.
 // Add-ons: controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/angus/

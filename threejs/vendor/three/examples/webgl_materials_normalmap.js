@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_normalmap  (https://threejs.org/examples/#webgl_materials_normalmap, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_normalmap  (https://threejs.org/examples/#webgl_materials_normalmap, MIT, three.js authors)
 // webgl - materials - normal map [Lee Perry-Smith] | webgl normalmap demo.
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/GLTFLoader.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/ShaderPass.js, shaders/BleachBypassShader.js, shaders/ColorCorrectionShader.js, postprocessing/FXAAPass.js, postprocessing/OutputPass.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/LeePerrySmith/Map-COL.jpg, models/gltf/LeePerrySmith/Map-SPEC.jpg, models/gltf/LeePerrySmith/Infinite-Level_02_Tangent_SmoothUV.jpg, models/gltf/LeePerrySmith/LeePerrySmith.glb

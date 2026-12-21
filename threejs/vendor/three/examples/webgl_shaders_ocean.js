@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shaders_ocean  (https://threejs.org/examples/#webgl_shaders_ocean, MIT, three.js authors)
+// three.js r188 official example: webgl_shaders_ocean  (https://threejs.org/examples/#webgl_shaders_ocean, MIT, three.js authors)
 // webgl - shaders - ocean | webgl ocean
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, objects/Water.js, objects/Sky.js, postprocessing/UnrealBloomPass.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/waternormals.jpg
@@ -86,9 +86,8 @@ function init() {
 
 	const skyUniforms = sky.material.uniforms;
 
-	skyUniforms[ 'turbidity' ].value = 10;
 	skyUniforms[ 'rayleigh' ].value = 2;
-	skyUniforms[ 'mieCoefficient' ].value = 0.005;
+	skyUniforms[ 'mieCoefficient' ].value = 0.025;
 	skyUniforms[ 'mieDirectionalG' ].value = 0.8;
 	skyUniforms[ 'cloudCoverage' ].value = 0.4;
 	skyUniforms[ 'cloudDensity' ].value = 0.5;

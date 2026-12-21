@@ -1,4 +1,4 @@
-// three.js r187 official example: css3d_sprites  (https://threejs.org/examples/#css3d_sprites, MIT, three.js authors)
+// three.js r188 official example: css3d_sprites  (https://threejs.org/examples/#css3d_sprites, MIT, three.js authors)
 // css3d - sprites
 // Add-ons: libs/tween.module.js, controls/TrackballControls.js, renderers/CSS3DRenderer.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/sprite.png

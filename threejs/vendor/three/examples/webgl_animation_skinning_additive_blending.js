@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_animation_skinning_additive_blending  (https://threejs.org/examples/#webgl_animation_skinning_additive_blending, MIT, three.js authors)
+// three.js r188 official example: webgl_animation_skinning_additive_blending  (https://threejs.org/examples/#webgl_animation_skinning_additive_blending, MIT, three.js authors)
 // webgl - additive animation - skinning | Skeletal Additive Animation Blending
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/GLTFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/Xbot.glb

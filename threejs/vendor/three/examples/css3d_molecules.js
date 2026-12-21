@@ -1,4 +1,4 @@
-// three.js r187 official example: css3d_molecules  (https://threejs.org/examples/#css3d_molecules, MIT, three.js authors)
+// three.js r188 official example: css3d_molecules  (https://threejs.org/examples/#css3d_molecules, MIT, three.js authors)
 // css3d - molecules
 // Add-ons: controls/TrackballControls.js, loaders/PDBLoader.js, renderers/CSS3DRenderer.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/sprites/ball.png, models/pdb/

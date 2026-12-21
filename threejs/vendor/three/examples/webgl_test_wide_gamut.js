@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_test_wide_gamut  (https://threejs.org/examples/#webgl_test_wide_gamut, MIT, three.js authors)
+// three.js r188 official example: webgl_test_wide_gamut  (https://threejs.org/examples/#webgl_test_wide_gamut, MIT, three.js authors)
 // webgl - test - wide gamut | wide gamut test
 // Add-ons: math/ColorSpaces.js, capabilities/WebGL.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/wide_gamut/logo_{colorSpace}.png

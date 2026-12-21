@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_volume_cloud  (https://threejs.org/examples/#webgl_volume_cloud, MIT, three.js authors)
+// three.js r188 official example: webgl_volume_cloud  (https://threejs.org/examples/#webgl_volume_cloud, MIT, three.js authors)
 // webgl2 - volume - cloud
 // Add-ons: controls/OrbitControls.js, math/ImprovedNoise.js, libs/lil-gui.module.min.js
 

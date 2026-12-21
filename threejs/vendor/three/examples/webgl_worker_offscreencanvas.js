@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_worker_offscreencanvas  (https://threejs.org/examples/#webgl_worker_offscreencanvas, MIT, three.js authors)
+// three.js r188 official example: webgl_worker_offscreencanvas  (https://threejs.org/examples/#webgl_worker_offscreencanvas, MIT, three.js authors)
 // webgl - worker - offscreen canvas | offscreen canvas (about)
 // Add-ons: offscreen/jank.js, offscreen/scene.js
 

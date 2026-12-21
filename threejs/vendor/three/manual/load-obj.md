@@ -1,6 +1,6 @@
 # Loading a .OBJ File
 
-(three.js r187 manual: https://threejs.org/manual/#en/load-obj, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/load-obj, MIT, three.js authors)
 
 One of the most common things people want to do with three.js
 is to load and display 3D models. A common format is the .OBJ

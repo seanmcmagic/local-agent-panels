@@ -1,4 +1,4 @@
-// three.js r187 official example: physics_rapier_terrain  (https://threejs.org/examples/#physics_rapier_terrain, MIT, three.js authors)
+// three.js r188 official example: physics_rapier_terrain  (https://threejs.org/examples/#physics_rapier_terrain, MIT, three.js authors)
 // Rapier.js terrain heightfield demo | Rapier.js physics terrain heightfield demo
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, physics/RapierPhysics.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/grid.png

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_imagebitmap  (https://threejs.org/examples/#webgl_loader_imagebitmap, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_imagebitmap  (https://threejs.org/examples/#webgl_loader_imagebitmap, MIT, three.js authors)
 // webgl - loader - ImageBitmap | Texture loader using ImageBitmap
 // Add-ons: none
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/planets/earth_atmos_2048.jpg?

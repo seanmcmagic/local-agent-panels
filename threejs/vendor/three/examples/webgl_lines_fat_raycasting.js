@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lines_fat_raycasting  (https://threejs.org/examples/#webgl_lines_fat_raycasting, MIT, three.js authors)
+// three.js r188 official example: webgl_lines_fat_raycasting  (https://threejs.org/examples/#webgl_lines_fat_raycasting, MIT, three.js authors)
 // webgl - lines - fat | fat lines raycasting
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, lines/LineMaterial.js, lines/LineSegments2.js, lines/LineSegmentsGeometry.js, lines/Line2.js, lines/LineGeometry.js
 

@@ -1,6 +1,6 @@
 # Creating a scene
 
-(three.js r187 manual: https://threejs.org/manual/#en/creating-a-scene, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/creating-a-scene, MIT, three.js authors)
 
 The goal of this section is to give a brief introduction to three.js. We will start by setting up a scene, with a spinning cube. A working example is provided at the bottom of the page in case you get stuck and need help.
 

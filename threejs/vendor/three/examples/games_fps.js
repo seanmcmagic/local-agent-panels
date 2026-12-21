@@ -1,4 +1,4 @@
-// three.js r187 official example: games_fps  (https://threejs.org/examples/#games_fps, MIT, three.js authors)
+// three.js r188 official example: games_fps  (https://threejs.org/examples/#games_fps, MIT, three.js authors)
 // misc - octree collisions | Octree threejs demo - basic collisions with static triangle mesh
 // Add-ons: libs/stats.module.js, loaders/GLTFLoader.js, math/Octree.js, helpers/OctreeHelper.js, math/Capsule.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/gltf/

@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_xr_sculpt  (https://threejs.org/examples/#webxr_xr_sculpt, MIT, three.js authors)
+// three.js r188 official example: webxr_xr_sculpt  (https://threejs.org/examples/#webxr_xr_sculpt, MIT, three.js authors)
 // xr - sculpt | xr - sculpt
 // Add-ons: controls/OrbitControls.js, webxr/XRButton.js, webxr/XRControllerModelFactory.js, misc/Sculptor.js
 

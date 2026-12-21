@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_animation_multiple  (https://threejs.org/examples/#webgl_animation_multiple, MIT, three.js authors)
+// three.js r188 official example: webgl_animation_multiple  (https://threejs.org/examples/#webgl_animation_multiple, MIT, three.js authors)
 // Multiple animated skinned meshes | This demo shows the usage of SkeletonUtils.clone() and how to setup a shared skeleton.
 // Add-ons: loaders/GLTFLoader.js, utils/SkeletonUtils.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/Soldier.glb

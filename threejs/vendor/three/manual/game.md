@@ -1,6 +1,6 @@
 # Making a Game
 
-(three.js r187 manual: https://threejs.org/manual/#en/game, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/game, MIT, three.js authors)
 
 Many people want to write games using three.js. This article
 will hopefully give you some ideas on how to start.

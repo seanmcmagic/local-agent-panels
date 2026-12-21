@@ -1,4 +1,4 @@
-// three.js r187 official example: css3d_periodictable  (https://threejs.org/examples/#css3d_periodictable, MIT, three.js authors)
+// three.js r188 official example: css3d_periodictable  (https://threejs.org/examples/#css3d_periodictable, MIT, three.js authors)
 // css3d - periodic table | css3d - periodic table.
 // Add-ons: libs/tween.module.js, controls/TrackballControls.js, renderers/CSS3DRenderer.js
 

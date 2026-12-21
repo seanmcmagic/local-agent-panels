@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_backgrounds  (https://threejs.org/examples/#webgl_postprocessing_backgrounds, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_backgrounds  (https://threejs.org/examples/#webgl_postprocessing_backgrounds, MIT, three.js authors)
 // webgl - postprocessing backgrounds | Backgrounds: ClearPass, TexturePass and CubeTexturePass
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/TexturePass.js, postprocessing/CubeTexturePass.js, postprocessing/ClearPass.js, postprocessing/OutputPass.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/hardwood2_diffuse.jpg, textures/cube/pisa/

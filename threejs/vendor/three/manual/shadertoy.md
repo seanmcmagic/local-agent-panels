@@ -1,6 +1,6 @@
 # Three.js and Shadertoy
 
-(three.js r187 manual: https://threejs.org/manual/#en/shadertoy, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/shadertoy, MIT, three.js authors)
 
 Shadertoy is a famous website hosting amazing shader
 experiments. People often ask how they can use those shaders with Three.js.

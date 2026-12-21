@@ -1,4 +1,4 @@
-// three.js r187 official example: svg_sandbox  (https://threejs.org/examples/#svg_sandbox, MIT, three.js authors)
+// three.js r188 official example: svg_sandbox  (https://threejs.org/examples/#svg_sandbox, MIT, three.js authors)
 // svg - sandbox
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, renderers/SVGRenderer.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/json/QRCode_buffergeometry.json, models/svg/hexagon.svg

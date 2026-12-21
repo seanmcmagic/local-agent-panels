@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_handinput_cubes  (https://threejs.org/examples/#webxr_vr_handinput_cubes, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_handinput_cubes  (https://threejs.org/examples/#webxr_vr_handinput_cubes, MIT, three.js authors)
 // vr - handinput - cubes
 // Add-ons: controls/OrbitControls.js, webxr/VRButton.js, webxr/XRControllerModelFactory.js, webxr/XRHandModelFactory.js
 

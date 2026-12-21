@@ -2,12 +2,13 @@
 // URL parameters (all optional): base, model, thinking=1, rounds, vision=auto|on|off,
 // job=<id> (headless harness run, see harness/run.mjs), mock=1 (static demo transcript).
 
-import { createViewport } from './viewport.js';
-import { buildTools, sceneSummary, runScripts } from './tools.js';
+import { createViewport, wantsWebGPU } from './viewport.js';
+import { buildTools, sceneSummary, runScripts, syncSculta, grammarApplied, attachDeck } from './tools.js';
 import { Agent, buildSystem } from './agent.js';
 import { ALL_MODES, modeById, decideMode, modeInstructions } from './modes.js';
 import { createAttachments } from './attachments.js';
 import { parsePlan } from './plan.js';
+import { assetTools, ASSET_RULE } from './assets.js';
 import { syncCharacter, characterInstructions, isCharacterRequest, characterRunTags, takePendingPicture, recordPictureBuild, useReference, shrinkPicture } from './character.js';
 import { createPicker, setBuiltin } from './picker.js';
 import { createTestPrompts } from './testprompts.js';
@@ -77,9 +78,20 @@ for ( const level of [ 'error', 'warn' ] ) {
 window.addEventListener( 'error', ( e ) => consoleLines.push( '[error] ' + ( e.message || e ) ) );
 window.addEventListener( 'unhandledrejection', ( e ) => consoleLines.push( '[error] ' + ( e.reason?.message || e.reason ) ) );
 
-const vp = createViewport( $( 'view' ) );
+// ?renderer=webgpu (spike): three.js's WebGPU renderer from the same vendored r188. Everything else is unchanged.
+let gpu = null, gpuRenderer = null;
+if ( wantsWebGPU( saved.webgpu === true && ! params.has( 'job' ) && ! params.has( 'mock' ) ) ) { // harness and demo runs stay on WebGL unless the URL asks
+
+	try { gpu = await import( 'three/webgpu' ); gpuRenderer = new gpu.WebGPURenderer( { antialias: true } ); await gpuRenderer.init(); }
+	catch ( e ) { console.error( 'WebGPU renderer could not start, using WebGL: ' + ( e.message || e ) ); gpu = gpuRenderer = null; }
+
+}
+
+const vp = createViewport( $( 'view' ), { gpu, gpuRenderer } );
+vp.gpu = gpu; // null in WebGL mode
 const toolOpts = { consoleLines }; // lookWidth / lookHeight are set when the model server reads slowly (ui.readSpeed below)
 const tools = buildTools( vp, toolOpts );
+tools.push( ...assetTools( vp, { game: () => attachDeck( vp ) } ) ); // search_assets, add_asset, play_animation, play_sound (js/assets.js)
 let skillList = [];
 let coreText = null;
 const coreReady = fetch( '/shared/agent-core/prompts.json' ).then( ( r ) => r.json() ).then( ( t ) => { coreText = t; } ).catch( () => {} );
@@ -297,6 +309,7 @@ function refreshChip() {
 // ------------------------------------------------------------------- agent
 
 // The three.js names for the helpers the shared placement rule speaks of (js/placement.js, guide "placement").
+const DECK_RULE = 'Sounds and particles in run_js are ready, never write your own: game.sfx.play("coin"), game.burst("sparks", position), game.trail(object); guides sfx, vfx-bursts.';
 const PLACE_HELPERS = 'Placement helpers in run_js: game.placeOn(obj, [x, z] or surface), game.stack(top, bottom), game.beside(obj, target, { side, gap, on }), game.scatter(make, { count, area, only, avoid }), game.tagSurface(obj, type). Ready-made blocks at real sizes, to use before building your own: game.kit.house / tree / terrace / road / dock / boat / fence / lampPost / bench / well ({ at: [x, z] }), guide: kit; worked examples: guides example-harbour-village, example-campsite, example-market-square. look returns a "placement" list; look with fix_placement: true fixes floating and sunk objects. Guide: placement.';
 
 const undoStack = [];
@@ -305,7 +318,7 @@ let chatMode = null; // game mode of this chat: null = not decided yet; 'scene',
 const agent = new Agent( {
 	tools,
 	settings: () => settings,
-	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.plan_rule, coreText?.place_rule, coreText?.place_rule && PLACE_HELPERS, coreText?.layout_rule, coreText?.split_rule, modeInstructions( chatMode ), characterInstructions( chatMode ) ].filter( Boolean ).join( '\n' ) ),
+	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.plan_rule, coreText?.place_rule, coreText?.place_rule && PLACE_HELPERS, coreText?.layout_rule, coreText?.split_rule, ASSET_RULE, DECK_RULE, modeInstructions( chatMode ), characterInstructions( chatMode ) ].filter( Boolean ).join( '\n' ) ),
 	vp,
 	ui: {
 		user: ( t ) => ( t ? addBubble( 'user', t ) : null ), // empty: the bubble is already there (mode card)
@@ -323,6 +336,24 @@ const agent = new Agent( {
 		turnEnd: ( run ) => { saveRun( run, true ).then( ( saved ) => { showFollowups( run, saved ); reportFindings( run, saved ); } ); },
 	},
 } );
+// Sculta (optional, sculta.mjs): make_prop and its guide exist only when the server found the program. When the model
+// server applies grammars, make_prop also takes a plain brief (checked once per server address and model).
+let scultaOn = false, grammarFor = null, grammarOk = false;
+async function refreshSculta( { probeGrammar = false } = {} ) {
+
+	const st = await fetch( '/api/sculta' ).then( ( r ) => r.json() ).catch( () => ( { available: false } ) );
+	if ( st.available && probeGrammar && grammarFor !== settings.base + '|' + settings.model ) { grammarFor = settings.base + '|' + settings.model; grammarOk = await grammarApplied( settings.base, settings.model ); }
+	const was = scultaOn;
+	scultaOn = syncSculta( st.available, { tools, agent, vp, settings: () => settings, grammar: grammarOk } );
+	if ( was !== scultaOn ) await fetch( '/api/skills' ).then( ( r ) => r.json() ).then( ( d ) => { skillList = d.skills || []; } ).catch( () => {} );
+	const note = $( 'scultaNote' );
+	if ( note ) note.textContent = st.available ? `Found: Sculta ${ st.version }. The model can use make_prop.` : ( st.error || 'Not found. Optional: without it nothing changes.' );
+	if ( $( 'scultaPath' ) && document.activeElement !== $( 'scultaPath' ) ) $( 'scultaPath' ).value = st.saved || '';
+	return st;
+
+}
+
+refreshSculta();
 agent.runTags = () => ( chatMode === 'character' ? characterRunTags() : {} ); // mature runs are not shareable; picture builds keep their reference
 coreReady.then( () => { agent.coreText = coreText; } );
 
@@ -334,6 +365,7 @@ async function probe() {
 		const s = await agent.probe();
 		online = true;
 		setStatus( 'connected', 'connected' );
+		refreshSculta( { probeGrammar: true } );
 		$( 'serverNote' ).textContent = `${ s.model } · context ${ s.ctx || '?' } · images ${ s.vision === null ? 'unknown' : s.vision ? 'yes' : 'no' }`;
 
 	} catch ( e ) {
@@ -965,6 +997,7 @@ function buildSettings( rebuildPresets = false ) {
 	$( 'effects' ).checked = !! settings.effects;
 	$( 'modelFollowups' ).checked = settings.modelFollowups !== false;
 	$( 'saveRuns' ).checked = settings.saveRuns !== false;
+	$( 'webgpu' ).checked = settings.webgpu === true;
 	$( 'label' ).value = settings.label || '';
 	const sel = $( 'ctxPreset' );
 	if ( rebuildPresets || ! sel.options.length ) {
@@ -992,7 +1025,13 @@ $( 'thinking' ).onchange = () => { settings.thinking = $( 'thinking' ).checked; 
 $( 'rounds' ).onchange = () => { settings.rounds = Math.max( 1, + $( 'rounds' ).value || 30 ); persist(); };
 $( 'vision' ).onchange = () => { settings.vision = $( 'vision' ).checked ? 'auto' : 'off'; persist(); };
 $( 'modelFollowups' ).onchange = () => { settings.modelFollowups = $( 'modelFollowups' ).checked; persist(); };
+// Asset folders (assets.mjs): the user's own models, animation downloads and sound libraries, one folder per line.
+const showAssetFolders = () => fetch( '/api/assets' ).then( ( r ) => r.json() ).then( ( s ) => { if ( document.activeElement !== $( 'assetFolders' ) ) $( 'assetFolders' ).value = ( s.saved || [] ).join( '\n' ); $( 'assetNote' ).textContent = `${ s.folders } folder${ s.folders === 1 ? '' : 's' } searched${ s.online ? ', plus free online libraries' : '' }.`; } ).catch( () => {} );
+showAssetFolders();
+$( 'assetFolders' ).onchange = () => fetch( '/api/assets/folders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { folders: $( 'assetFolders' ).value.split( /\r?\n/ ) } ) } ).then( ( r ) => r.json() ).then( ( r ) => showAssetFolders().then( () => { if ( r.not_found ) $( 'assetNote' ).textContent += ` ${ r.not_found } not found.`; } ) ).catch( () => {} );
+$( 'scultaPath' ).onchange = async () => { await fetch( '/api/sculta/path', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { path: $( 'scultaPath' ).value.trim() } ) } ).then( ( r ) => r.json() ).then( ( r ) => { if ( r.error ) $( 'scultaNote' ).textContent = r.error; else refreshSculta(); } ).catch( () => {} ); };
 $( 'saveRuns' ).onchange = () => { settings.saveRuns = $( 'saveRuns' ).checked; persist(); };
+$( 'webgpu' ).onchange = () => { settings.webgpu = $( 'webgpu' ).checked; persist(); };
 $( 'effects' ).onchange = () => { settings.effects = $( 'effects' ).checked; settings.stepDelay = settings.effects ? 250 : 0; applyEffects(); persist(); };
 $( 'ctxPreset' ).onchange = () => { settings.contextPreset = $( 'ctxPreset' ).value; settings.contextChosen = true; persist(); buildSettings(); };
 $( 'label' ).onchange = () => { settings.label = $( 'label' ).value.trim(); persist(); refreshChip(); if ( log.querySelector( '.empty' ) ) showEmpty(); };
@@ -1061,7 +1100,7 @@ setInterval( () => {
 
 	renderPlan(); // also after undo, /continue or a new chat
 	const n = sceneSummary( vp, 0 ).count;
-	$( 'hud' ).textContent = `${ n } object${ n === 1 ? '' : 's' } · three.js r${ vp.THREE.REVISION }${ panelVersion ? ' · panel ' + panelVersion : '' }`;
+	$( 'hud' ).textContent = `${ n } object${ n === 1 ? '' : 's' } · three.js r${ vp.THREE.REVISION }${ vp.gpu ? ' · WebGPU (experimental)' : '' }${ panelVersion ? ' · panel ' + panelVersion : '' }`;
 
 }, 500 );
 
@@ -1102,7 +1141,7 @@ function exportRun() {
 
 const testPrompts = createTestPrompts( { view: $( 'view' ), agent, vp, settings, setMode, newChat, getMode: () => chatMode, sceneCount: () => sceneSummary( vp, 0 ).count,
 	onRunStart: () => testPrompts.show( false ) } ); // watch the build in the viewport; come back to Test prompts for the numbers
-window.panel = { testPrompts, attachments, settings, setMode, agent, vp, tools, run: ( t ) => agent.run( t ), probe, export: exportRun, undo, skills: () => skillList, system: () => buildSystem( skillList ) };
+window.panel = { refreshSculta, testPrompts, attachments, settings, setMode, agent, vp, tools, run: ( t ) => agent.run( t ), probe, export: exportRun, undo, skills: () => skillList, system: () => buildSystem( skillList ) };
 
 buildSettings();
 refreshChip();

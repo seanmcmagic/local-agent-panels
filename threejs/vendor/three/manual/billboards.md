@@ -1,6 +1,6 @@
 # Billboards
 
-(three.js r187 manual: https://threejs.org/manual/#en/billboards, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/billboards, MIT, three.js authors)
 
 In a previous article we used a CanvasTexture
 to make labels / badges on characters. Sometimes we'd like to make labels or

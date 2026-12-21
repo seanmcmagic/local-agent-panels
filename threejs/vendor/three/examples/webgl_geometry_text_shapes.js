@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_text_shapes  (https://threejs.org/examples/#webgl_geometry_text_shapes, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_text_shapes  (https://threejs.org/examples/#webgl_geometry_text_shapes, MIT, three.js authors)
 // webgl - simple text from json | webgl - simple text from json fonts
 // Add-ons: controls/OrbitControls.js, loaders/FontLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): fonts/helvetiker_regular.typeface.json

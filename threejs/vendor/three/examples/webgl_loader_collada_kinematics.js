@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_collada_kinematics  (https://threejs.org/examples/#webgl_loader_collada_kinematics, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_collada_kinematics  (https://threejs.org/examples/#webgl_loader_collada_kinematics, MIT, three.js authors)
 // webgl - collada - kinematics | collada loader - kinematics
 // Add-ons: libs/stats.module.js, libs/tween.module.js, loaders/ColladaLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/collada/abb_irb52_7_120.dae

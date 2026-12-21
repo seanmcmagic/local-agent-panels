@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_gltf_animation_pointer  (https://threejs.org/examples/#webgl_loader_gltf_animation_pointer, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_gltf_animation_pointer  (https://threejs.org/examples/#webgl_loader_gltf_animation_pointer, MIT, three.js authors)
 // webgl - animation - keyframes | + KHR_animation_pointer using @needle-tools/three-animation-pointer
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, environments/RoomEnvironment.js, loaders/GLTFLoader.js, loaders/DRACOLoader.js, loaders/KTX2Loader.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_spline_editor  (https://threejs.org/examples/#webgl_geometry_spline_editor, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_spline_editor  (https://threejs.org/examples/#webgl_geometry_spline_editor, MIT, three.js authors)
 // webgl - geometry - catmull spline editor | geometry - catmull spline editor
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, controls/TransformControls.js
 

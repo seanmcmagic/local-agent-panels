@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_terrain_raycast  (https://threejs.org/examples/#webgl_geometry_terrain_raycast, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_terrain_raycast  (https://threejs.org/examples/#webgl_geometry_terrain_raycast, MIT, three.js authors)
 // webgl - geometry - terrain | webgl terrain raycasting demo
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, math/ImprovedNoise.js
 

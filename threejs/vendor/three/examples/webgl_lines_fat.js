@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lines_fat  (https://threejs.org/examples/#webgl_lines_fat, MIT, three.js authors)
+// three.js r188 official example: webgl_lines_fat  (https://threejs.org/examples/#webgl_lines_fat, MIT, three.js authors)
 // webgl - lines - fat | fat lines
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, lines/Line2.js, lines/LineMaterial.js, lines/LineGeometry.js, utils/GeometryUtils.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: css3d_youtube  (https://threejs.org/examples/#css3d_youtube, MIT, three.js authors)
+// three.js r188 official example: css3d_youtube  (https://threejs.org/examples/#css3d_youtube, MIT, three.js authors)
 // css3d - youtube
 // Add-ons: controls/TrackballControls.js, renderers/CSS3DRenderer.js
 

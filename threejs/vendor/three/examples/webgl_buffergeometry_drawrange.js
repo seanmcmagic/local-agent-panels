@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_drawrange  (https://threejs.org/examples/#webgl_buffergeometry_drawrange, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_drawrange  (https://threejs.org/examples/#webgl_buffergeometry_drawrange, MIT, three.js authors)
 // webgl - buffergeometry - lines drawrange | webgl - buffergeometry drawrange
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js
 

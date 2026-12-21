@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_texture_anisotropy  (https://threejs.org/examples/#webgl_materials_texture_anisotropy, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_texture_anisotropy  (https://threejs.org/examples/#webgl_materials_texture_anisotropy, MIT, three.js authors)
 // webgl - materials - anisotropic texture filtering | anisotropic texture filtering example
 // Add-ons: libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/crate.gif

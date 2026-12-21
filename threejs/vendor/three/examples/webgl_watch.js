@@ -1,6 +1,6 @@
-// three.js r187 official example: webgl_watch  (https://threejs.org/examples/#webgl_watch, MIT, three.js authors)
+// three.js r188 official example: webgl_watch  (https://threejs.org/examples/#webgl_watch, MIT, three.js authors)
 // webgl - watch | Rolex + aomap - 1200 ko
-// Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/HDRLoader.js, loaders/DRACOLoader.js, libs/lil-gui.module.min.js, postprocessing/UnrealBloomPass.js, postprocessing/TAARenderPass.js
+// Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/HDRLoader.js, loaders/DRACOLoader.js, libs/lil-gui.module.min.js, postprocessing/UnrealBloomPass.js, postprocessing/SSAARenderPass.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, models/gltf/
 
 import * as THREE from 'three';
@@ -14,10 +14,10 @@ import { DRACOLoader, DRACO_GLTF_CONFIG } from 'three/addons/loaders/DRACOLoader
 import { GUI } from 'three/addons/libs/lil-gui.module.min.js';
 
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
-import { TAARenderPass } from 'three/addons/postprocessing/TAARenderPass.js';
+import { SSAARenderPass } from 'three/addons/postprocessing/SSAARenderPass.js';
 
 let camera, scene, renderer;
-let gui, dirLight, pointLight, controls, bloomPass, taaPass;
+let gui, dirLight, pointLight, controls, bloomPass, ssaaPass;
 let ready = false;
 
 const meshes = {};
@@ -54,8 +54,8 @@ function init() {
 	renderer.shadowMap.enabled = true;
 	container.appendChild( renderer.domElement );
 
-	taaPass = new TAARenderPass( scene, camera );
-	taaPass.sampleLevel = 2;
+	ssaaPass = new SSAARenderPass( scene, camera );
+	ssaaPass.sampleLevel = 2;
 
 	bloomPass = new UnrealBloomPass( new THREE.Vector2( window.innerWidth, window.innerHeight ), 1.5, 0.4, 0.85 );
 	bloomPass.threshold = setting.threshold;
@@ -197,7 +197,7 @@ function postProcess( b ) {
 
 	if ( b ) {
 
-		renderer.setEffects( [ taaPass, bloomPass ] );
+		renderer.setEffects( [ ssaaPass, bloomPass ] );
 
 	} else {
 

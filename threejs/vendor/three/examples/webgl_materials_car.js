@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_car  (https://threejs.org/examples/#webgl_materials_car, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_car  (https://threejs.org/examples/#webgl_materials_car, MIT, three.js authors)
 // webgl - materials - car | car materials
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/DRACOLoader.js, loaders/HDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/venice_sunset_1k.hdr, models/gltf/ferrari_ao.png, models/gltf/ferrari.glb

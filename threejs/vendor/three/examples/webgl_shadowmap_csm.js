@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shadowmap_csm  (https://threejs.org/examples/#webgl_shadowmap_csm, MIT, three.js authors)
+// three.js r188 official example: webgl_shadowmap_csm  (https://threejs.org/examples/#webgl_shadowmap_csm, MIT, three.js authors)
 // webgl - cascaded shadow maps | webgl - cascaded shadow maps
 // Add-ons: controls/OrbitControls.js, libs/lil-gui.module.min.js, csm/CSM.js, csm/CSMHelper.js
 

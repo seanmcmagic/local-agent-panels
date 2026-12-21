@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shadowmesh  (https://threejs.org/examples/#webgl_shadowmesh, MIT, three.js authors)
+// three.js r188 official example: webgl_shadowmesh  (https://threejs.org/examples/#webgl_shadowmesh, MIT, three.js authors)
 // webgl - ShadowMesh | shadow mesh
 // Add-ons: objects/ShadowMesh.js
 

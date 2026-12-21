@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_extrude_shapes  (https://threejs.org/examples/#webgl_geometry_extrude_shapes, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_extrude_shapes  (https://threejs.org/examples/#webgl_geometry_extrude_shapes, MIT, three.js authors)
 // webgl - geometry - extrude shapes | webgl - geometry extrude shapes
 // Add-ons: controls/TrackballControls.js
 

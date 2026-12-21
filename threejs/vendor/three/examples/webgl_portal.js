@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_portal  (https://threejs.org/examples/#webgl_portal, MIT, three.js authors)
+// three.js r188 official example: webgl_portal  (https://threejs.org/examples/#webgl_portal, MIT, three.js authors)
 // webgl - portal | portal
 // Add-ons: utils/CameraUtils.js, controls/OrbitControls.js
 

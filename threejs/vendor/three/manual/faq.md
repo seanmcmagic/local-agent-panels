@@ -1,6 +1,6 @@
 # FAQ
 
-(three.js r187 manual: https://threejs.org/manual/#en/faq, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/faq, MIT, three.js authors)
 
 ### Which 3D model format is best supported?
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_custom_attributes_points  (https://threejs.org/examples/#webgl_custom_attributes_points, MIT, three.js authors)
+// three.js r188 official example: webgl_custom_attributes_points  (https://threejs.org/examples/#webgl_custom_attributes_points, MIT, three.js authors)
 // webgl - custom attributes [particles] | custom attributes example - particles
 // Add-ons: libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/sprites/spark1.png

@@ -7,7 +7,7 @@
 //   import Stats from 'three/addons/libs/stats.module.js';  ->  const { default: Stats } = await game.addon( ... );
 //   await import( 'three/addons/...' )                       ->  await game.addon( ... )
 // In the panel game.addon() is a dynamic import through the page's import map (vendor/three/addons/, every WebGL
-// add-on of r187). The exporter reads the same specifiers to embed only the add-ons a game uses (addonSpecs()).
+// add-on of r188). The exporter reads the same specifiers to embed only the add-ons a game uses (addonSpecs()).
 
 export const RAPIER_URL = 'https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs'; // what three's RapierPhysics.js imports; the import map points it at vendor/rapier/
 export const FONTS = [ 'helvetiker_regular', 'helvetiker_bold', 'optimer_regular', 'optimer_bold', 'gentilis_regular', 'gentilis_bold',
@@ -50,11 +50,29 @@ export function normalizeSpec( spec ) {
 	s = s.replace( /^three\/(examples\/jsm|addons)\//, '' ).replace( /^(\.{1,2}\/)*(addons|jsm)\//, '' ).replace( /^\/+/, '' );
 	if ( ! /\.js$/.test( s ) ) s += '.js';
 	if ( s.includes( '..' ) ) throw new Error( `bad add-on path "${ spec }"` );
+	const gone = REMOVED_R188[ s.split( '/' ).pop().replace( /\.js$/, '' ) ];
+	if ( gone ) throw new Error( `"${ s }" was removed from three.js in r188. ${ gone }` );
 	return { kind: 'addon', path: s };
 
 }
 
 /** Every add-on path, font and engine a block of (already rewritten) script code asks for. */
+// Add-ons three.js r188 removed, and what to use now (older tutorials and model habits still ask for them).
+const AO_GONE = 'Screen-space ambient occlusion now needs the WebGPU renderer, which this panel does not use. Use real shadows (castShadow / receiveShadow) or a dark radial-gradient plane under the object.';
+export const REMOVED_R188 = {
+	GTAOPass: AO_GONE, SSAOPass: AO_GONE, SAOPass: AO_GONE,
+	SSRPass: 'For reflections use three/addons/objects/Reflector.js (a mirror plane) or Water.js.',
+	ReflectorForSSRPass: 'Use three/addons/objects/Reflector.js.',
+	TAARenderPass: 'Use three/addons/postprocessing/SSAARenderPass.js or SMAAPass.js.',
+	GammaCorrectionShader: 'End the composer with three/addons/postprocessing/OutputPass.js instead.',
+	ACESFilmicToneMappingShader: 'Set renderer.toneMapping = THREE.ACESFilmicToneMapping and end the composer with OutputPass.',
+	SavePass: 'Render to a THREE.WebGLRenderTarget yourself, or use AfterimagePass for trails.',
+	Water2: 'Use three/addons/objects/Water.js.',
+	Refractor: 'Use a MeshPhysicalMaterial with transmission for glass and water you can see through.',
+	ProgressiveLightMap: 'Use ordinary lights and shadows.',
+	SubsurfaceScatteringShader: 'Use MeshPhysicalMaterial (sheen, transmission, thickness) for skin and wax looks.',
+};
+
 export function addonSpecs( code ) {
 
 	const out = { addons: new Set(), fonts: new Set(), rapier: false, physics: false };
@@ -117,7 +135,7 @@ export const WATER_NORMALS_SRC = `( THREE, size = 256 ) => {
 /** Objects whose state does not survive scene.toJSON(): render targets, onBeforeRender mirrors, flares. Scripts rebuild them. */
 export function isRuntimeObject( o ) {
 
-	return !! ( o.userData?.runtime || o.isWater || o.isSky || o.isReflector || o.isRefractor || o.isLensflare || o.isReflectorForSSRPass );
+	return !! ( o.userData?.runtime || o.isWater || o.isSky || o.isReflector || o.isLensflare );
 
 }
 
@@ -125,7 +143,7 @@ export function isRuntimeObject( o ) {
  * Give a script's `game` object the add-on helpers. The panel and exported games pass their own loaders:
  *   importAddon( 'objects/Sky.js' ) -> module,  importRapier() -> RAPIER (not yet initialised),
  *   fontJSON( 'helvetiker_bold' ) -> parsed typeface JSON,  state: an object holding { composer, phys }.
- * game.addon( spec )       any r187 WebGL add-on ('three/addons/objects/Sky.js'), 'three', or 'rapier'
+ * game.addon( spec )       any r188 WebGL add-on ('three/addons/objects/Sky.js'), 'three', or 'rapier'
  * game.font( name )        a Font for TextGeometry (helvetiker, optimer, gentilis, droid_sans, ... ; regular or bold)
  * game.physics()           the Rapier world helper (js/physics.js), one per scene
  * game.composer = c        draw through an EffectComposer (post-processing) instead of renderer.render

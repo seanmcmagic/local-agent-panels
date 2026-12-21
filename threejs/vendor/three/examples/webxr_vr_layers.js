@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_layers  (https://threejs.org/examples/#webxr_vr_layers, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_layers  (https://threejs.org/examples/#webxr_vr_layers, MIT, three.js authors)
 // vr - layers | media and projection layers
 // Add-ons: libs/lil-gui.module.min.js, interactive/HTMLMesh.js, interactive/InteractiveGroup.js, webxr/VRButton.js, webxr/XRControllerModelFactory.js, webxr/XRHandModelFactory.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/fbx/, textures/snellen.png, textures/MaryOculus.webm

@@ -1,6 +1,6 @@
 # How to use Post Processing
 
-(three.js r187 manual: https://threejs.org/manual/#en/how-to-use-post-processing, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/how-to-use-post-processing, MIT, three.js authors)
 
 Many three.js applications render their 3D objects directly to the screen. Sometimes, however, you want to apply one or more graphical
 effects like Depth-Of-Field, Bloom, Film Grain or various types of Anti-aliasing. Post-processing is a widely used approach
@@ -65,6 +65,10 @@ Check out this [link:https://threejs.org/examples/webgl_postprocessing_glitch li
 
 You can use a wide range of pre-defined post-processing passes provided by the engine. They are located in the
 [link:https://github.com/mrdoob/three.js/tree/dev/examples/jsm/postprocessing postprocessing] directory.
+
+For screen-space effects such as ambient occlusion (GTAO and SSAO), use `WebGPURenderer` (which automatically falls back to WebGL 2)
+with `RenderPipeline` instead. See the Post-Processing with WebGPURenderer guide
+and the [link:https://threejs.org/examples/webgpu_postprocessing_ao.html WebGPU ambient occlusion example].
 
 ### Custom Passes
 

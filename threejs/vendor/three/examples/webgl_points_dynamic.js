@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_points_dynamic  (https://threejs.org/examples/#webgl_points_dynamic, MIT, three.js authors)
+// three.js r188 official example: webgl_points_dynamic  (https://threejs.org/examples/#webgl_points_dynamic, MIT, three.js authors)
 // webgl - particles - dynamic - postprocessing | webgl dynamic particles + postprocessing
 // Add-ons: libs/stats.module.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/ShaderPass.js, postprocessing/BloomPass.js, postprocessing/FilmPass.js, shaders/FocusShader.js, loaders/OBJLoader.js, postprocessing/OutputPass.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/obj/male02/male02.obj, models/obj/female02/female02.obj

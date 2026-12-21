@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shadow_contact  (https://threejs.org/examples/#webgl_shadow_contact, MIT, three.js authors)
+// three.js r188 official example: webgl_shadow_contact  (https://threejs.org/examples/#webgl_shadow_contact, MIT, three.js authors)
 // webgl - contact shadows
 // Add-ons: controls/OrbitControls.js, libs/stats.module.js, libs/lil-gui.module.min.js, shaders/HorizontalBlurShader.js, shaders/VerticalBlurShader.js
 

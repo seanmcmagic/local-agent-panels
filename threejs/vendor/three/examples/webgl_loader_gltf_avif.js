@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_gltf_avif  (https://threejs.org/examples/#webgl_loader_gltf_avif, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_gltf_avif  (https://threejs.org/examples/#webgl_loader_gltf_avif, MIT, three.js authors)
 // webgl - GLTFloader + EXT_texture_avif | GLTFLoader +
 // Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/DRACOLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/AVIFTest/

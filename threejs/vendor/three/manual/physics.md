@@ -1,6 +1,6 @@
 # Physics
 
-(three.js r187 manual: https://threejs.org/manual/#en/physics, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/physics, MIT, three.js authors)
 
 Physics engines allow you to simulate physical phenomena like gravity, collisions, and forces within
 your 3D capabilities. In a typical three.js scene, objects are moved by directly modifying their

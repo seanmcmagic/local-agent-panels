@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_amf  (https://threejs.org/examples/#webgl_loader_amf, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_amf  (https://threejs.org/examples/#webgl_loader_amf, MIT, three.js authors)
 // webgl - AMF | AMF loader
 // Add-ons: controls/OrbitControls.js, loaders/AMFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/amf/rook.amf

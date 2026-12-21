@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_displacementmap  (https://threejs.org/examples/#webgl_materials_displacementmap, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_displacementmap  (https://threejs.org/examples/#webgl_materials_displacementmap, MIT, three.js authors)
 // webgl - materials - displacement map | (normal + ao + displacement + environment) map demo.
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/OBJLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/SwedishRoyalCastle/, models/obj/ninja/normal.png, models/obj/ninja/ao.jpg, models/obj/ninja/displacement.jpg, models/obj/ninja/ninjaHead_Low.obj
@@ -17,7 +17,7 @@ let camera, scene, renderer, controls;
 const settings = {
 	metalness: 1.0,
 	roughness: 0.4,
-	ambientIntensity: 0.2,
+	ambientIntensity: 0,
 	aoMapIntensity: 1.0,
 	envMapIntensity: 1.0,
 	displacementScale: 2.436143, // from original model

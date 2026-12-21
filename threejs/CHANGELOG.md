@@ -1,5 +1,61 @@
 # Changelog
 
+## 0.2.2 (2026-12-21)
+
+- **WebGPU renderer, experimental and off by default:** open the panel with `?renderer=webgpu` to draw with
+  three.js's WebGPU renderer from the same r188 (its build files and 145 WebGPU add-ons are now shipped). Standard
+  materials, the kit, `look`, placement, `add_asset` and `play_animation` work. Not working there: EffectComposer
+  post effects, `Sky`, `Water` and anything else built on ShaderMaterial; exported games stay WebGL; guides and
+  tools do not know about it yet.
+- **Showcase:** `showcase/neon-club.html` is one hand-built scene that runs on both renderers
+  (`?renderer=webgl` or `webgpu`) to compare them: reflections on a wet floor, light shafts, bloom, lens colour
+  fringing and grain, and a crowd of 60 dancers drawn from three skeletons. It needs dance clips in the models
+  folder (named at the top of the file).
+- **three.js r188** (0.188.0) replaces r187: core, 302 WebGL add-ons, 357 official examples, the manual and 757
+  docs pages. No panel code needed changing to run on it.
+- **Metals are no longer black without an environment map.** In r188 a `HemisphereLight` or `AmbientLight` also
+  reflects on standard and physical materials, so a gold or steel object lit by plain lights now looks like metal.
+  Scenes that use an environment map together with a hemisphere or ambient fill get slightly brighter.
+- **Removed by three.js in r188:** `GTAOPass`, `SSAOPass`, `SAOPass`, `SSRPass`, `TAARenderPass`, `SavePass`,
+  `Water2`, `Refractor`, `ProgressiveLightMap`, `GammaCorrectionShader` and 13 other shader files. Screen-space
+  ambient occlusion now exists only for the WebGPU renderer, which this panel does not use. A script that asks
+  for one of them gets a message naming the replacement. `LightProbe` is deprecated and lights nothing.
+- **Guides corrected for r188:** `post-effects`, `addons`, `why-invisible`, and the lighting and post-processing
+  guides of the three.js reference pack.
+- **Sky:** the `sky-and-water` guide names the cloud and sun-size settings of the r188 `Sky`.
+- **New add-ons from r188:** `misc/LoadingScreen.js`, `math/Halton.js`.
+- **Instant sounds and particles:** `play_sound` now also takes 15 built-in sounds by name (coin, jump, hit,
+  explode, win ...), made on the spot by ZzFX (MIT, in `vendor/zzfx`); scripts call `game.sfx.play("coin")`.
+  `game.burst("sparks", position)` and `game.trail(object)` make particles that clean themselves up. All three
+  also work in an exported game.
+- **Two new tools:** `scene_diff` (what changed since the last check, much shorter than the full scene list) and
+  `perf_check` (frames per second, draw calls, triangles, heaviest objects).
+- **Clearer feedback:** `look` names objects that are in the scene but not in the picture and says why (hidden,
+  zero size, see-through, too small). `read_console` adds one "fix:" line per kind of error.
+- **Five short guides** loaded by name: `sfx`, `vfx-bursts`, `errors`, `why-invisible`, `many-things`. They
+  share one names-only line in the prompt.
+- **Asset library:** four new tools. `search_assets` finds models, characters, motion clips, sounds, skies and
+  textures in your own folders (Settings: "Asset folders") and in free online libraries: Poly Haven (CC0), the
+  CMU, 100STYLE and Parkour motion-capture sets, and SFXMint sounds (CC0, AI-generated). `add_asset` places one,
+  `play_animation` plays clips on a character, `play_sound` plays a sound. Nothing is bundled; online assets are
+  fetched one at a time; credits that are owed go into `exports/CREDITS.txt` by themselves.
+- **Characters that animate properly:** one body with many clips, blending between clips, looping walks played on
+  the spot with the character moved at the clip's own speed, files in centimetres brought to metres. Clips made
+  for a different skeleton are not offered, and the model is told why instead of twisting the character.
+- **Fixed:** models compressed with meshopt (many free model and motion sets) now load. `run_js` no longer takes
+  hand-written model loaders or AnimationMixer code and points to the tools instead.
+- **Optional Sculta props:** if you have installed Sculta (a separate modelling program, GPL-3.0-or-later, not
+  part of this panel: https://github.com/wrong-nebula/sculta), the model gets one more tool, `make_prop`, and one
+  guide, `sculta-props`, for curved, hollow and cut shapes (boat hulls, lamps, furniture, mugs). The panel finds
+  `sculta` on your PATH, or you give its path in Settings or `SCULTA_PATH`. The prop arrives as one named group,
+  upright, in metres, standing on its base, so the placement helpers work on it. Sculta's error messages go back
+  to the model unchanged, with a plain hint. Without Sculta nothing changes: no tool, no guide, no extra text.
+- **Character mode uses Humanoit's own workflows:** eleven short guides adapted from Humanoit's assistant skills
+  (wizard, fitting, body, face, hair, clothing, hands, feet, smoothing, stylization, anime), loaded on demand, with
+  Humanoit's order of parts and its look, compare, adjust review after each part. A Humanoit folder on your computer
+  adds the matching parts of its installed skills. New read-only `character_measure` tool. The adult-only rules,
+  the mature-mode gate and the tool allowlist are otherwise unchanged.
+
 ## 0.2.1 (2026-12-20)
 
 - **Character mode is easy to find:** a Character button beside the Viewport and Test prompts tabs, and a

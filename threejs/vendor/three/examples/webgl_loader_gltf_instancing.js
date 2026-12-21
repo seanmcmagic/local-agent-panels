@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_gltf_instancing  (https://threejs.org/examples/#webgl_loader_gltf_instancing, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_gltf_instancing  (https://threejs.org/examples/#webgl_loader_gltf_instancing, MIT, three.js authors)
 // webgl - GLTFloader + Instancing | GLTFLoader + EXT_mesh_gpu_instancing
 // Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/UltraHDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, models/gltf/DamagedHelmet/glTF-instancing/

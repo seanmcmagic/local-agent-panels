@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_gpgpu_birds  (https://threejs.org/examples/#webgl_gpgpu_birds, MIT, three.js authors)
+// three.js r188 official example: webgl_gpgpu_birds  (https://threejs.org/examples/#webgl_gpgpu_birds, MIT, three.js authors)
 // webgl - gpgpu - flocking | webgl gpgpu birds
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, misc/GPUComputationRenderer.js
 

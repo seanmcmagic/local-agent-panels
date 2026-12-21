@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_cubemap_dynamic  (https://threejs.org/examples/#webgl_materials_cubemap_dynamic, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_cubemap_dynamic  (https://threejs.org/examples/#webgl_materials_cubemap_dynamic, MIT, three.js authors)
 // webgl - materials - dynamic cube reflection
 // Add-ons: controls/OrbitControls.js, loaders/HDRLoader.js, libs/lil-gui.module.min.js, libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/

@@ -1,6 +1,6 @@
 # Matrix Transformations
 
-(three.js r187 manual: https://threejs.org/manual/#en/matrix-transformations, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/matrix-transformations, MIT, three.js authors)
 
 Three.js uses `matrices` to encode 3D transformations---translations (position), rotations, and scaling. Every instance of `Object3D` has a `matrix` which stores that object's position, rotation, and scale. This page describes how to update an object's transformation.
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_video  (https://threejs.org/examples/#webgl_materials_video, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_video  (https://threejs.org/examples/#webgl_materials_video, MIT, three.js authors)
 // webgl - materials - video | webgl video demo
 // Add-ons: postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/BloomPass.js, postprocessing/OutputPass.js
 

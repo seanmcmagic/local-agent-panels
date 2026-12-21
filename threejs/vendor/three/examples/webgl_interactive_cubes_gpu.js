@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_interactive_cubes_gpu  (https://threejs.org/examples/#webgl_interactive_cubes_gpu, MIT, three.js authors)
+// three.js r188 official example: webgl_interactive_cubes_gpu  (https://threejs.org/examples/#webgl_interactive_cubes_gpu, MIT, three.js authors)
 // webgl - interactive cubes (gpu) | webgl - gpu picking
 // Add-ons: libs/stats.module.js, controls/TrackballControls.js, utils/BufferGeometryUtils.js
 

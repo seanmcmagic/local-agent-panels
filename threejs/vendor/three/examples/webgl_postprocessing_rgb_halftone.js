@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_rgb_halftone  (https://threejs.org/examples/#webgl_postprocessing_rgb_halftone, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_rgb_halftone  (https://threejs.org/examples/#webgl_postprocessing_rgb_halftone, MIT, three.js authors)
 // webgl - postprocessing RGB Halftone | RGB Halftone post-processing by
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/HalftonePass.js
 

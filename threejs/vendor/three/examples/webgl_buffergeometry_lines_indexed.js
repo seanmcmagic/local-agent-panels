@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_lines_indexed  (https://threejs.org/examples/#webgl_buffergeometry_lines_indexed, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_lines_indexed  (https://threejs.org/examples/#webgl_buffergeometry_lines_indexed, MIT, three.js authors)
 // webgl - buffergeometry - lines - indexed
 // Add-ons: libs/stats.module.js
 

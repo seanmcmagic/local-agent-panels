@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_morphtargets  (https://threejs.org/examples/#webgl_morphtargets, MIT, three.js authors)
+// three.js r188 official example: webgl_morphtargets  (https://threejs.org/examples/#webgl_morphtargets, MIT, three.js authors)
 // webgl - morph targets | morph targets
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js
 

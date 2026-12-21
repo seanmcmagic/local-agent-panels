@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_video_panorama_equirectangular  (https://threejs.org/examples/#webgl_video_panorama_equirectangular, MIT, three.js authors)
+// three.js r188 official example: webgl_video_panorama_equirectangular  (https://threejs.org/examples/#webgl_video_panorama_equirectangular, MIT, three.js authors)
 // webgl - equirectangular video panorama | video panorama
 // Add-ons: none
 

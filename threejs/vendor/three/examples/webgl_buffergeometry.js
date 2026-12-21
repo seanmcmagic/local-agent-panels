@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry  (https://threejs.org/examples/#webgl_buffergeometry, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry  (https://threejs.org/examples/#webgl_buffergeometry, MIT, three.js authors)
 // webgl - buffergeometry
 // Add-ons: libs/stats.module.js
 

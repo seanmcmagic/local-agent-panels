@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_attributes_none  (https://threejs.org/examples/#webgl_buffergeometry_attributes_none, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_attributes_none  (https://threejs.org/examples/#webgl_buffergeometry_attributes_none, MIT, three.js authors)
 // WebGL 2 - buffergeometry - attributes - none
 // Add-ons: none
 

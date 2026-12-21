@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_controls_map  (https://threejs.org/examples/#misc_controls_map, MIT, three.js authors)
+// three.js r188 official example: misc_controls_map  (https://threejs.org/examples/#misc_controls_map, MIT, three.js authors)
 // webgl - map controls | map controls
 // Add-ons: libs/lil-gui.module.min.js, controls/MapControls.js
 

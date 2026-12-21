@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_instancing_interleaved  (https://threejs.org/examples/#webgl_buffergeometry_instancing_interleaved, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_instancing_interleaved  (https://threejs.org/examples/#webgl_buffergeometry_instancing_interleaved, MIT, three.js authors)
 // webgl - indexed instancing (single box), interleaved buffers | indexed instancing (single box), interleaved buffers
 // Add-ons: libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/crate.gif

@@ -36,7 +36,7 @@ const glass = new THREE.LatheGeometry([[0,0],[0.035,0],[0.036,0.004],[0.005,0.01
   [0.04,0.13],[0.045,0.2],[0.042,0.2],[0.037,0.135],[0.0,0.115]].map(([r, y]) => new THREE.Vector2(r, y)), 48);
 ```
 
-**3. Joints and pivots.** Anything that moves must turn around its joint, not its middle. three.js r187 has
+**3. Joints and pivots.** Anything that moves must turn around its joint, not its middle. three.js r188 has
 `object.pivot`: the point (in the object's own coordinates) that rotation and scale turn around. It is saved with the
 scene, so undo and the exported game keep it:
 ```js

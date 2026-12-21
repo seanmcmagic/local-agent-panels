@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_modifier_curve  (https://threejs.org/examples/#webgl_modifier_curve, MIT, three.js authors)
+// three.js r188 official example: webgl_modifier_curve  (https://threejs.org/examples/#webgl_modifier_curve, MIT, three.js authors)
 // webgl - curve modifier
 // Add-ons: controls/TransformControls.js, libs/stats.module.js, modifiers/CurveModifier.js, loaders/FontLoader.js, geometries/TextGeometry.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): fonts/helvetiker_regular.typeface.json

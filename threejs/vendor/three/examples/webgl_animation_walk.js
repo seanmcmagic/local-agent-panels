@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_animation_walk  (https://threejs.org/examples/#webgl_animation_walk, MIT, three.js authors)
+// three.js r188 official example: webgl_animation_walk  (https://threejs.org/examples/#webgl_animation_walk, MIT, three.js authors)
 // webgl - animation - walk | Skeletal Animation Walking
 // Add-ons: controls/OrbitControls.js, libs/lil-gui.module.min.js, loaders/GLTFLoader.js, loaders/HDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, textures/floors/FloorsCheckerboard_S_Diffuse.jpg, textures/floors/FloorsCheckerboard_S_Normal.jpg, models/gltf/Soldier.glb

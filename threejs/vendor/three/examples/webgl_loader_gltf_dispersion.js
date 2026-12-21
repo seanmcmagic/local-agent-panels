@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_gltf_dispersion  (https://threejs.org/examples/#webgl_loader_gltf_dispersion, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_gltf_dispersion  (https://threejs.org/examples/#webgl_loader_gltf_dispersion, MIT, three.js authors)
 // webgl - GLTFloader + Dispersion | GLTFLoader + KHR_materials_dispersion
 // Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js, environments/RoomEnvironment.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/DispersionTest.glb

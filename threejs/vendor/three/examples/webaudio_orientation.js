@@ -1,4 +1,4 @@
-// three.js r187 official example: webaudio_orientation  (https://threejs.org/examples/#webaudio_orientation, MIT, three.js authors)
+// three.js r188 official example: webaudio_orientation  (https://threejs.org/examples/#webaudio_orientation, MIT, three.js authors)
 // webaudio - orientation | webaudio - orientation
 // Add-ons: controls/OrbitControls.js, helpers/PositionalAudioHelper.js, loaders/GLTFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/SwedishRoyalCastle/, models/gltf/BoomBox.glb

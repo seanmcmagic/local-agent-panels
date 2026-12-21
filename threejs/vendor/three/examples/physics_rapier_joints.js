@@ -1,4 +1,4 @@
-// three.js r187 official example: physics_rapier_joints  (https://threejs.org/examples/#physics_rapier_joints, MIT, three.js authors)
+// three.js r188 official example: physics_rapier_joints  (https://threejs.org/examples/#physics_rapier_joints, MIT, three.js authors)
 // physics - rapier3d joints | physics - rapier joints
 // Add-ons: controls/OrbitControls.js, physics/RapierPhysics.js, helpers/RapierHelper.js, libs/stats.module.js
 

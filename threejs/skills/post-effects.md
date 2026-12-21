@@ -52,10 +52,12 @@ game.composer = composer;
 ```
 
 Other passes (`three/addons/postprocessing/...`): `SMAAPass` (anti-aliasing; add after the effects, before OutputPass),
-`FXAAPass` (after OutputPass), `GTAOPass` or `SSAOPass` (contact shadows; slow on weak GPUs), `BokehPass` (depth of
+`FXAAPass` (after OutputPass), `SSAARenderPass` (best anti-aliasing, slow; replaces RenderPass), `BokehPass` (depth of
 field), `FilmPass`, `GlitchPass`, `AfterimagePass`, `RenderPixelatedPass` (replaces RenderPass for a pixel-art look),
-`HalftonePass`, `ShaderPass` with shaders from `three/addons/shaders/` (`VignetteShader`, `ColorCorrectionShader`,
-`GammaCorrectionShader`). One composer at a time: put every pass in it. Official examples: `docs({ query: "postprocessing", kind: "example" })`.
+`HalftonePass`, `ShaderPass` with shaders from `three/addons/shaders/` (`VignetteShader`, `ColorCorrectionShader`).
+Removed in three.js r188, do not import: `GTAOPass`, `SSAOPass`, `SAOPass`, `SSRPass`, `TAARenderPass`, `SavePass`,
+`GammaCorrectionShader` (use `OutputPass`). For soft contact shadows use real shadows (`castShadow`) or a dark
+radial-gradient plane under the object. One composer at a time: put every pass in it. Official examples: `docs({ query: "postprocessing", kind: "example" })`.
 
 Not here: `renderer.setEffects()` (newer examples use it; it needs a half-float renderer, so use EffectComposer) and
 the node/TSL post effects (`BloomNode` and friends need WebGPU).

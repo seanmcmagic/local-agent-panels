@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_xr_paint  (https://threejs.org/examples/#webxr_xr_paint, MIT, three.js authors)
+// three.js r188 official example: webxr_xr_paint  (https://threejs.org/examples/#webxr_xr_paint, MIT, three.js authors)
 // xr - paint
 // Add-ons: controls/OrbitControls.js, misc/TubePainter.js, webxr/XRButton.js
 

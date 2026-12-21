@@ -1,6 +1,6 @@
 # Color Management
 
-(three.js r187 manual: https://threejs.org/manual/#en/color-management, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/color-management, MIT, three.js authors)
 
 ### What is a color space?
 

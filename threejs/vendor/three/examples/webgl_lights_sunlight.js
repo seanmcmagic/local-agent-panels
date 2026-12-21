@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lights_sunlight  (https://threejs.org/examples/#webgl_lights_sunlight, MIT, three.js authors)
+// three.js r188 official example: webgl_lights_sunlight  (https://threejs.org/examples/#webgl_lights_sunlight, MIT, three.js authors)
 // webgl - lights - sunlight | webgl - sunlight
 // Add-ons: lights/SunLight.js, controls/FirstPersonControls.js, objects/Sky.js, libs/lil-gui.module.min.js
 
@@ -108,7 +108,7 @@ function init() {
 	sky.scale.setScalar( 9000 );
 	scene.add( sky );
 
-	sky.material.uniforms.turbidity.value = 3;
+	sky.material.uniforms.mieCoefficient.value = 0.0075;
 	sky.material.uniforms.rayleigh.value = 2;
 	sky.material.uniforms.showSunDisc.value = false; // the sun is represented by the light
 
@@ -219,7 +219,6 @@ function init() {
 		camera.updateProjectionMatrix();
 
 		renderer.setSize( window.innerWidth, window.innerHeight );
-		controls.handleResize();
 
 	} );
 

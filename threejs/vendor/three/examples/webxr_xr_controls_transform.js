@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_xr_controls_transform  (https://threejs.org/examples/#webxr_xr_controls_transform, MIT, three.js authors)
+// three.js r188 official example: webxr_xr_controls_transform  (https://threejs.org/examples/#webxr_xr_controls_transform, MIT, three.js authors)
 // xr - controls - transform
 // Add-ons: controls/TransformControls.js, webxr/XRButton.js, webxr/XRControllerModelFactory.js, postprocessing/UnrealBloomPass.js
 

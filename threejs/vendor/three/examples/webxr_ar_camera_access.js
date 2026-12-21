@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_ar_camera_access  (https://threejs.org/examples/#webxr_ar_camera_access, MIT, three.js authors)
+// three.js r188 official example: webxr_ar_camera_access  (https://threejs.org/examples/#webxr_ar_camera_access, MIT, three.js authors)
 // ar - camera access
 // Add-ons: webxr/ARButton.js
 

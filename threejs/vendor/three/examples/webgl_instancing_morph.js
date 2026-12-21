@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_instancing_morph  (https://threejs.org/examples/#webgl_instancing_morph, MIT, three.js authors)
+// three.js r188 official example: webgl_instancing_morph  (https://threejs.org/examples/#webgl_instancing_morph, MIT, three.js authors)
 // webgl - instancing - Morph Target Animations
 // Add-ons: lights/SunLight.js, loaders/GLTFLoader.js, libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/Horse.glb

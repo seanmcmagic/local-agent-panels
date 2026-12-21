@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_stl  (https://threejs.org/examples/#webgl_loader_stl, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_stl  (https://threejs.org/examples/#webgl_loader_stl, MIT, three.js authors)
 // webgl - STL | STL loader test by aleeper.
 // Add-ons: libs/stats.module.js, loaders/STLLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/stl/ascii/slotted_disk.stl, ./models/stl/binary/pr2_head_pan.stl, ./models/stl/binary/pr2_head_tilt.stl, ./models/stl/binary/colored.stl

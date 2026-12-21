@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_physical_transmission  (https://threejs.org/examples/#webgl_materials_physical_transmission, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_physical_transmission  (https://threejs.org/examples/#webgl_materials_physical_transmission, MIT, three.js authors)
 // threejs webgl - materials - transmission | threejs - Transmission
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/UltraHDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_modifier_tessellation  (https://threejs.org/examples/#webgl_modifier_tessellation, MIT, three.js authors)
+// three.js r188 official example: webgl_modifier_tessellation  (https://threejs.org/examples/#webgl_modifier_tessellation, MIT, three.js authors)
 // webgl - modifier - tessellation | modifier tessellation
 // Add-ons: libs/stats.module.js, controls/TrackballControls.js, modifiers/TessellateModifier.js, loaders/FontLoader.js, geometries/TextGeometry.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): fonts/helvetiker_bold.typeface.json

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lights_spotlight  (https://threejs.org/examples/#webgl_lights_spotlight, MIT, three.js authors)
+// three.js r188 official example: webgl_lights_spotlight  (https://threejs.org/examples/#webgl_lights_spotlight, MIT, three.js authors)
 // webgl - lights - spotlight | webgl - spotlight
 // Add-ons: libs/lil-gui.module.min.js, loaders/PLYLoader.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/ply/binary/Lucy100k.ply

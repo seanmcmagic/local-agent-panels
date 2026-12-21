@@ -58,7 +58,7 @@ renderer.setAnimationLoop(animate);
 
 The composer's buffers hold linear colors; tone mapping and the sRGB conversion happen once, in `OutputPass`, using the renderer's settings. Build chains in this order: `RenderPass` → linear-space effects (bloom, depth of field, SSAO, outline, ...) → `SMAAPass`, after the effects whose edges it should smooth → `OutputPass` → `FXAAPass` (`three/addons/postprocessing/FXAAPass.js`) only when FXAA is used, because FXAA needs sRGB input. Without FXAA, `OutputPass` is the last pass.
 
-`SSAOPass` darkens the image produced by the previous pass, so a `RenderPass` must come before it. `RenderPixelatedPass` renders the scene itself and replaces `RenderPass`. `pass.enabled = false` skips a pass without rebuilding the chain.
+`RenderPixelatedPass` renders the scene itself and replaces `RenderPass`. `pass.enabled = false` skips a pass without rebuilding the chain.
 
 ```javascript
 import * as THREE from "three";
@@ -209,26 +209,7 @@ bokehPass.uniforms.focus.value = camera.position.distanceTo(mesh.position);
 
 ## Ambient Occlusion
 
-```javascript
-import { SSAOPass } from "three/addons/postprocessing/SSAOPass.js";
-import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
-import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
-import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
-
-const composer = new EffectComposer(renderer);
-
-// SSAOPass darkens the previous image, so the scene render must come first
-composer.addPass(new RenderPass(scene, camera));
-
-const ssaoPass = new SSAOPass(scene, camera, window.innerWidth, window.innerHeight);
-ssaoPass.kernelRadius = 16;
-ssaoPass.minDistance = 0.005;
-ssaoPass.maxDistance = 0.1;
-composer.addPass(ssaoPass);
-composer.addPass(new OutputPass());
-
-// Debug views: ssaoPass.output = SSAOPass.OUTPUT.SSAO (or Blur, Depth, Normal); the default shows the shaded scene
-```
+three.js r188 removed the EffectComposer ambient-occlusion passes (`SSAOPass`, `SAOPass`, `GTAOPass`) together with `SSRPass` and `TAARenderPass`. Screen-space AO is now `GTAONode` or `SSAONode` with WebGPURenderer only. With WebGLRenderer use real shadows, a baked `aoMap`, or a dark radial-gradient plane under the object. (Panel note for r188; the original section showed SSAOPass.)
 
 ## Outline
 

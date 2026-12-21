@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_ldraw  (https://threejs.org/examples/#webgl_loader_ldraw, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_ldraw  (https://threejs.org/examples/#webgl_loader_ldraw, MIT, three.js authors)
 // webgl - LDrawLoader | LDrawLoader
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, environments/RoomEnvironment.js, loaders/LDrawLoader.js, utils/LDrawUtils.js, materials/LDrawConditionalLineMaterial.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/ldraw/officialLibrary/, models/car.ldr_Packed.mpd, models/1621-1-LunarMPVVehicle.mpd_Packed.mpd, models/889-1-RadarTruck.mpd_Packed.mpd, models/4838-1-MiniVehicles.mpd_Packed.mpd, models/4915-1-MiniConstruction.mpd_Packed.mpd, models/4918-1-MiniFlyers.mpd_Packed.mpd, models/5935-1-IslandHopper.mpd_Packed.mpd, models/30023-1-Lighthouse.ldr_Packed.mpd, models/30051-1-X-wingFighter-Mini.mpd_Packed.mpd, models/30054-1-AT-ST-Mini.mpd_Packed.mpd, models/4489-1-AT-AT-Mini.mpd_Packed.mpd

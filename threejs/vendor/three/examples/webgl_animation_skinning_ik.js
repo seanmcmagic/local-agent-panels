@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_animation_skinning_ik  (https://threejs.org/examples/#webgl_animation_skinning_ik, MIT, three.js authors)
+// three.js r188 official example: webgl_animation_skinning_ik  (https://threejs.org/examples/#webgl_animation_skinning_ik, MIT, three.js authors)
 // webgl - animation - skinning - ik | webgl - inverse kinematics
 // Add-ons: controls/OrbitControls.js, controls/TransformControls.js, loaders/GLTFLoader.js, loaders/DRACOLoader.js, animation/CCDIKSolver.js, libs/stats.module.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/kira.glb
@@ -41,7 +41,7 @@ async function init() {
 	camera.position.set( 0.9728517749133652, 1.1044765132727201, 0.7316689528482836 );
 	camera.lookAt( scene.position );
 
-	const ambientLight = new THREE.AmbientLight( 0xffffff, 8 ); // soft white light
+	const ambientLight = new THREE.AmbientLight( 0xffffff, 6 ); // soft white light
 	scene.add( ambientLight );
 
 	const dracoLoader = new DRACOLoader();

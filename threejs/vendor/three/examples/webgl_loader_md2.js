@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_md2  (https://threejs.org/examples/#webgl_loader_md2, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_md2  (https://threejs.org/examples/#webgl_loader_md2, MIT, three.js authors)
 // webgl - morphtargets - MD2 | MD2 Loader
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, misc/MD2Character.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/terrain/grasslight-big.jpg, models/md2/ratamahatta/

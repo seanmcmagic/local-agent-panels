@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_exporter_usdz  (https://threejs.org/examples/#misc_exporter_usdz, MIT, three.js authors)
+// three.js r188 official example: misc_exporter_usdz  (https://threejs.org/examples/#misc_exporter_usdz, MIT, three.js authors)
 // webgl - USDZ exporter | USDZ exporter
 // Add-ons: controls/OrbitControls.js, environments/RoomEnvironment.js, loaders/GLTFLoader.js, loaders/DRACOLoader.js, loaders/KTX2Loader.js, exporters/USDZExporter.js, utils/WebGLTextureUtils.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/

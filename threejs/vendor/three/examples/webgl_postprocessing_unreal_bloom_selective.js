@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_unreal_bloom_selective  (https://threejs.org/examples/#webgl_postprocessing_unreal_bloom_selective, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_unreal_bloom_selective  (https://threejs.org/examples/#webgl_postprocessing_unreal_bloom_selective, MIT, three.js authors)
 // webgl - postprocessing - unreal bloom selective | Click on a sphere to toggle bloomBy Temdog007
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/ShaderPass.js, postprocessing/UnrealBloomPass.js, postprocessing/OutputPass.js, environments/RoomEnvironment.js
 

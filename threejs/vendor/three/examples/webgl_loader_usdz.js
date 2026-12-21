@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_usdz  (https://threejs.org/examples/#webgl_loader_usdz, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_usdz  (https://threejs.org/examples/#webgl_loader_usdz, MIT, three.js authors)
 // webgl - loaders - USDZLoader | USDZLoader
 // Add-ons: controls/OrbitControls.js, loaders/HDRLoader.js, loaders/USDLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, models/usdz/

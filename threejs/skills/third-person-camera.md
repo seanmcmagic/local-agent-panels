@@ -59,7 +59,7 @@ A failing result says what is wrong in plain words (`camera_check`). Fix the cam
 else. The headless harness runs the same check on exported games, sampled every 0.4 s
 (`node harness/run.mjs --page exports/<game>.html --keys w,e,space`).
 
-## The rig (tested, r187)
+## The rig (tested, r188)
 
 Save it as the game's camera script: `run_js` with `script: "camera"`. The hero must be named `player`. It reads
 mouse and right-stick input itself, and with `MOVE.on` it also walks the hero (WASD or left stick, relative to the
@@ -71,7 +71,7 @@ RT / LT for abilities, Menu pauses. `game.pad()` returns the sticks with a radia
 
 <!-- rig: third-person.js -->
 ```js
-// Third-person camera rig (three.js r187). Save as a game script: run_js with script: "camera".
+// Third-person camera rig (three.js r188). Save as a game script: run_js with script: "camera".
 // Pick how big the hero is on screen; the rig works out the distance. Recentres behind the hero when the player
 // stops steering the camera, pulls back and widens the view with speed, and slides in front of walls.
 // With MOVE.on it also walks the hero (WASD / left stick, relative to the camera; Space / A jumps). Turn it off

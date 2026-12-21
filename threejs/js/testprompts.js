@@ -202,7 +202,7 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 		}
 		const about = el( 'div', 'tp-about' );
 		const a = el( 'a', null, d.name ); a.href = d.url; a.target = '_blank'; a.rel = 'noopener';
-		about.append( 'Dataset: ', a, ` (${ d.copyright }, ${ d.license } licence). Prompts are reworded for the panel's tools; the reference scenes are the dataset's own answers, run with the panel's three.js (r187; they were written for 0.160).` );
+		about.append( 'Dataset: ', a, ` (${ d.copyright }, ${ d.license } licence). Prompts are reworded for the panel's tools; the reference scenes are the dataset's own answers, run with the panel's three.js (r188; they were written for 0.160).` );
 		main.append( bar1, bar2, body, compareBox, about );
 		if ( compareId?.startsWith( 'ds:' ) ) drawCompare();
 

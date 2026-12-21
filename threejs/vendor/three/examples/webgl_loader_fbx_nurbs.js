@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_fbx_nurbs  (https://threejs.org/examples/#webgl_loader_fbx_nurbs, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_fbx_nurbs  (https://threejs.org/examples/#webgl_loader_fbx_nurbs, MIT, three.js authors)
 // webgl - FBX loader - Nurbs | FBXLoader - Nurbs
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, loaders/FBXLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/fbx/nurbs.fbx

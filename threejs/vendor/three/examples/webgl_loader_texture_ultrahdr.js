@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_ultrahdr  (https://threejs.org/examples/#webgl_loader_texture_ultrahdr, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_ultrahdr  (https://threejs.org/examples/#webgl_loader_texture_ultrahdr, MIT, three.js authors)
 // webgl - materials - UltraHDR texture loader | UltraHDR texture loader 
 // Add-ons: libs/lil-gui.module.min.js, loaders/UltraHDRLoader.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/spruit_sunrise_${resolution}.hdr.jpg

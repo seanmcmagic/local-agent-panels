@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_morphtargets_webcam  (https://threejs.org/examples/#webgl_morphtargets_webcam, MIT, three.js authors)
+// three.js r188 official example: webgl_morphtargets_webcam  (https://threejs.org/examples/#webgl_morphtargets_webcam, MIT, three.js authors)
 // webgl - morph targets - webcam | webgl - morph targets - webcam
 // Add-ons: loaders/GLTFLoader.js, loaders/KTX2Loader.js, libs/meshopt_decoder.module.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/facecap.glb

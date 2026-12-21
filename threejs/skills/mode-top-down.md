@@ -24,11 +24,11 @@ The camera hangs above the arena and looks down. The player moves in screen dire
 Fails when the camera looks less than 55° down, the hero is outside the middle 60% of the frame, or smaller than 3% /
 larger than 30% of the frame.
 
-## The rig (tested, r187)
+## The rig (tested, r188)
 Save it as the `camera` script. The hero is the object named `player`.
 <!-- rig: top-down.js -->
 ```js
-// Top-down rig (three.js r187): camera high above, looking almost straight down, following the hero with a dead
+// Top-down rig (three.js r188): camera high above, looking almost straight down, following the hero with a dead
 // zone. WASD / left stick moves in screen directions (W = up the screen); the mouse or the right stick aims
 // (twin-stick). Save as a game script: run_js with script: "camera".
 const CAM = {

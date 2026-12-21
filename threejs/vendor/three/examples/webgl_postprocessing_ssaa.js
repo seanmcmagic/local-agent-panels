@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_ssaa  (https://threejs.org/examples/#webgl_postprocessing_ssaa, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_ssaa  (https://threejs.org/examples/#webgl_postprocessing_ssaa, MIT, three.js authors)
 // webgl - postprocessing manual ssaa | Unbiased Manual Supersampling Anti-Aliasing (SSAA) pass by Ben Houston
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, postprocessing/EffectComposer.js, postprocessing/SSAARenderPass.js, postprocessing/OutputPass.js
 

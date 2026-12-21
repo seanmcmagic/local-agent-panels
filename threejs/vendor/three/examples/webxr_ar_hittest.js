@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_ar_hittest  (https://threejs.org/examples/#webxr_ar_hittest, MIT, three.js authors)
+// three.js r188 official example: webxr_ar_hittest  (https://threejs.org/examples/#webxr_ar_hittest, MIT, three.js authors)
 // ar - hit test
 // Add-ons: webxr/ARButton.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: css3d_orthographic  (https://threejs.org/examples/#css3d_orthographic, MIT, three.js authors)
+// three.js r188 official example: css3d_orthographic  (https://threejs.org/examples/#css3d_orthographic, MIT, three.js authors)
 // css3d - orthographic
 // Add-ons: controls/OrbitControls.js, renderers/CSS3DRenderer.js, libs/lil-gui.module.min.js
 

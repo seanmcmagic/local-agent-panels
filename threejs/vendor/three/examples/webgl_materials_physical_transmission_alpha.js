@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_physical_transmission_alpha  (https://threejs.org/examples/#webgl_materials_physical_transmission_alpha, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_physical_transmission_alpha  (https://threejs.org/examples/#webgl_materials_physical_transmission_alpha, MIT, three.js authors)
 // threejs webgl - materials - transmission - alpha | threejs - transmission - alpha
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/UltraHDRLoader.js, loaders/GLTFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, models/gltf/

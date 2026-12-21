@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_multiple_scenes_comparison  (https://threejs.org/examples/#webgl_multiple_scenes_comparison, MIT, three.js authors)
+// three.js r188 official example: webgl_multiple_scenes_comparison  (https://threejs.org/examples/#webgl_multiple_scenes_comparison, MIT, three.js authors)
 // webgl - scene - multiple - compare | multiple scenes comparison
 // Add-ons: controls/OrbitControls.js
 

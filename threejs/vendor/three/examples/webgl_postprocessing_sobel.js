@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_sobel  (https://threejs.org/examples/#webgl_postprocessing_sobel, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_sobel  (https://threejs.org/examples/#webgl_postprocessing_sobel, MIT, three.js authors)
 // webgl - postprocessing - sobel (edge detection) | webgl - postprocessing
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/ShaderPass.js, shaders/LuminosityShader.js, shaders/SobelOperatorShader.js
 

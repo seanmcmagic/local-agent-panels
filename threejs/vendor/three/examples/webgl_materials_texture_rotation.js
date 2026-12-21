@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_texture_rotation  (https://threejs.org/examples/#webgl_materials_texture_rotation, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_texture_rotation  (https://threejs.org/examples/#webgl_materials_texture_rotation, MIT, three.js authors)
 // webgl - materials - texture - rotation | webgl - texture rotation
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/uv_grid_opengl.jpg

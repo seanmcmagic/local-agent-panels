@@ -1,8 +1,8 @@
 ---
 name: run-js-cheatsheet
-description: The three.js r187 calls run_js needs most: meshes, groups, loops, instancing, textures, fog.
+description: The three.js r188 calls run_js needs most: meshes, groups, loops, instancing, textures, fog.
 ---
-# run_js cheat sheet (three.js r187)
+# run_js cheat sheet (three.js r188)
 
 In scope: `scene`, `THREE`, `camera`, `renderer`, `byName(name)`, `print(...)`, `onFrame(fn)`. Top-level await works; a returned value is printed.
 

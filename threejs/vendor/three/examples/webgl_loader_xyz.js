@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_xyz  (https://threejs.org/examples/#webgl_loader_xyz, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_xyz  (https://threejs.org/examples/#webgl_loader_xyz, MIT, three.js authors)
 // webgl - loaders - XYZ | XYZ loader
 // Add-ons: loaders/XYZLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/xyz/helix_201.xyz

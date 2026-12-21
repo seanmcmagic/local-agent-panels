@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_ttf  (https://threejs.org/examples/#webgl_loader_ttf, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_ttf  (https://threejs.org/examples/#webgl_loader_ttf, MIT, three.js authors)
 // webgl - loader - ttf | TTFLoader using opentype by gero3
 // Add-ons: loaders/TTFLoader.js, loaders/FontLoader.js, geometries/TextGeometry.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): fonts/ttf/kenpixel.ttf

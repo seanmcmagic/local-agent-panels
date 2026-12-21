@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_tiff  (https://threejs.org/examples/#webgl_loader_texture_tiff, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_tiff  (https://threejs.org/examples/#webgl_loader_texture_tiff, MIT, three.js authors)
 // webgl - materials - TIFF texture | TIFF texture loader
 // Add-ons: loaders/TIFFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/tiff/crate_uncompressed.tif, textures/tiff/crate_lzw.tif, textures/tiff/crate_jpeg.tif

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_ifc  (https://threejs.org/examples/#webgl_loader_ifc, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_ifc  (https://threejs.org/examples/#webgl_loader_ifc, MIT, three.js authors)
 // webgl - IFCLoader | IFC loader using
 // Add-ons: controls/OrbitControls.js, utils/BufferGeometryUtils.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/ifc/rac_advanced_sample_project.ifc

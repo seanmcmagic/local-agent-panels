@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_teapot  (https://threejs.org/examples/#webgl_geometry_teapot, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_teapot  (https://threejs.org/examples/#webgl_geometry_teapot, MIT, three.js authors)
 // webgl - teapot buffer geometry | the Utah Teapot
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, geometries/TeapotGeometry.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/uv_grid_opengl.jpg, textures/cube/pisa/

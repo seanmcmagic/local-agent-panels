@@ -1,6 +1,6 @@
 # VR
 
-(three.js r187 manual: https://threejs.org/manual/#en/webxr-basics, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/webxr-basics, MIT, three.js authors)
 
 Making a VR app in three.js is pretty simple. You basically just have to tell
 three.js you want to use WebXR. If you think about it a few things about WebXR

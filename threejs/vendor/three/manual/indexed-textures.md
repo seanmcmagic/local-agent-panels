@@ -1,6 +1,6 @@
 # Indexed Textures for Picking and Color
 
-(three.js r187 manual: https://threejs.org/manual/#en/indexed-textures, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/indexed-textures, MIT, three.js authors)
 
 This article is a continuation of an article about aligning html elements to 3d.
 If you haven't read that yet you should start there before continuing here.

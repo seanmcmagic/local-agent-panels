@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_animation_keyframes  (https://threejs.org/examples/#webgl_animation_keyframes, MIT, three.js authors)
+// three.js r188 official example: webgl_animation_keyframes  (https://threejs.org/examples/#webgl_animation_keyframes, MIT, three.js authors)
 // webgl - animation - keyframes | webgl - animation - keyframes
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, objects/Sky.js, loaders/GLTFLoader.js, loaders/DRACOLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/LittlestTokyo.glb
@@ -37,7 +37,7 @@ sky.scale.setScalar( 10000 );
 scene.add( sky );
 
 const uniforms = sky.material.uniforms;
-uniforms[ 'turbidity' ].value = 0;
+uniforms[ 'mieCoefficient' ].value = 0;
 uniforms[ 'rayleigh' ].value = 3;
 uniforms[ 'mieDirectionalG' ].value = 0.7;
 uniforms[ 'cloudElevation' ].value = 1;

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_instancing_billboards  (https://threejs.org/examples/#webgl_buffergeometry_instancing_billboards, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_instancing_billboards  (https://threejs.org/examples/#webgl_buffergeometry_instancing_billboards, MIT, three.js authors)
 // webgl - instanced particles - billboards - colors | instanced circle billboards - colors
 // Add-ons: libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/sprites/circle.png

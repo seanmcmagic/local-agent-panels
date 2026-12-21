@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shadowmap_viewer  (https://threejs.org/examples/#webgl_shadowmap_viewer, MIT, three.js authors)
+// three.js r188 official example: webgl_shadowmap_viewer  (https://threejs.org/examples/#webgl_shadowmap_viewer, MIT, three.js authors)
 // webgl - ShadowMapViewer example | ShadowMapViewer example by arya-s
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, utils/ShadowMapViewer.js
 

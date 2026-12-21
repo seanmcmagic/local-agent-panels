@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_matcap  (https://threejs.org/examples/#webgl_materials_matcap, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_matcap  (https://threejs.org/examples/#webgl_materials_matcap, MIT, three.js authors)
 // webgl - materials - matcap | webgl materials matcap
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/EXRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/matcaps/040full.exr, models/gltf/LeePerrySmith/Infinite-Level_02_Tangent_SmoothUV.jpg, models/gltf/LeePerrySmith/LeePerrySmith.glb

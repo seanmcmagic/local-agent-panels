@@ -1,6 +1,6 @@
 # OffscreenCanvas
 
-(three.js r187 manual: https://threejs.org/manual/#en/offscreencanvas, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/offscreencanvas, MIT, three.js authors)
 
 OffscreenCanvas
 is a relatively new browser feature currently only available in Chrome but apparently

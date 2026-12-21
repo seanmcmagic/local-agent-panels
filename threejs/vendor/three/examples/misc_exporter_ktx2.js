@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_exporter_ktx2  (https://threejs.org/examples/#misc_exporter_ktx2, MIT, three.js authors)
+// three.js r188 official example: misc_exporter_ktx2  (https://threejs.org/examples/#misc_exporter_ktx2, MIT, three.js authors)
 // webgl - exporter - ktx2
 // Add-ons: controls/OrbitControls.js, exporters/KTX2Exporter.js, loaders/HDRLoader.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/venice_sunset_1k.hdr

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lights_physical  (https://threejs.org/examples/#webgl_lights_physical, MIT, three.js authors)
+// three.js r188 official example: webgl_lights_physical  (https://threejs.org/examples/#webgl_lights_physical, MIT, three.js authors)
 // webgl - lights - physical lights | Physically accurate incandescent bulb by Ben Houston
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/hardwood2_diffuse.jpg, textures/hardwood2_bump.jpg, textures/hardwood2_roughness.jpg, textures/brick_diffuse.jpg, textures/brick_bump.jpg, textures/planets/earth_atmos_2048.jpg, textures/planets/earth_specular_2048.jpg

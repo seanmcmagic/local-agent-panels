@@ -1,4 +1,4 @@
-// three.js r187 official example: css3d_sandbox  (https://threejs.org/examples/#css3d_sandbox, MIT, three.js authors)
+// three.js r188 official example: css3d_sandbox  (https://threejs.org/examples/#css3d_sandbox, MIT, three.js authors)
 // css3d - sandbox
 // Add-ons: controls/TrackballControls.js, renderers/CSS3DRenderer.js, libs/lil-gui.module.min.js
 

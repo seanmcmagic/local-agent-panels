@@ -1,7 +1,7 @@
 {
 	"FileVersion": 3,
 	"Version": 1,
-	"VersionName": "0.2.1",
+	"VersionName": "0.2.2",
 	"FriendlyName": "Unreal Local MCP Panel",
 	"Description": "A ComfyUI-MCP-panel-style agent tab inside the Unreal Editor, driven by a local OpenAI-compatible model (Strata / llama.cpp). Nothing leaves the PC.",
 	"Category": "Editor",

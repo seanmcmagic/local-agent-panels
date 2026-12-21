@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_lottie  (https://threejs.org/examples/#webgl_loader_texture_lottie, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_lottie  (https://threejs.org/examples/#webgl_loader_texture_lottie, MIT, three.js authors)
 // webgl - lottie loader | webgl - lottie
 // Add-ons: environments/RoomEnvironment.js, geometries/RoundedBoxGeometry.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/lottie/24017-lottie-logo-animation.json, textures/uv_grid_directx.jpg

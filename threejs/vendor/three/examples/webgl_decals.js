@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_decals  (https://threejs.org/examples/#webgl_decals, MIT, three.js authors)
+// three.js r188 official example: webgl_decals  (https://threejs.org/examples/#webgl_decals, MIT, three.js authors)
 // webgl - decal splatter | decal splatter
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/GLTFLoader.js, geometries/DecalGeometry.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/decal/decal-diffuse.png, textures/decal/decal-normal.jpg, models/gltf/LeePerrySmith/Map-COL.jpg, models/gltf/LeePerrySmith/Map-SPEC.jpg, models/gltf/LeePerrySmith/Infinite-Level_02_Tangent_SmoothUV.jpg, models/gltf/LeePerrySmith/LeePerrySmith.glb

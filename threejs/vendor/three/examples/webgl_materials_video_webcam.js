@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_video_webcam  (https://threejs.org/examples/#webgl_materials_video_webcam, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_video_webcam  (https://threejs.org/examples/#webgl_materials_video_webcam, MIT, three.js authors)
 // webgl - materials - video - webcam | webgl - video webcam input
 // Add-ons: controls/OrbitControls.js
 

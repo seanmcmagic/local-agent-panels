@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_cubemap_refraction  (https://threejs.org/examples/#webgl_materials_cubemap_refraction, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_cubemap_refraction  (https://threejs.org/examples/#webgl_materials_cubemap_refraction, MIT, three.js authors)
 // webgl - materials - cube refraction [Lucy] | cube map refraction demo
 // Add-ons: libs/stats.module.js, loaders/PLYLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/Park3Med/, models/ply/binary/Lucy100k.ply

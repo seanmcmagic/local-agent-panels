@@ -1,6 +1,6 @@
 # Post Processing
 
-(three.js r187 manual: https://threejs.org/manual/#en/post-processing, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/post-processing, MIT, three.js authors)
 
 Post processing generally refers to applying some kind of effect or filter to
 a 2D image. In the case of THREE.js we have a scene with a bunch of meshes in

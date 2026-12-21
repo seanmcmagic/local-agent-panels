@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_normalmap_object_space  (https://threejs.org/examples/#webgl_materials_normalmap_object_space, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_normalmap_object_space  (https://threejs.org/examples/#webgl_materials_normalmap_object_space, MIT, three.js authors)
 // webgl - materials - normal map [object space] | webgl object-space normalmap demo
 // Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/Nefertiti/Nefertiti.glb

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_read_float_buffer  (https://threejs.org/examples/#webgl_read_float_buffer, MIT, three.js authors)
+// three.js r188 official example: webgl_read_float_buffer  (https://threejs.org/examples/#webgl_read_float_buffer, MIT, three.js authors)
 // webgl - read float pixels | read linear-srgb float pixel data
 // Add-ons: libs/stats.module.js
 

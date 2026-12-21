@@ -1,6 +1,6 @@
 # How to dispose of Objects
 
-(three.js r187 manual: https://threejs.org/manual/#en/how-to-dispose-of-objects, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/how-to-dispose-of-objects, MIT, three.js authors)
 
 One important aspect in order to improve performance and avoid memory leaks in your application is the disposal of unused library entities.
 Whenever you create an instance of a *three.js* type, you allocate a certain amount of memory. However, *three.js* creates for specific objects

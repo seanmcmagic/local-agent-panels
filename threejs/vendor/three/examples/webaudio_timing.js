@@ -1,4 +1,4 @@
-// three.js r187 official example: webaudio_timing  (https://threejs.org/examples/#webaudio_timing, MIT, three.js authors)
+// three.js r188 official example: webaudio_timing  (https://threejs.org/examples/#webaudio_timing, MIT, three.js authors)
 // webaudio - timing | webaudio - timing
 // Add-ons: controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): sounds/ping_pong.mp3

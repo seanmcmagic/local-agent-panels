@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lights_spotlights  (https://threejs.org/examples/#webgl_lights_spotlights, MIT, three.js authors)
+// three.js r188 official example: webgl_lights_spotlights  (https://threejs.org/examples/#webgl_lights_spotlights, MIT, three.js authors)
 // webgl - lights - spot light | SpotLights
 // Add-ons: libs/tween.module.js, controls/OrbitControls.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lights_rectarealight  (https://threejs.org/examples/#webgl_lights_rectarealight, MIT, three.js authors)
+// three.js r188 official example: webgl_lights_rectarealight  (https://threejs.org/examples/#webgl_lights_rectarealight, MIT, three.js authors)
 // webgl - lights - rect area light | THREE.RectAreaLight
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, helpers/RectAreaLightHelper.js, lights/RectAreaLightUniformsLib.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_animation_keys  (https://threejs.org/examples/#misc_animation_keys, MIT, three.js authors)
+// three.js r188 official example: misc_animation_keys  (https://threejs.org/examples/#misc_animation_keys, MIT, three.js authors)
 // webgl - animation - basic | webgl - animation - basic use
 // Add-ons: libs/stats.module.js
 

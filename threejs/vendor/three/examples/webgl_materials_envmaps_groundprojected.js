@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_envmaps_groundprojected  (https://threejs.org/examples/#webgl_materials_envmaps_groundprojected, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_envmaps_groundprojected  (https://threejs.org/examples/#webgl_materials_envmaps_groundprojected, MIT, three.js authors)
 // threejs webgl - materials - ground projected environment mapping | threejs - Ground projected environment mapping.
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, objects/GroundedSkybox.js, loaders/GLTFLoader.js, loaders/DRACOLoader.js, loaders/HDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/blouberg_sunrise_2_1k.hdr, models/gltf/ferrari_ao.png, models/gltf/ferrari.glb

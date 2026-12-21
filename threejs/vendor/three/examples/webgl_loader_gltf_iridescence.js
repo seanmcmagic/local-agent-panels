@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_gltf_iridescence  (https://threejs.org/examples/#webgl_loader_gltf_iridescence, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_gltf_iridescence  (https://threejs.org/examples/#webgl_loader_gltf_iridescence, MIT, three.js authors)
 // webgl - GLTFloader + Iridescence | GLTFLoader + KHR_materials_iridescence
 // Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/HDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, models/gltf/

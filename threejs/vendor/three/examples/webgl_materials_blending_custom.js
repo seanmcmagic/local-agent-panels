@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_blending_custom  (https://threejs.org/examples/#webgl_materials_blending_custom, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_blending_custom  (https://threejs.org/examples/#webgl_materials_blending_custom, MIT, three.js authors)
 // webgl - materials - custom blending
 // Add-ons: libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/lensflare/lensflare0_alpha.png

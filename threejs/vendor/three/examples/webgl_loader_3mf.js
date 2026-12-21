@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_3mf  (https://threejs.org/examples/#webgl_loader_3mf, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_3mf  (https://threejs.org/examples/#webgl_loader_3mf, MIT, three.js authors)
 // webgl - 3MF | 3MF File format
 // Add-ons: controls/OrbitControls.js, loaders/3MFLoader.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/3mf/

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_rawshader  (https://threejs.org/examples/#webgl_buffergeometry_rawshader, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_rawshader  (https://threejs.org/examples/#webgl_buffergeometry_rawshader, MIT, three.js authors)
 // webgl - raw shader | raw shader demo
 // Add-ons: libs/stats.module.js
 

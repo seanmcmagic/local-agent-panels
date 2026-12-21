@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_camera_logarithmicdepthbuffer  (https://threejs.org/examples/#webgl_camera_logarithmicdepthbuffer, MIT, three.js authors)
+// three.js r188 official example: webgl_camera_logarithmicdepthbuffer  (https://threejs.org/examples/#webgl_camera_logarithmicdepthbuffer, MIT, three.js authors)
 // webgl - cameras - logarithmic depth buffer | cameras - logarithmic depth buffer
 // Add-ons: loaders/FontLoader.js, geometries/TextGeometry.js, libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): fonts/helvetiker_regular.typeface.json

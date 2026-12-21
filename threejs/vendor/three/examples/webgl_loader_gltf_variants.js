@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_gltf_variants  (https://threejs.org/examples/#webgl_loader_gltf_variants, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_gltf_variants  (https://threejs.org/examples/#webgl_loader_gltf_variants, MIT, three.js authors)
 // webgl - GLTFloader + variants | GLTFLoader + KHR_materials_variants
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/HDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, models/gltf/MaterialsVariantsShoe/glTF/

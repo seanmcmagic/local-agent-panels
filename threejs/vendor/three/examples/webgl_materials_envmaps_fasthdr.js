@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_envmaps_fasthdr  (https://threejs.org/examples/#webgl_materials_envmaps_fasthdr, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_envmaps_fasthdr  (https://threejs.org/examples/#webgl_materials_envmaps_fasthdr, MIT, three.js authors)
 // webgl - materials - prefiltered HDR cubemaps | FastHDR prefiltered HDR cubemaps.Environments by Poly Haven (CC0).
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/KTX2Loader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/pmrem/

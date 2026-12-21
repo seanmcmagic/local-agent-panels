@@ -6,12 +6,16 @@
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { buildStandaloneHTML } from './export.js';
 import { findHero, modeFraming } from './framing-check.js';
 import { findFlicker, fixFlicker } from './flicker-check.js';
 import { findPlacement, fixPlacement, placementHelpers } from './placement.js';
 import { parsePlan, untick } from './plan.js';
 import { makeKit } from './kit.js';
+import { makeDeck } from './deck.js';
+import { zzfx, ZZFX } from '../vendor/zzfx/ZzFX.js';
+import { withHints } from './error-hints.js';
 import { checkLayout, drawLayout, zoneApi } from './layout.js';
 import { findScale, fixScale, sizeOf } from './scale-check.js';
 // The size sheet (shared/agent-core/sizes.json): what the scale check measures against and game.size() answers from.
@@ -351,6 +355,16 @@ function noteKinds( vp, findings ) {
 export const intendedLines = ( note ) => String( note || '' ).split( /\r?\n/ ).filter( ( l ) => /^\s*(?:[-*]\s*)?intended\b/i.test( l ) ).join( '\n' );
 
 /** Run JavaScript with the same scope run_js gives the model. */
+/** game.sfx, game.burst, game.trail (js/deck.js): attached once per scene, for scripts and for play_sound. */
+export function attachDeck( vp, scriptGame = vp.gameApi ) {
+
+	if ( vp.deckScene !== vp.scene ) { vp.deck = makeDeck( THREE, vp.scene, vp.game, { zzfx, ZZFX } ); vp.deckScene = vp.scene; }
+	Object.assign( vp.game, vp.deck ); // the tools' side
+	if ( scriptGame ) Object.assign( scriptGame, vp.deck ); // the `game` that run_js scripts see
+	return vp.game;
+
+}
+
 export async function runCode( vp, code, print = ( ...a ) => console.log( ...a ) ) {
 
 	const byName = ( n ) => findByName( vp, n );
@@ -397,6 +411,7 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 	if ( ! game.zone ) Object.assign( game, zoneApi( () => vp.layout?.zones ) ); // game.zone('Terrace_1'): the layout's zones (js/layout.js)
 	game.size ??= ( word ) => { const s = sizeOf( SIZES, word ); return s ? { measure: s.measure, min: s.min, max: s.max, typical: s.typical, ...( s.note ? { note: s.note } : {} ) } : null; }; // the size sheet: game.size('door')
 	if ( game.placeScene !== vp.scene ) { const place = placementHelpers( THREE, vp.scene ); Object.assign( game, place, { placeScene: vp.scene, kit: makeKit( THREE, vp.scene, place ) } ); } // game.kit.house(...): js/kit.js // game.placeOn, stack, beside, scatter (js/placement.js)
+	attachDeck( vp, game ); // game.sfx.play('coin'), game.burst('sparks', pos), game.trail(obj)
 	const src = rewriteImports( String( code || '' ) ); // import lines from the official examples work as they are
 	try {
 
@@ -490,10 +505,55 @@ async function tileImages( urls, w = 384, h = 240, cols = 4 ) {
 
 }
 
+/**
+ * Top-level objects that cannot show in the current view, with the reason: switched off, shrunk to nothing, see-through,
+ * no shape, outside the view or too small to draw. Cheap checks only (no rendering); five at most.
+ */
+export function notInPicture( vp, max = 5 ) {
+
+	const out = [], cam = vp.camera, fr = new THREE.Frustum(), box = new THREE.Box3(), size = new THREE.Vector3(), c = new THREE.Vector3();
+	cam.updateMatrixWorld(); fr.setFromProjectionMatrix( new THREE.Matrix4().multiplyMatrices( cam.projectionMatrix, cam.matrixWorldInverse ) );
+	const h = vp.renderer.domElement.height || 600, tan = Math.tan( ( cam.fov || 50 ) * Math.PI / 360 );
+	for ( const o of vp.contentRoots() ) {
+
+		if ( out.length >= max ) break;
+		if ( ! o.name || o.isLight || o.isCamera || o.userData.effect || o.isAudio ) continue;
+		let meshes = 0, shown = 0, solid = 0;
+		o.traverse( ( m ) => { if ( m.isMesh || m.isPoints || m.isLine || m.isSprite ) { meshes ++; let v = true; for ( let q = m; q; q = q.parent ) if ( ! q.visible ) { v = false; break; } if ( v ) shown ++; const mats = [].concat( m.material || [] ); if ( mats.some( ( x ) => ! x.transparent || x.opacity > 0.02 ) ) solid ++; } } );
+		let why = '';
+		if ( ! meshes ) { if ( o.isGroup && ! o.children.length ) why = 'an empty group: nothing was added to it'; else continue; }
+		else if ( ! shown ) why = 'visible is false on it or on its parent';
+		else if ( ! solid ) why = 'its material is fully see-through (opacity 0)';
+		else {
+
+			box.setFromObject( o );
+			if ( box.isEmpty() ) why = 'its shape has no size';
+			else {
+
+				box.getSize( size ); box.getCenter( c );
+				const big = Math.max( size.x, size.y, size.z ), dist = c.distanceTo( cam.position );
+				if ( ! isFinite( big ) || ! isFinite( dist ) ) why = 'its position or size is not a number (NaN)';
+				else if ( big < 1e-4 ) why = 'its scale is zero';
+				else if ( ! fr.intersectsBox( box ) ) why = 'outside the camera view';
+				else if ( big / ( 2 * tan * Math.max( dist, 1e-6 ) ) * h < 1 ) why = `too small to see from here (${ r3( big ) } m across, ${ Math.round( dist ) } m away)`;
+
+			}
+
+		}
+
+		if ( why ) out.push( { name: o.name, why } );
+
+	}
+
+	return out;
+
+}
+
 export function buildTools( vp, opts = {} ) {
 
 	const modelBase = opts.modelBase || 'models/';
 	const loader = new GLTFLoader();
+	loader.setMeshoptDecoder( MeshoptDecoder ); // meshopt-compressed files (many free motion and model sets) open too
 	const consoleLines = opts.consoleLines || [];
 	let skillIndex = null;
 	const skills = async () => skillIndex ??= ( await fetch( '/api/skills' ).then( ( r ) => r.json() ).catch( () => ( { skills: [] } ) ) ).skills;
@@ -737,7 +797,7 @@ export function buildTools( vp, opts = {} ) {
 			name: 'run_js',
 			icon: 'pi-bolt',
 			label: ( a ) => { const m = String( a.code || '' ).match( /name\s*=\s*[`'"]([^`'"$]+)/ ); return m ? `Building the ${ human( m[ 1 ] ) } with code` : 'Building with code'; },
-			description: 'Escape hatch: run JavaScript in the page for anything the other tools cannot do (loops of many objects, custom geometry, fog, shadows, animation). In scope: `scene`, `THREE` (three.js r187), `camera`, `renderer`, `controls` (the orbit controls), `byName(name)`, `print(...)` to send text back, `onFrame((t, dt) => ...)` to animate, and `game` (game.playing, game.key("w"), game.onPlay(fn), game.onStop(fn), game.scripts() lists saved scripts, game.source(name) returns its code, await game.saveScript(name, code) saves an edited version) for play mode. Variables do not carry over between calls: find objects again with byName. Pass `script: "name"` to save the code as a game script: it is kept, re-run after undo, and included in the exported game, so a script must find its objects with byName and only create the ones that are missing. Same name = replace. Top-level await works; a returned value is printed. Official three.js add-ons work with their usual import lines (import { Sky } from "three/addons/objects/Sky.js"); game.physics() gives real physics, game.composer = an EffectComposer turns on post effects (guides: addons, physics, post-effects, sky-and-water, text-3d). Batch a whole step into one call (but keep each call under about 150 lines: split a big game into several named scripts), set .name on every object you add, and print what you made. Units are metres, Y up.',
+			description: 'Escape hatch: run JavaScript in the page for anything the other tools cannot do (loops of many objects, custom geometry, fog, shadows, animation). In scope: `scene`, `THREE` (three.js r188), `camera`, `renderer`, `controls` (the orbit controls), `byName(name)`, `print(...)` to send text back, `onFrame((t, dt) => ...)` to animate, and `game` (game.playing, game.key("w"), game.onPlay(fn), game.onStop(fn), game.scripts() lists saved scripts, game.source(name) returns its code, await game.saveScript(name, code) saves an edited version) for play mode. Variables do not carry over between calls: find objects again with byName. Pass `script: "name"` to save the code as a game script: it is kept, re-run after undo, and included in the exported game, so a script must find its objects with byName and only create the ones that are missing. Same name = replace. Top-level await works; a returned value is printed. Official three.js add-ons work with their usual import lines (import { Sky } from "three/addons/objects/Sky.js"); game.physics() gives real physics, game.composer = an EffectComposer turns on post effects (guides: addons, physics, post-effects, sky-and-water, text-3d). Batch a whole step into one call (but keep each call under about 150 lines: split a big game into several named scripts), set .name on every object you add, and print what you made. Units are metres, Y up.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -748,6 +808,10 @@ export function buildTools( vp, opts = {} ) {
 			},
 			async run( a ) {
 
+				// Loading files and playing clips by hand is where builds went wrong: one body per clip, popping, clips
+				// from another skeleton turning the character upside down. Those jobs have tools.
+				if ( /\bAudioContext\b|createOscillator|\bnew Audio\(/.test( a.code || '' ) ) throw new Error( 'run_js does not take hand-written sound code. Sounds are ready: game.sfx.play("coin") with coin, pickup, jump, land, step, hit, hurt, explode, laser, powerup, click, door, splash, win, lose (options: { volume, pitch }). They also work in the exported game. Replace your sound functions with game.sfx.play calls and send the code again. Guide: sfx.' );
+				if ( /\bAnimationMixer\b|\b(GLTF|FBX)Loader\b|\bAnimationClip\b|KeyframeTrack\b|\.isBone\b|\.skeleton\b/.test( a.code || '' ) ) throw new Error( 'run_js does not load model files, drive AnimationMixer or edit skeletons and clips. Use the tools: search_assets to find a file, add_asset to place it, play_animation to play clips on a character (one body, many clips, with steps and move_to). A clip that does not fit a character\'s skeleton cannot be converted in this panel, by any tool or code: stop trying, finish the rest of the build, and tell the user plainly, offering clips that fit or the clip\'s own body.' );
 				const printed = [];
 				const print = ( ...v ) => printed.push( v.map( ( x ) => typeof x === 'string' ? x : JSON.stringify( x ) ).join( ' ' ) );
 				const before = new Set( vp.contentRoots() );
@@ -823,6 +887,9 @@ export function buildTools( vp, opts = {} ) {
 				const backdrop = a.frame !== false && ! a.camera_position && ! a.camera_target ? vp.backdrops?.() || [] : [];
 				const note = backdrop.length ? { framing: `left ${ backdrop.join( ', ' ) } out of the framing: it wraps around the scene like a sky, so the camera stays inside it` } : {};
 				const sv = vp.subjectView?.(), warnings = [];
+				// A shot often crops things on purpose, so "outside the camera view" is not a warning here (the guide covers it).
+				const unseen = notInPicture( vp, 20 ).filter( ( u ) => u.why !== 'outside the camera view' ).slice( 0, 5 );
+				if ( unseen.length ) warnings.push( `In the scene but not in this picture: ${ unseen.map( ( u ) => `${ u.name } (${ u.why })` ).join( '; ' ) }. Guide: why-invisible.` );
 				if ( sv && sv.share < 0.25 ) warnings.push( `The subject fills only ${ Math.round( sv.share * 100 ) }% of the picture. For the hero shot put the camera low (2-4 m) and closer, so subject_share is 0.4 to 0.6.` );
 				if ( sv && sv.share > 0.85 ) warnings.push( `The subject fills ${ Math.round( sv.share * 100 ) }% of the picture and is probably cut off at the edges: move the camera back until subject_share is 0.4 to 0.6.` );
 				if ( sv && sv.share >= 0.25 && sv.share <= 0.85 && ! sv.fog_hides ) note.framing_check = 'ok: the subject is well in the picture, no need to move the camera again';
@@ -1034,7 +1101,7 @@ export function buildTools( vp, opts = {} ) {
 			name: 'docs',
 			icon: 'pi-book',
 			label: ( a ) => a.name ? `Reading the three.js docs: ${ a.name }` : `Searching the three.js docs for "${ a.query || '' }"`,
-			description: 'The official three.js r187 documentation, its official examples and its manual. Pass query (words) to find pages, then name (e.g. "LatheGeometry", "webgl_shaders_ocean", "manual: fog") to read one; add focus (a property, function or topic) to see just that part. Use it whenever you are unsure of a class, a constructor argument or a property, and to see how three.js itself does water, sky, bloom, outlines, text or physics (kind "example"). Pages marked WebGPU only, and node/TSL classes, need the WebGPU renderer, which this viewport does not use.',
+			description: 'The official three.js r188 documentation, its official examples and its manual. Pass query (words) to find pages, then name (e.g. "LatheGeometry", "webgl_shaders_ocean", "manual: fog") to read one; add focus (a property, function or topic) to see just that part. Use it whenever you are unsure of a class, a constructor argument or a property, and to see how three.js itself does water, sky, bloom, outlines, text or physics (kind "example"). Pages marked WebGPU only, and node/TSL classes, need the WebGPU renderer, which this viewport does not use.',
 			parameters: { type: 'object', properties: {
 				query: { type: 'string', description: 'What to look for, e.g. "rounded box", "spotlight shadow", "ocean sky bloom".' },
 				kind: { type: 'string', enum: [ 'all', 'api', 'example', 'manual' ], description: 'Optional: search only class pages (api), official examples or the manual.' },
@@ -1045,7 +1112,7 @@ export function buildTools( vp, opts = {} ) {
 
 				const u = a.name ? `/api/docs?name=${ encodeURIComponent( a.name ) }&focus=${ encodeURIComponent( a.focus || '' ) }` : `/api/docs?q=${ encodeURIComponent( a.query || '' ) }&kind=${ encodeURIComponent( a.kind || '' ) }`;
 				const r = await ( await fetch( u ) ).json();
-				return { text: r.text ? `three.js r187 ${ r.kind === 'example' ? 'official example' : r.kind === 'manual' ? 'manual' : 'docs' }: ${ r.name }\n\n${ r.text }` : JSON.stringify( r ) };
+				return { text: r.text ? `three.js r188 ${ r.kind === 'example' ? 'official example' : r.kind === 'manual' ? 'manual' : 'docs' }: ${ r.name }\n\n${ r.text }` : JSON.stringify( r ) };
 
 			},
 		},
@@ -1117,13 +1184,88 @@ export function buildTools( vp, opts = {} ) {
 			name: 'read_console',
 			icon: 'pi-info-circle',
 			label: () => 'Checking for errors',
-			description: 'The page console: errors and warnings (newest last), including errors thrown inside onFrame animations. Read it when something does not appear or an animation stops.',
+			description: 'The page console: errors and warnings (newest last), including errors thrown inside onFrame animations, each kind with a one-line fix. Read it when something does not appear or an animation stops. Guides: errors, why-invisible.',
 			parameters: { type: 'object', properties: { clear: { type: 'boolean', description: 'Empty the log after reading.' } } },
 			run( a ) {
 
 				const lines = consoleLines.slice( - 40 );
 				if ( a.clear ) consoleLines.length = 0;
-				return { text: lines.length ? lines.join( '\n' ) : '(no errors or warnings)' };
+				return { text: lines.length ? withHints( lines ).join( '\n' ) : '(no errors or warnings)' }; // each kind of error gets one "fix:" line (js/error-hints.js)
+
+			},
+		},
+
+		{
+			name: 'scene_diff',
+			icon: 'pi-arrows-h',
+			label: () => 'Checking what changed',
+			description: 'What changed in the scene since the last scene_diff call: objects added, removed, moved, turned, resized, recoloured or hidden. Much shorter than get_scene: use it after a run_js to confirm the change did what you meant. The first call just remembers the scene.',
+			parameters: { type: 'object', properties: {} },
+			run() {
+
+				const now = new Map();
+				for ( const o of sceneSummary( vp, 2000 ).objects ) if ( o.name && o.name !== '(unnamed)' ) now.set( o.name, { p: o.position, r: o.rotation_deg || [ 0, 0, 0 ], s: o.scale || [ 1, 1, 1 ], c: o.color || '', v: o.visible !== false, par: o.parent || '' } );
+				const old = vp.diffBase; vp.diffBase = now;
+				if ( ! old ) return { text: JSON.stringify( { remembered: now.size, note: 'Scene remembered. Call scene_diff again after your next change.' } ) };
+				const far = ( a, b, eps ) => a.some( ( v, i ) => Math.abs( v - b[ i ] ) > eps );
+				const added = [], removed = [], changed = [];
+				for ( const [ n, a ] of now ) {
+
+					const b = old.get( n );
+					if ( ! b ) { added.push( n ); continue; }
+					const d = {};
+					if ( far( a.p, b.p, 0.005 ) ) d.moved = { from: b.p, to: a.p };
+					if ( far( a.r, b.r, 0.5 ) ) d.turned = { from: b.r, to: a.r };
+					if ( far( a.s, b.s, 0.005 ) ) d.resized = { from: b.s, to: a.s };
+					if ( a.c !== b.c ) d.colour = { from: b.c, to: a.c };
+					if ( a.v !== b.v ) d.visible = a.v;
+					if ( a.par !== b.par ) d.parent = { from: b.par || 'scene', to: a.par || 'scene' };
+					if ( Object.keys( d ).length ) changed.push( { name: n, ...d } );
+
+				}
+
+				for ( const n of old.keys() ) if ( ! now.has( n ) ) removed.push( n );
+				const cap = ( l ) => ( l.length > 40 ? [ ...l.slice( 0, 40 ), `(+${ l.length - 40 } more)` ] : l );
+				const out = { added: cap( added ), removed: cap( removed ), changed: cap( changed ) };
+				if ( ! added.length && ! removed.length && ! changed.length ) return { text: JSON.stringify( { nothing_changed: true, objects: now.size, note: 'No named object was added, removed, moved or restyled since the last call. If you expected a change, read_console.' } ) };
+				for ( const k of Object.keys( out ) ) if ( ! out[ k ].length ) delete out[ k ];
+				return { text: JSON.stringify( out ) };
+
+			},
+		},
+
+		{
+			name: 'perf_check',
+			icon: 'pi-gauge',
+			label: () => 'Measuring speed',
+			description: 'How fast the scene draws: frames per second (average and the slow 5%), draw calls, triangles, and the five heaviest objects. Use it when the user says it is slow or after adding many objects. Guide: many-things.',
+			parameters: { type: 'object', properties: { seconds: { type: 'number', description: 'How long to measure, default 1.5.' } } },
+			async run( a ) {
+
+				const secs = Math.max( 0.3, Math.min( 5, + a.seconds || 1.5 ) ), times = [];
+				await new Promise( ( done ) => { let last = performance.now(); const t0 = last; const f = ( t ) => { times.push( t - last ); last = t; if ( t - t0 < secs * 1000 ) requestAnimationFrame( f ); else done(); }; requestAnimationFrame( f ); } );
+				times.shift(); times.sort( ( x, y ) => x - y );
+				const avg = times.reduce( ( n, v ) => n + v, 0 ) / Math.max( 1, times.length ), p95 = times[ Math.min( times.length - 1, Math.floor( times.length * 0.95 ) ) ] || avg;
+				const info = vp.renderer.info.render, heavy = [];
+				for ( const o of vp.contentRoots() ) {
+
+					let tris = 0, meshes = 0;
+					o.traverse( ( m ) => { if ( m.isMesh && m.geometry ) { meshes ++; const g = m.geometry, n = g.index ? g.index.count : g.attributes.position?.count || 0; tris += n / 3 * ( m.isInstancedMesh ? m.count : 1 ); } } );
+					if ( meshes ) heavy.push( { name: o.name || '(unnamed)', triangles: Math.round( tris ), meshes } );
+
+				}
+
+				heavy.sort( ( x, y ) => y.triangles - x.triangles );
+				const fps = Math.round( 1000 / avg ), slow = Math.round( 1000 / p95 ), meshTotal = heavy.reduce( ( n, h ) => n + h.meshes, 0 );
+				const out = { fps, fps_slowest_5_percent: slow, frames_measured: times.length, draw_calls: info.calls, triangles: info.triangles, meshes: meshTotal, heaviest: heavy.slice( 0, 5 ) };
+				const tips = [];
+				if ( info.calls > 300 || meshTotal > 300 ) tips.push( 'Over 300 separate meshes: draw repeated things as one InstancedMesh (guide: many-things).' );
+				if ( info.triangles > 1500000 ) tips.push( 'Over 1.5 million triangles: use fewer segments on round shapes, or lighter models.' );
+				if ( heavy[ 0 ] && heavy[ 0 ].triangles > info.triangles * 0.5 && info.triangles > 300000 ) tips.push( `${ heavy[ 0 ].name } is more than half of all triangles.` );
+				if ( ! tips.length && fps < 30 ) tips.push( 'Few objects but slow: look at shadows (smaller shadow map, fewer lights that cast shadows) and post effects.' );
+				if ( tips.length ) out.tips = tips;
+				out.note = 'Measured in this panel window; a hidden or headless window draws slower than the user\'s screen.';
+				return { text: JSON.stringify( out ) };
 
 			},
 		},
@@ -1148,6 +1290,108 @@ export function buildTools( vp, opts = {} ) {
 	];
 
 	return tools;
+
+}
+
+/**
+ * make_prop: one prop modelled by Sculta, an optional program the user installs (sculta.mjs runs it). The tool is
+ * only in the list when the server found it. opts.settings() gives the model server; opts.grammar is true when
+ * that server applies grammars (then a plain `brief` can be turned into a program the grammar keeps well-formed).
+ */
+export function scultaTool( vp, opts = {} ) {
+
+	const post = ( url, body ) => fetch( url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( body ) } ).then( ( r ) => r.json() );
+
+	async function fromBrief( brief ) {
+
+		const s = opts.settings?.() || {};
+		const [ guide, g ] = await Promise.all( [ fetch( '/api/skills/sculta-props' ).then( ( r ) => r.json() ), fetch( '/api/sculta/grammar' ).then( ( r ) => r.json() ) ] );
+		if ( ! g.grammar ) throw new Error( 'Sculta gave no grammar; pass `program` instead.' );
+		const r = await post( '/llm/chat/completions?base=' + encodeURIComponent( s.base || '' ), {
+			model: s.model || 'local', temperature: 0.2, max_tokens: 4000, grammar: g.grammar, chat_template_kwargs: { enable_thinking: false },
+			messages: [ { role: 'system', content: guide.text + '\n\nReply with one complete program and nothing else.' }, { role: 'user', content: String( brief ) } ],
+		} );
+		const text = String( r.choices?.[ 0 ]?.message?.content || '' ).trim();
+		if ( ! text ) throw new Error( 'The model wrote no program for that brief; pass `program` instead.' );
+		return text;
+
+	}
+
+	return {
+		name: 'make_prop',
+		icon: 'pi-box',
+		label: ( a ) => `Modelling the ${ human( a.name || 'prop' ) } with Sculta`,
+		description: 'Model ONE prop with Sculta (curved, hollow or cut shapes: hulls, lamps, furniture, mugs, machine parts) and add it to the scene as one group named `name`, standing at the origin in metres. Read the guide `sculta-props` first: it has the rules and the language. Pass the whole program' + ( opts.grammar ? ', or a plain `brief` and the panel writes the program' : '' ) + '. On an error you get Sculta\'s own message: fix the program and call again. Then place the group with game.placeOn / game.beside and check with look.',
+		parameters: {
+			type: 'object',
+			properties: {
+				name: { type: 'string', description: 'Name for the new group, e.g. "Boat_1".' },
+				program: { type: 'string', description: 'The complete Sculta program for this one prop.' },
+				...( opts.grammar ? { brief: { type: 'string', description: 'Instead of program: what to build, with sizes in metres.' } } : {} ),
+			},
+			required: [ 'name' ],
+		},
+		async run( a ) {
+
+			const name = String( a.name || '' ).trim();
+			if ( ! name ) throw new Error( 'Give the prop a name.' );
+			if ( findByName( vp, name ) ) throw new Error( `An object named "${ name }" already exists; pass a different name.` );
+			let program = a.program;
+			if ( ! program && a.brief && opts.grammar ) program = await fromBrief( a.brief );
+			if ( ! program ) throw new Error( 'Pass `program`: the complete Sculta program for this prop.' );
+			const r = await post( '/api/sculta/make', { program } );
+			// Sculta's own words first, unchanged; then what they mean; then any notes it printed.
+			if ( ! r.ok ) throw new Error( [ 'Sculta: ' + ( r.error || 'failed' ), r.hint, r.notes ].filter( Boolean ).join( '\n' ) + ( a.program ? '' : '\nProgram written from your brief:\n' + program ) );
+			const bytes = Uint8Array.from( atob( r.glb ), ( c ) => c.charCodeAt( 0 ) );
+			const gltf = await new GLTFLoader().parseAsync( bytes.buffer, '' ); // glTF is Y up and in metres, like the panel
+			const root = gltf.scene;
+			root.name = name;
+			root.userData.source = 'sculta';
+			root.userData.program = program;
+			root.traverse( ( c ) => { if ( c.isMesh ) { c.castShadow = true; c.receiveShadow = true; } } );
+			vp.scene.add( root );
+			root.updateMatrixWorld( true );
+			// The group's own origin becomes the middle of its base, wherever the program built it, so it stands on the
+			// ground at the scene origin and the placement helpers move it by its foot.
+			const b0 = new THREE.Box3().setFromObject( root ), c = b0.getCenter( new THREE.Vector3() );
+			for ( const k of root.children ) k.position.sub( new THREE.Vector3( c.x, b0.min.y, c.z ) );
+			root.updateMatrixWorld( true );
+			const box = new THREE.Box3().setFromObject( root ), size = box.getSize( new THREE.Vector3() );
+			vp.added?.( root );
+			const out = { ok: true, added: name, size_m: { width_x: r3( size.x ), height_y: r3( size.y ), depth_z: r3( size.z ) }, world_box: { min: vec( box.min ), max: vec( box.max ) }, parts: r.parts.map( ( p ) => p.name ), triangles: r.parts.reduce( ( n, p ) => n + ( p.tris || 0 ), 0 ) };
+			if ( r.warnings?.length ) out.warnings = r.warnings;
+			if ( r.notes ) out.sculta_notes = r.notes; // e.g. helper parts that were exported too, and how to hide them
+			if ( ! a.program ) out.program = program;
+			out.next = 'It stands on the ground at the scene origin (its own origin is the middle of its base). Place it with game.placeOn or game.beside, then look.';
+			return { text: JSON.stringify( out ) };
+
+		},
+	};
+
+}
+
+/** Add or remove make_prop to match what the server found. Returns true when the tool is in the list. */
+export function syncSculta( on, { tools, agent, vp, settings, grammar = false } ) {
+
+	for ( let i = tools.length - 1; i >= 0; i -- ) if ( tools[ i ].name === 'make_prop' ) tools.splice( i, 1 );
+	if ( on ) tools.push( scultaTool( vp, { settings, grammar } ) );
+	if ( agent ) agent.byName = Object.fromEntries( tools.map( ( t ) => [ t.name, t ] ) );
+	return !! on;
+
+}
+
+/** Does this model server apply a grammar? Ask for a word and force a different one. Ignored (as some servers do) = false. */
+export async function grammarApplied( base, model ) {
+
+	try {
+
+		const r = await fetch( '/llm/chat/completions?base=' + encodeURIComponent( base || '' ), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( {
+			model: model || 'local', temperature: 0, max_tokens: 6, grammar: 'root ::= "QZX7"', chat_template_kwargs: { enable_thinking: false },
+			messages: [ { role: 'user', content: 'Reply with the word hello.' } ],
+		} ) } ).then( ( x ) => x.json() );
+		return String( r.choices?.[ 0 ]?.message?.content || '' ).trim() === 'QZX7';
+
+	} catch { return false; }
 
 }
 

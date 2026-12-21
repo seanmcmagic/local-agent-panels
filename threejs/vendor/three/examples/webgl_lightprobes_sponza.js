@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lightprobes_sponza  (https://threejs.org/examples/#webgl_lightprobes_sponza, MIT, three.js authors)
+// three.js r188 official example: webgl_lightprobes_sponza  (https://threejs.org/examples/#webgl_lightprobes_sponza, MIT, three.js authors)
 // webgl - light probe volume (Sponza) | light probe volume (Sponza)
 // Add-ons: lights/SunLight.js, controls/FirstPersonControls.js, libs/lil-gui.module.min.js, loaders/GLTFLoader.js, objects/Sky.js, lighting/LightProbeGridWebGL.js, helpers/LightProbeGridHelperWebGL.js
 
@@ -61,9 +61,8 @@ async function init() {
 	scene.add( sky );
 
 	const skyUniforms = sky.material.uniforms;
-	skyUniforms[ 'turbidity' ].value = 10;
 	skyUniforms[ 'rayleigh' ].value = 2;
-	skyUniforms[ 'mieCoefficient' ].value = 0.005;
+	skyUniforms[ 'mieCoefficient' ].value = 0.025;
 	skyUniforms[ 'mieDirectionalG' ].value = 0.8;
 	skyUniforms[ 'showSunDisc' ].value = false; // the sun is represented by the light
 

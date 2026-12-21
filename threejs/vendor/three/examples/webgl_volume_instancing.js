@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_volume_instancing  (https://threejs.org/examples/#webgl_volume_instancing, MIT, three.js authors)
+// three.js r188 official example: webgl_volume_instancing  (https://threejs.org/examples/#webgl_volume_instancing, MIT, three.js authors)
 // webgl2 - volume - instancing
 // Add-ons: controls/OrbitControls.js, loaders/VOXLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/vox/menger.vox

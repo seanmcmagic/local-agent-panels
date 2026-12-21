@@ -1,6 +1,6 @@
 # Rendering on Demand
 
-(three.js r187 manual: https://threejs.org/manual/#en/rendering-on-demand, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/rendering-on-demand, MIT, three.js authors)
 
 The topic might be obvious to many people but just in case ... most Three.js
 examples render continuously. In other words they setup a

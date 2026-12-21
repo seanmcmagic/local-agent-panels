@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_batch_lod_bvh  (https://threejs.org/examples/#webgl_batch_lod_bvh, MIT, three.js authors)
+// three.js r188 official example: webgl_batch_lod_bvh  (https://threejs.org/examples/#webgl_batch_lod_bvh, MIT, three.js authors)
 // raycaster - batch - lod - bvh | batch lod bvh - @three.ez/batched-mesh-extensions
 // Add-ons: libs/stats.module.js, controls/MapControls.js, environments/RoomEnvironment.js, libs/lil-gui.module.min.js
 

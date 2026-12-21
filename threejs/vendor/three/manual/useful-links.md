@@ -1,6 +1,6 @@
 # Useful Links
 
-(three.js r187 manual: https://threejs.org/manual/#en/useful-links, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/useful-links, MIT, three.js authors)
 
 The following is a collection of links that you might find useful when learning three.js.
 
@@ -51,6 +51,9 @@ and uses three.js as its coding tool.
 [Link:https://aerotwist.com/tutorials/ Aerotwist] tutorials by [link:https://github.com/paullewis/ Paul Lewis].
 
 -
+[link:https://cloud.needle.tools/articles/antialiasing-and-postprocessing Antialiasing and Post-Processing] by Felix Herbst - Explains how antialiasing interacts with depth and normal passes, with a live demo.
+
+-
 [link:https://discourse.threejs.org/t/three-js-bookshelf/2468 Three.js Bookshelf] - Looking for more resources about three.js or computer graphics in general?
 Check out the selection of literature recommended by the community.
 
@@ -96,6 +99,15 @@ graphics to students learning physics and math.
 [link:http://zz85.github.io/zz85-bookmarklets/threelabs.html Three.js Inspector]
 
 -
+[link:https://needle.click/inspector Needle Inspector] - Chrome DevTools extension for inspecting and editing live three.js scenes.
+
+-
+[link:https://mesh-baker.needle.tools/ Needle Mesh Baker] - Browser tool for simplifying meshes, baking textures, and exporting GLB files.
+
+-
+[link:https://compare.needle.tools/ Compare Things] - Browser tool for comparing 3D model variants and checking image differences between renders.
+
+-
 [link:http://idflood.github.io/ThreeNodes.js/ ThreeNodes.js].
 
 -
@@ -135,15 +147,8 @@ they may have information relating to very old versions of three.js.
 [link:http://blackjk3.github.io/threefab/ ThreeFab] - scene editor, maintained up until around three.js r50.
 
 -
-[link:http://bkcore.com/blog/3d/webgl-three-js-workflow-tips.html Max to Three.js workflow tips and tricks] by [link:https://github.com/BKcore BKcore]
-
--
 [link:http://12devsofxmas.co.uk/2012/01/webgl-and-three-js/ A whirlwind look at Three.js]
 by [link:http://github.com/nrocy Paul King]
-
--
-[link:http://bkcore.com/blog/3d/webgl-three-js-animated-selective-glow.html Animated selective glow in Three.js]
-by [link:https://github.com/BKcore BKcore]
 
 -
 [link:http://www.natural-science.or.jp/article/20120220155529.php Building A Physics Simulation Environment] - three.js tutorial in Japanese

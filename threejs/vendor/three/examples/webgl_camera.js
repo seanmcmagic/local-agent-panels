@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_camera  (https://threejs.org/examples/#webgl_camera, MIT, three.js authors)
+// three.js r188 official example: webgl_camera  (https://threejs.org/examples/#webgl_camera, MIT, three.js authors)
 // webgl - cameras | cameras
 // Add-ons: libs/stats.module.js
 

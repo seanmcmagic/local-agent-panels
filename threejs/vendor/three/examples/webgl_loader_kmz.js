@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_kmz  (https://threejs.org/examples/#webgl_loader_kmz, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_kmz  (https://threejs.org/examples/#webgl_loader_kmz, MIT, three.js authors)
 // webgl - KMZLoader | KMZLoader
 // Add-ons: controls/OrbitControls.js, loaders/KMZLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/kmz/Box.kmz

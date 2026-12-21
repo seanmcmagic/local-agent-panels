@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_smaa  (https://threejs.org/examples/#webgl_postprocessing_smaa, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_smaa  (https://threejs.org/examples/#webgl_postprocessing_smaa, MIT, three.js authors)
 // webgl - postprocessing smaa | post-processing SMAA
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/SMAAPass.js, postprocessing/OutputPass.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/brick_diffuse.jpg

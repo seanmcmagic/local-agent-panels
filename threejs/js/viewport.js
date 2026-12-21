@@ -7,10 +7,14 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isRuntimeObject } from './addons.js';
 
-export function createViewport( host ) {
+// Opt-in WebGPU spike: open the panel with ?renderer=webgpu. WebGL is the default and is not touched by it.
+// The Settings switch (saved) or ?renderer=webgpu turns it on; ?renderer=webgl always turns it off.
+export const wantsWebGPU = ( saved = false ) => { if ( typeof location === 'undefined' ) return false; const r = new URLSearchParams( location.search ).get( 'renderer' ); return r === 'webgpu' || ( r !== 'webgl' && saved === true ); };
+
+export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) {
 
 	// preserveDrawingBuffer lets `look` read pixels back without a second renderer.
-	const renderer = new THREE.WebGLRenderer( { antialias: true, preserveDrawingBuffer: true } );
+	const renderer = gpuRenderer || new THREE.WebGLRenderer( { antialias: true, preserveDrawingBuffer: true } );
 	renderer.setPixelRatio( Math.min( window.devicePixelRatio || 1, 2 ) );
 	renderer.shadowMap.enabled = true;
 	renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -21,7 +25,7 @@ export function createViewport( host ) {
 	scene.background = new THREE.Color( 0x202024 );
 
 	// Soft image-based light so an unlit scene is still readable; the agent can add real lights.
-	const pmrem = new THREE.PMREMGenerator( renderer );
+	const pmrem = new ( gpu ? gpu.PMREMGenerator : THREE.PMREMGenerator )( renderer );
 	const roomEnv = pmrem.fromScene( new RoomEnvironment(), 0.04 ).texture;
 	scene.environment = roomEnv;
 	scene.environmentIntensity = 0.6;

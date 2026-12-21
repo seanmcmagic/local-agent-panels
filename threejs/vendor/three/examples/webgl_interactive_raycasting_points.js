@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_interactive_raycasting_points  (https://threejs.org/examples/#webgl_interactive_raycasting_points, MIT, three.js authors)
+// three.js r188 official example: webgl_interactive_raycasting_points  (https://threejs.org/examples/#webgl_interactive_raycasting_points, MIT, three.js authors)
 // webgl - interactive - raycasting - points
 // Add-ons: libs/stats.module.js
 

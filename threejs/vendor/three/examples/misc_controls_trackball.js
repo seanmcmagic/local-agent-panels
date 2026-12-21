@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_controls_trackball  (https://threejs.org/examples/#misc_controls_trackball, MIT, three.js authors)
+// three.js r188 official example: misc_controls_trackball  (https://threejs.org/examples/#misc_controls_trackball, MIT, three.js authors)
 // webgl - trackball controls | trackball controls
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/TrackballControls.js
 

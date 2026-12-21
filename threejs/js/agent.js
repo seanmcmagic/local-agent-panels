@@ -43,7 +43,7 @@ function replyLimit( cap, budget, used ) {
 export function buildSystem( skills = [], extra = '' ) {
 
 	const own = skills.filter( ( k ) => k.source === 'panel' );
-	const groups = { 'cloudai-x': 'three.js API reference', gamedev: 'game design and web games', local: 'local' };
+	const groups = { deck: 'short how-to guides (load one by name when it matches)', 'cloudai-x': 'three.js API reference', gamedev: 'game design and web games', humanoit: 'Character mode only (Humanoit workflows)', local: 'local' };
 	const lines = own.map( ( k ) => `- ${ k.name }: ${ k.description }` );
 	for ( const [ src, label ] of Object.entries( groups ) ) {
 

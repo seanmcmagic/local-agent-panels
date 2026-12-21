@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometries  (https://threejs.org/examples/#webgl_geometries, MIT, three.js authors)
+// three.js r188 official example: webgl_geometries  (https://threejs.org/examples/#webgl_geometries, MIT, three.js authors)
 // webgl - geometries
 // Add-ons: libs/stats.module.js, geometries/ParametricGeometry.js, geometries/ParametricFunctions.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/uv_grid_opengl.jpg

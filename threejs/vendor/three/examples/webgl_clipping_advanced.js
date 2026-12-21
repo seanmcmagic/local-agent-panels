@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_clipping_advanced  (https://threejs.org/examples/#webgl_clipping_advanced, MIT, three.js authors)
+// three.js r188 official example: webgl_clipping_advanced  (https://threejs.org/examples/#webgl_clipping_advanced, MIT, three.js authors)
 // webgl - clipping planes - advanced
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: physics_ammo_break  (https://threejs.org/examples/#physics_ammo_break, MIT, three.js authors)
+// three.js r188 official example: physics_ammo_break  (https://threejs.org/examples/#physics_ammo_break, MIT, three.js authors)
 // Convex object breaking example | Physics threejs demo with convex objects breaking in real timePress mouse to throw balls and move the camera.
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, misc/ConvexObjectBreaker.js, geometries/ConvexGeometry.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/grid.png

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_gltf_compressed  (https://threejs.org/examples/#webgl_loader_gltf_compressed, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_gltf_compressed  (https://threejs.org/examples/#webgl_loader_gltf_compressed, MIT, three.js authors)
 // webgl - GLTFloader + compressed | GLTFLoader + compression extensions
 // Add-ons: environments/RoomEnvironment.js, controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/KTX2Loader.js, libs/meshopt_decoder.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/

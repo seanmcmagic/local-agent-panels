@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_ar_lighting  (https://threejs.org/examples/#webxr_ar_lighting, MIT, three.js authors)
+// three.js r188 official example: webxr_ar_lighting  (https://threejs.org/examples/#webxr_ar_lighting, MIT, three.js authors)
 // ar - lighting estimation
 // Add-ons: loaders/UltraHDRLoader.js, webxr/ARButton.js, webxr/XREstimatedLight.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/

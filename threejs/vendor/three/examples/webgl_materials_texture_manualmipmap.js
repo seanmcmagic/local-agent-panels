@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_texture_manualmipmap  (https://threejs.org/examples/#webgl_materials_texture_manualmipmap, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_texture_manualmipmap  (https://threejs.org/examples/#webgl_materials_texture_manualmipmap, MIT, three.js authors)
 // webgl - materials - manual mipmaping | texture manual mipmapping example
 // Add-ons: none
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/758px-Canestra_di_frutta_(Caravaggio).jpg

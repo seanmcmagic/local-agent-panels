@@ -1,6 +1,6 @@
 # Animation System
 
-(three.js r187 manual: https://threejs.org/manual/#en/animation-system, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/animation-system, MIT, three.js authors)
 
 ### Overview
 

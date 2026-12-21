@@ -23,11 +23,11 @@ A fixed angled view for strategy, builders, tactics, puzzles and dioramas.
 Fails when the camera looks less than 25° or more than 70° down, or when the hero (or the focus object named `player`)
 is outside the middle 60% of the frame or smaller than 3% / larger than 35% of it.
 
-## The rig (tested, r187)
+## The rig (tested, r188)
 Save it as the `camera` script. The hero, cursor or focus object is the object named `player`.
 <!-- rig: isometric.js -->
 ```js
-// Isometric rig (three.js r187): a fixed angled view (35 degrees down, 45 degrees round) with a narrow field of
+// Isometric rig (three.js r188): a fixed angled view (35 degrees down, 45 degrees round) with a narrow field of
 // view, so it looks close to a flat isometric drawing. WASD / left stick moves the hero in screen directions;
 // Q / E or LB / RB turn the view in 90-degree steps; the mouse wheel or d-pad up/down zooms.
 // Save as a game script: run_js with script: "camera".

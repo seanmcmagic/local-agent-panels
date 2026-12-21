@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lines_colors  (https://threejs.org/examples/#webgl_lines_colors, MIT, three.js authors)
+// three.js r188 official example: webgl_lines_colors  (https://threejs.org/examples/#webgl_lines_colors, MIT, three.js authors)
 // webgl - lines - colors | color lines
 // Add-ons: utils/GeometryUtils.js
 

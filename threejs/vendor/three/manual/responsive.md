@@ -1,6 +1,6 @@
 # Responsive Design
 
-(three.js r187 manual: https://threejs.org/manual/#en/responsive, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/responsive, MIT, three.js authors)
 
 This is the second article in a series of articles about three.js.
 The first article was about fundamentals.

@@ -25,11 +25,11 @@ The player sees through the hero's eyes. Everything else follows from that: the 
 `game` `press`, `playtest` and `act` fail when the camera is more than 0.4 m from the player's box, below 60% of
 their height, when the player's own body covers more than 12% of the view, or when there is no centred crosshair.
 
-## The rig (tested, r187)
+## The rig (tested, r188)
 Save it as the `camera` script (`run_js` with `script: "camera"`). It uses the object named `player` (or makes one).
 <!-- rig: first-person.js -->
 ```js
-// First-person rig (three.js r187): camera at the player's eyes, mouse look (pointer lock), WASD / left stick,
+// First-person rig (three.js r188): camera at the player's eyes, mouse look (pointer lock), WASD / left stick,
 // jump, a centred crosshair, gamepad. Save as a game script: run_js with script: "camera".
 const CAM = {
 	eye: 1.6,            // eye height above the player's feet (m)

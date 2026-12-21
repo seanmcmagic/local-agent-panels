@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_ktx2  (https://threejs.org/examples/#webgl_loader_texture_ktx2, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_ktx2  (https://threejs.org/examples/#webgl_loader_texture_ktx2, MIT, three.js authors)
 // webgl - KTX2 texture loader | KTX2 texture loader - webgl
 // Add-ons: loaders/KTX2Loader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/ktx2/

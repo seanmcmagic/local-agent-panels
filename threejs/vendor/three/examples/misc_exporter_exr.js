@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_exporter_exr  (https://threejs.org/examples/#misc_exporter_exr, MIT, three.js authors)
+// three.js r188 official example: misc_exporter_exr  (https://threejs.org/examples/#misc_exporter_exr, MIT, three.js authors)
 // webgl - exporter - exr
 // Add-ons: controls/OrbitControls.js, exporters/EXRExporter.js, loaders/HDRLoader.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/san_giuseppe_bridge_2k.hdr

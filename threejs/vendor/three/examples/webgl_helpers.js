@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_helpers  (https://threejs.org/examples/#webgl_helpers, MIT, three.js authors)
+// three.js r188 official example: webgl_helpers  (https://threejs.org/examples/#webgl_helpers, MIT, three.js authors)
 // webgl - helpers | helpers
 // Add-ons: loaders/GLTFLoader.js, helpers/VertexNormalsHelper.js, helpers/VertexTangentsHelper.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/LeePerrySmith/LeePerrySmith.glb

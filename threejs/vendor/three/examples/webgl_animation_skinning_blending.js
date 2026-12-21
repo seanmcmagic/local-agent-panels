@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_animation_skinning_blending  (https://threejs.org/examples/#webgl_animation_skinning_blending, MIT, three.js authors)
+// three.js r188 official example: webgl_animation_skinning_blending  (https://threejs.org/examples/#webgl_animation_skinning_blending, MIT, three.js authors)
 // webgl - animation - skinning | Skeletal Animation Blending
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, loaders/GLTFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/Soldier.glb

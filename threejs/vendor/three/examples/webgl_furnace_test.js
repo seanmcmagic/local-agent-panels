@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_furnace_test  (https://threejs.org/examples/#webgl_furnace_test, MIT, three.js authors)
+// three.js r188 official example: webgl_furnace_test  (https://threejs.org/examples/#webgl_furnace_test, MIT, three.js authors)
 // white furnace test | White Furnace energy conservation test by Jordan Santell
 // Add-ons: libs/lil-gui.module.min.js
 

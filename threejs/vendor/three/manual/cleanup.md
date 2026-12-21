@@ -1,6 +1,6 @@
 # Cleanup
 
-(three.js r187 manual: https://threejs.org/manual/#en/cleanup, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/cleanup, MIT, three.js authors)
 
 Three.js apps often use lots of memory. A 3D model
 might be 1 to 20 meg memory for all of its vertices.

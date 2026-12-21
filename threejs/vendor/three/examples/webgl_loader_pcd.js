@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_pcd  (https://threejs.org/examples/#webgl_loader_pcd, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_pcd  (https://threejs.org/examples/#webgl_loader_pcd, MIT, three.js authors)
 // webgl - PCD | PCD File format
 // Add-ons: controls/OrbitControls.js, loaders/PCDLoader.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/pcd/

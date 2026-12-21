@@ -1,6 +1,6 @@
 # Debugging JavaScript
 
-(three.js r187 manual: https://threejs.org/manual/#en/debugging-javascript, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/debugging-javascript, MIT, three.js authors)
 
 Most of this article is not directly about THREE.js but is
 rather about debugging JavaScript in general. It seemed important in

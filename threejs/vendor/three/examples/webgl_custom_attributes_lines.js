@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_custom_attributes_lines  (https://threejs.org/examples/#webgl_custom_attributes_lines, MIT, three.js authors)
+// three.js r188 official example: webgl_custom_attributes_lines  (https://threejs.org/examples/#webgl_custom_attributes_lines, MIT, three.js authors)
 // webgl - custom attributes [lines] | custom attributes example
 // Add-ons: loaders/FontLoader.js, geometries/TextGeometry.js, libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): fonts/helvetiker_bold.typeface.json

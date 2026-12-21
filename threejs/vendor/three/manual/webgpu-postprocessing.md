@@ -1,6 +1,6 @@
 # Post-Processing with WebGPURenderer
 
-(three.js r187 manual: https://threejs.org/manual/#en/webgpu-postprocessing, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/webgpu-postprocessing, MIT, three.js authors)
 
 `WebGPURenderer` comes with a brand-new component for post-processing. This article shows how the new system
 works and provides some basic guidelines about the usage.

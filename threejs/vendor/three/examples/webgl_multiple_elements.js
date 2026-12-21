@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_multiple_elements  (https://threejs.org/examples/#webgl_multiple_elements, MIT, three.js authors)
+// three.js r188 official example: webgl_multiple_elements  (https://threejs.org/examples/#webgl_multiple_elements, MIT, three.js authors)
 // webgl - multiple elements | multiple elements - webgl
 // Add-ons: controls/OrbitControls.js
 

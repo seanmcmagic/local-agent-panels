@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_handinput_pointerclick  (https://threejs.org/examples/#webxr_vr_handinput_pointerclick, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_handinput_pointerclick  (https://threejs.org/examples/#webxr_vr_handinput_pointerclick, MIT, three.js authors)
 // vr - handinput - point and click
 // Add-ons: webxr/VRButton.js, webxr/XRControllerModelFactory.js, webxr/OculusHandModel.js, webxr/OculusHandPointerModel.js, webxr/Text2D.js
 

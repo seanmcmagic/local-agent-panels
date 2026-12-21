@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_ar_plane_detection  (https://threejs.org/examples/#webxr_ar_plane_detection, MIT, three.js authors)
+// three.js r188 official example: webxr_ar_plane_detection  (https://threejs.org/examples/#webxr_ar_plane_detection, MIT, three.js authors)
 // ar - plane detection
 // Add-ons: webxr/ARButton.js, webxr/XRPlanes.js
 

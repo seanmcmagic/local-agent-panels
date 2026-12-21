@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_bumpmap  (https://threejs.org/examples/#webgl_materials_bumpmap, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_bumpmap  (https://threejs.org/examples/#webgl_materials_bumpmap, MIT, three.js authors)
 // webgl - materials - bump map [Lee Perry-Smith] | bump mapping without tangents
 // Add-ons: libs/lil-gui.module.min.js, loaders/GLTFLoader.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/LeePerrySmith/Infinite-Level_02_Disp_NoSmoothUV-4096.jpg, models/gltf/LeePerrySmith/LeePerrySmith.glb

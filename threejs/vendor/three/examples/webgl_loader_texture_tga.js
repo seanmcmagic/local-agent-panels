@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_tga  (https://threejs.org/examples/#webgl_loader_texture_tga, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_tga  (https://threejs.org/examples/#webgl_loader_texture_tga, MIT, three.js authors)
 // webgl - materials - TGA texture | TGA texture example by Daosheng Mu
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, loaders/TGALoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/crate_grey8.tga, textures/crate_color8.tga

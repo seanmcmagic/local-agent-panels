@@ -61,5 +61,8 @@ watch: ["game.score"] })` shows the frame and freezes game time; then `game({ ac
 seconds: 0.5 } })`, look at the new frame, decide the next move, and so on. Game time only runs during your moves, so
 thinking is free. Play until you win, lose or find a bug. `game({ action: "stop" })` ends it.
 
+**Sound and particles:** `game.sfx.play("jump")` and `game.burst("dust", player)` where the thing happens, once
+per event. Never write AudioContext or particle code. Guides: `sfx`, `vfx-bursts`.
+
 **Export:** `game({ action: "export", title: "My Game" })` writes ONE HTML file with the scene, the scripts and three.js inside.
 It runs offline with a double-click. One-off `run_js` code that was not saved as a script is not exported.

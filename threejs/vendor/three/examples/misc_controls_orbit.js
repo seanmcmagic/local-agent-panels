@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_controls_orbit  (https://threejs.org/examples/#misc_controls_orbit, MIT, three.js authors)
+// three.js r188 official example: misc_controls_orbit  (https://threejs.org/examples/#misc_controls_orbit, MIT, three.js authors)
 // webgl - orbit controls | orbit controls
 // Add-ons: controls/OrbitControls.js
 

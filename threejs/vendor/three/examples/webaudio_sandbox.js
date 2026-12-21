@@ -1,4 +1,4 @@
-// three.js r187 official example: webaudio_sandbox  (https://threejs.org/examples/#webaudio_sandbox, MIT, three.js authors)
+// three.js r188 official example: webaudio_sandbox  (https://threejs.org/examples/#webaudio_sandbox, MIT, three.js authors)
 // webaudio - sandbox | webaudio - sandbox
 // Add-ons: libs/lil-gui.module.min.js, controls/FirstPersonControls.js
 

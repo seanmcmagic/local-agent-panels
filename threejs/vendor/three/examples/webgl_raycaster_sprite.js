@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_raycaster_sprite  (https://threejs.org/examples/#webgl_raycaster_sprite, MIT, three.js authors)
+// three.js r188 official example: webgl_raycaster_sprite  (https://threejs.org/examples/#webgl_raycaster_sprite, MIT, three.js authors)
 // raycaster - sprite
 // Add-ons: controls/OrbitControls.js
 

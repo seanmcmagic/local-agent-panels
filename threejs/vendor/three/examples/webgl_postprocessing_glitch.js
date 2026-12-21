@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_glitch  (https://threejs.org/examples/#webgl_postprocessing_glitch, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_glitch  (https://threejs.org/examples/#webgl_postprocessing_glitch, MIT, three.js authors)
 // webgl - postprocessing - digital glitch | Glitch me wild:
 // Add-ons: postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/GlitchPass.js, postprocessing/OutputPass.js
 

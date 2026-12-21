@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lines_dashed  (https://threejs.org/examples/#webgl_lines_dashed, MIT, three.js authors)
+// three.js r188 official example: webgl_lines_dashed  (https://threejs.org/examples/#webgl_lines_dashed, MIT, three.js authors)
 // webgl - dashed lines | dashed lines example
 // Add-ons: libs/stats.module.js, utils/GeometryUtils.js
 

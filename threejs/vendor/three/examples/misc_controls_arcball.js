@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_controls_arcball  (https://threejs.org/examples/#misc_controls_arcball, MIT, three.js authors)
+// three.js r188 official example: misc_controls_arcball  (https://threejs.org/examples/#misc_controls_arcball, MIT, three.js authors)
 // webgl - arcball controls | arcball controls
 // Add-ons: libs/lil-gui.module.min.js, controls/ArcballControls.js, loaders/OBJLoader.js, loaders/HDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/obj/cerberus/, textures/equirectangular/

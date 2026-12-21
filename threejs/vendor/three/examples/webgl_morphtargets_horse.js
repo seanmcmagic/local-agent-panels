@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_morphtargets_horse  (https://threejs.org/examples/#webgl_morphtargets_horse, MIT, three.js authors)
+// three.js r188 official example: webgl_morphtargets_horse  (https://threejs.org/examples/#webgl_morphtargets_horse, MIT, three.js authors)
 // webgl - morph targets - horse | webgl - morph targets - horse
 // Add-ons: libs/stats.module.js, loaders/GLTFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/Horse.glb

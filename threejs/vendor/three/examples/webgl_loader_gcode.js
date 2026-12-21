@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_gcode  (https://threejs.org/examples/#webgl_loader_gcode, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_gcode  (https://threejs.org/examples/#webgl_loader_gcode, MIT, three.js authors)
 // webgl - loaders - GCode loader | GCode loader
 // Add-ons: controls/OrbitControls.js, loaders/GCodeLoader.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gcode/

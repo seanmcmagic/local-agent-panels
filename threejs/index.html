@@ -10,6 +10,8 @@
 { "imports": {
     "three": "./vendor/three/three.module.js",
     "three/addons/": "./vendor/three/addons/",
+    "three/webgpu": "./vendor/three/three.webgpu.js",
+    "three/tsl": "./vendor/three/three.tsl.js",
     "rapier": "./vendor/rapier/rapier.js",
     "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.21.0/dist/rapier.mjs": "./vendor/rapier/rapier.js"
 } }
@@ -29,7 +31,7 @@
         <div class="note">three.js Local Agent Panel: a local model builds scenes and games with tools you can watch. MIT licence.</div>
         <h4>Credits</h4>
         <div class="note credits">
-          <div><a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> r187 with its add-ons, examples and manual (MIT, © 2010-2026 three.js authors)</div>
+          <div><a href="https://threejs.org" target="_blank" rel="noopener">three.js</a> r188 with its add-ons, examples and manual (MIT, © 2010-2026 three.js authors)</div>
           <div><a href="https://rapier.rs" target="_blank" rel="noopener">Rapier</a> 0.21 physics (Apache-2.0, © Dimforge)</div>
           <div>Fonts: MgOpen (MAGENTA), Gentilis (SIL OFL), Droid (Apache-2.0), M PLUS Rounded (SIL OFL)</div>
           <div><a href="https://www.electronjs.org" target="_blank" rel="noopener">Electron</a> in the desktop app (MIT, © Electron contributors and GitHub Inc.)</div>
@@ -49,7 +51,14 @@
         <div class="row"><input type="checkbox" id="effects"><label for="effects" style="display:inline">Watch mode: grow objects in, follow with the camera</label></div>
         <div class="row"><input type="checkbox" id="modelFollowups"><label for="modelFollowups" style="display:inline">Suggest next steps with the model (a second or two after each reply)</label></div>
         <div class="row"><input type="checkbox" id="saveRuns"><label for="saveRuns" style="display:inline" title="The prompt, the plan, each step and what the checks found, as a file per run on this computer. Keys, folder paths and your user name are taken out.">Save each chat to the runs folder</label></div>
+        <div class="row"><input type="checkbox" id="webgpu"><label for="webgpu" style="display:inline" title="Draws with three.js's WebGPU renderer. Off by default.">WebGPU renderer (experimental)</label></div>
+        <div class="note" id="webgpuNote">Experimental. Materials, the building blocks, pictures, placement, assets and animation work. Post effects, Sky and Water do not draw, and exported games stay WebGL. Reload the panel after changing this. Example scene: <a href="showcase/neon-club.html?renderer=webgpu" target="_blank" rel="noopener">neon underpass</a> (also runs with <a href="showcase/neon-club.html?renderer=webgl" target="_blank" rel="noopener">WebGL</a>).</div>
         <label>Model label shown in the panel (blank = model id)<input type="text" id="label" spellcheck="false"></label>
+        <label title="Sculta is a separate, optional program for modelling props (GPL, not part of this panel). Leave blank when it is on your PATH.">Sculta program (optional): full path to sculta<input type="text" id="scultaPath" spellcheck="false" placeholder="blank = look on PATH"></label>
+        <div class="note" id="scultaNote"></div>
+        <label title="Your own models, animation downloads and sound libraries. The model can search them; the panel never copies or shares them.">Asset folders (optional): one folder per line<textarea id="assetFolders" rows="2" spellcheck="false" placeholder="a folder of models, animations or sounds"></textarea></label>
+        <div class="note" id="assetNote"></div>
+        <div class="note">Online asset search is powered by <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0), with motion capture from CMU, 100STYLE and hhtools (credits are collected for you) and CC0 sounds from SFXMint (AI-generated).</div>
         <div class="note" id="serverNote"></div>
       </div>
     </div>

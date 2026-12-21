@@ -1,6 +1,6 @@
 # Voxel(Minecraft Like) Geometry
 
-(three.js r187 manual: https://threejs.org/manual/#en/voxel-geometry, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/voxel-geometry, MIT, three.js authors)
 
 I've seen this topic come up more than once in various places.
 That is basically, "How do I make a voxel display like Minecraft".

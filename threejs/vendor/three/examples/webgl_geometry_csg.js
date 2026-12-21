@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_csg  (https://threejs.org/examples/#webgl_geometry_csg, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_csg  (https://threejs.org/examples/#webgl_geometry_csg, MIT, three.js authors)
 // geometry - csg | bvh csg - three-bvh-csg
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, libs/lil-gui.module.min.js
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Build the official-examples recipe set and the manual text from a three.js checkout (MIT, three.js authors).
 //
-//   git clone --depth 1 --branch r187 --filter=blob:none --sparse https://github.com/mrdoob/three.js.git three-r187
-//   git -C three-r187 sparse-checkout set --no-cone '/examples/*.html' '/manual/pages/**'
-//   node harness/build-recipes.mjs <path to three-r187>
+//   git clone --depth 1 --branch r188 --filter=blob:none --sparse https://github.com/mrdoob/three.js.git three-r188
+//   git -C three-r188 sparse-checkout set --no-cone '/examples/*.html' '/manual/pages/**'
+//   node harness/build-recipes.mjs <path to three-r188>
 //
 // Writes, next to the bundled docs (no dependencies, same style as docs-search.mjs):
 //   vendor/three/examples/<name>.js   the example's module script, with a header: title, add-ons used, assets it loads
@@ -39,7 +39,7 @@ for ( const f of fs.readdirSync( path.join( SRC, 'examples' ) ).filter( ( f ) =>
 	const addons = [ ...new Set( [ ...code.matchAll( /from\s*['"]three\/addons\/([^'"]+)['"]/g ) ].map( ( m ) => m[ 1 ] ) ) ];
 	const assets = [ ...new Set( [ ...code.matchAll( /['"`]((?:\.\/)?(?:textures|models|sounds|fonts|files|luts|materialx)\/[^'"`]+)['"`]/g ) ].map( ( m ) => m[ 1 ] ) ) ].slice( 0, 12 );
 	const head = [
-		`// three.js r187 official example: ${ name }  (https://threejs.org/examples/#${ name }, MIT, three.js authors)`,
+		`// three.js r188 official example: ${ name }  (https://threejs.org/examples/#${ name }, MIT, three.js authors)`,
 		`// ${ title }${ info && info.toLowerCase() !== title.toLowerCase() ? ' | ' + info : '' }`,
 		addons.length ? `// Add-ons: ${ addons.join( ', ' ) }` : '// Add-ons: none',
 		assets.length ? `// Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ${ assets.join( ', ' ) }` : null,
@@ -72,7 +72,7 @@ if ( fs.existsSync( pagesDir ) ) for ( const f of fs.readdirSync( pagesDir ).fil
 		.replace( /<(object|iframe|script|style)[\s\S]*?<\/\1>/g, '' );
 	body = decode( body.replace( /<[^>]+>/g, '' ) ).split( '\n' ).map( ( l ) => l.trim() ).join( '\n' ).replace( /\n{3,}/g, '\n\n' ).trim();
 	body = body.replace( /@@CODE(\d+)@@/g, ( m, i ) => '```js\n' + codes[ + i ] + '\n```' );
-	const out = `# ${ title }\n\n(three.js r187 manual: https://threejs.org/manual/#en/${ name }, MIT, three.js authors)\n\n${ body }\n`;
+	const out = `# ${ title }\n\n(three.js r188 manual: https://threejs.org/manual/#en/${ name }, MIT, three.js authors)\n\n${ body }\n`;
 	fs.writeFileSync( path.join( manDir, name + '.md' ), out );
 	pages ++; mbytes += out.length;
 
@@ -83,6 +83,6 @@ console.log( `manual: ${ pages } pages, ${ ( mbytes / 1e6 ).toFixed( 2 ) } MB` )
 // ---------------------------------------------------------------- add-on list
 const addDir = path.join( ROOT, 'vendor', 'three', 'addons' );
 const walk = ( d ) => fs.readdirSync( d, { withFileTypes: true } ).flatMap( ( e ) => e.isDirectory() ? walk( path.join( d, e.name ) ) : [ path.join( d, e.name ) ] );
-const files = walk( addDir ).map( ( f ) => path.relative( addDir, f ).replace( /\\/g, '/' ) ).filter( ( f ) => f.endsWith( '.js' ) ).sort();
-fs.writeFileSync( path.join( addDir, 'index.json' ), JSON.stringify( { revision: 'r187', note: 'WebGL add-ons from three.js r187 examples/jsm (MIT). Files that need three/webgpu or three/tsl, and the ones that load code from a CDN (TTFLoader, demuxer_mp4, AmmoPhysics, JoltPhysics), are left out.', files }, null, '\t' ) + '\n' );
+const files = walk( addDir ).map( ( f ) => path.relative( addDir, f ).replace( /\\/g, '/' ) ).filter( ( f ) => f.endsWith( '.js' ) && ! /three\/(webgpu|tsl)/.test( fs.readFileSync( path.join( addDir, f ), 'utf8' ) ) ).sort(); // WebGPU/TSL add-ons are shipped for ?renderer=webgpu only
+fs.writeFileSync( path.join( addDir, 'index.json' ), JSON.stringify( { revision: 'r188', note: 'WebGL add-ons from three.js r188 examples/jsm (MIT). Files that need three/webgpu or three/tsl, and the ones that load code from a CDN (TTFLoader, demuxer_mp4, AmmoPhysics, JoltPhysics), are left out.', files }, null, '\t' ) + '\n' );
 console.log( `add-ons: ${ files.length } files listed` );

@@ -1,6 +1,6 @@
 # How to update Things
 
-(three.js r187 manual: https://threejs.org/manual/#en/how-to-update-things, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/how-to-update-things, MIT, three.js authors)
 
 All objects by default automatically update their matrices if they have been added to the scene with
 

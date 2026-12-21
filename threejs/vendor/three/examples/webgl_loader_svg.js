@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_svg  (https://threejs.org/examples/#webgl_loader_svg, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_svg  (https://threejs.org/examples/#webgl_loader_svg, MIT, three.js authors)
 // webgl - svg loader | SVGLoader
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/SVGLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/svg/tiger.svg, models/svg/lineJoinsAndCaps.svg, models/svg/hexagon.svg, models/svg/energy.svg, models/svg/tests/1.svg, models/svg/tests/2.svg, models/svg/tests/3.svg, models/svg/tests/4.svg, models/svg/tests/5.svg, models/svg/tests/6.svg, models/svg/tests/7.svg, models/svg/tests/8.svg
@@ -100,6 +100,11 @@ function createGUI() {
 		'closePathInitialPoint': 'models/svg/tests/closePathInitialPoint.svg',
 		'closePathOpenSubpath': 'models/svg/tests/closePathOpenSubpath.svg',
 		'useHref': 'models/svg/tests/useHref.svg',
+		'currentColor': 'models/svg/tests/currentColor.svg',
+		'shortSegmentJoin': 'models/svg/tests/shortSegmentJoin.svg',
+		'zeroLengthSubpath': 'models/svg/tests/zeroLengthSubpath.svg',
+		'zeroSizeShapes': 'models/svg/tests/zeroSizeShapes.svg',
+		'mixed': 'models/svg/tests/mixed.svg',
 
 	} ).name( 'SVG File' ).onChange( update );
 

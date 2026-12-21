@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_rtt  (https://threejs.org/examples/#webgl_rtt, MIT, three.js authors)
+// three.js r188 official example: webgl_rtt  (https://threejs.org/examples/#webgl_rtt, MIT, three.js authors)
 // webgl - render-to-texture | render-to-texture webgl example
 // Add-ons: libs/stats.module.js
 

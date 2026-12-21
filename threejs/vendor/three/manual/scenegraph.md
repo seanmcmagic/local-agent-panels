@@ -1,6 +1,6 @@
 # Scene Graph
 
-(three.js r187 manual: https://threejs.org/manual/#en/scenegraph, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/scenegraph, MIT, three.js authors)
 
 This article is part of a series of articles about three.js. The
 first article is three.js fundamentals. If

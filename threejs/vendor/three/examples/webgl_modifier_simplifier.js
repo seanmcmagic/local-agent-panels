@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_modifier_simplifier  (https://threejs.org/examples/#webgl_modifier_simplifier, MIT, three.js authors)
+// three.js r188 official example: webgl_modifier_simplifier  (https://threejs.org/examples/#webgl_modifier_simplifier, MIT, three.js authors)
 // webgl - modifier - simplify modifier | threejs - Vertex Reduction using SimplifyModifier
 // Add-ons: controls/OrbitControls.js, libs/lil-gui.module.min.js, loaders/GLTFLoader.js, modifiers/SimplifyModifier.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/LeePerrySmith/LeePerrySmith.glb

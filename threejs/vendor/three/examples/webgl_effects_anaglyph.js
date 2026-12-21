@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_effects_anaglyph  (https://threejs.org/examples/#webgl_effects_anaglyph, MIT, three.js authors)
+// three.js r188 official example: webgl_effects_anaglyph  (https://threejs.org/examples/#webgl_effects_anaglyph, MIT, three.js authors)
 // webgl - effects - anaglyph | effects - anaglyph
 // Add-ons: effects/AnaglyphEffect.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/pisa/

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shadowmap_vsm  (https://threejs.org/examples/#webgl_shadowmap_vsm, MIT, three.js authors)
+// three.js r188 official example: webgl_shadowmap_vsm  (https://threejs.org/examples/#webgl_shadowmap_vsm, MIT, three.js authors)
 // webgl - VSM Shadows example | VSM Shadows example by Paul Brunt
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js
 

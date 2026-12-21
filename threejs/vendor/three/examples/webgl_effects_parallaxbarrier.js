@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_effects_parallaxbarrier  (https://threejs.org/examples/#webgl_effects_parallaxbarrier, MIT, three.js authors)
+// three.js r188 official example: webgl_effects_parallaxbarrier  (https://threejs.org/examples/#webgl_effects_parallaxbarrier, MIT, three.js authors)
 // webgl - effects - parallax barrier | effects - parallax barrier
 // Add-ons: effects/ParallaxBarrierEffect.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/pisa/

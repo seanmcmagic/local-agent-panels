@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lod  (https://threejs.org/examples/#webgl_lod, MIT, three.js authors)
+// three.js r188 official example: webgl_lod  (https://threejs.org/examples/#webgl_lod, MIT, three.js authors)
 // webgl - level of detail | level of detail
 // Add-ons: controls/FlyControls.js
 

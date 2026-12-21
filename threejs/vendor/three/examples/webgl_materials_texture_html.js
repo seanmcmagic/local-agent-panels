@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_texture_html  (https://threejs.org/examples/#webgl_materials_texture_html, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_texture_html  (https://threejs.org/examples/#webgl_materials_texture_html, MIT, three.js authors)
 // webgl - materials - html texture | webgl - HTMLTexture
 // Add-ons: geometries/RoundedBoxGeometry.js, environments/RoomEnvironment.js, interaction/InteractionManager.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/758px-Canestra_di_frutta_(Caravaggio).jpg

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_instancing_scatter  (https://threejs.org/examples/#webgl_instancing_scatter, MIT, three.js authors)
+// three.js r188 official example: webgl_instancing_scatter  (https://threejs.org/examples/#webgl_instancing_scatter, MIT, three.js authors)
 // webgl - instancing - scatter
 // Add-ons: math/MeshSurfaceSampler.js, loaders/GLTFLoader.js, libs/stats.module.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/gltf/Flower/Flower.glb

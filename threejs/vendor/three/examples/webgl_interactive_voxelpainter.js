@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_interactive_voxelpainter  (https://threejs.org/examples/#webgl_interactive_voxelpainter, MIT, three.js authors)
+// three.js r188 official example: webgl_interactive_voxelpainter  (https://threejs.org/examples/#webgl_interactive_voxelpainter, MIT, three.js authors)
 // webgl - interactive - voxel painter | voxel painter - webgl
 // Add-ons: none
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/square-outline-textured.png

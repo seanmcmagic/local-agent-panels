@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_texture3d  (https://threejs.org/examples/#webgl_texture3d, MIT, three.js authors)
+// three.js r188 official example: webgl_texture3d  (https://threejs.org/examples/#webgl_texture3d, MIT, three.js authors)
 // webgl - volume rendering example | Float volume render test (mip / isosurface)
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/NRRDLoader.js, shaders/VolumeShader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/nrrd/stent.nrrd, textures/cm_viridis.png, textures/cm_gray.png

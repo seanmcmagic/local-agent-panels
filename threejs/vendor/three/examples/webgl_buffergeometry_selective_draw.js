@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_selective_draw  (https://threejs.org/examples/#webgl_buffergeometry_selective_draw, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_selective_draw  (https://threejs.org/examples/#webgl_buffergeometry_selective_draw, MIT, three.js authors)
 // webgl - buffergeometry - selective - draw | buffergeometry - selective - draw
 // Add-ons: libs/stats.module.js
 

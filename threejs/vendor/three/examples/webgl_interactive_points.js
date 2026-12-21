@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_interactive_points  (https://threejs.org/examples/#webgl_interactive_points, MIT, three.js authors)
+// three.js r188 official example: webgl_interactive_points  (https://threejs.org/examples/#webgl_interactive_points, MIT, three.js authors)
 // webgl - interactive particles | webgl - interactive - particles
 // Add-ons: libs/stats.module.js, utils/BufferGeometryUtils.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/sprites/disc.png

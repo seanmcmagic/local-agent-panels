@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_teleport  (https://threejs.org/examples/#webxr_vr_teleport, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_teleport  (https://threejs.org/examples/#webxr_vr_teleport, MIT, three.js authors)
 // vr - teleport
 // Add-ons: geometries/BoxLineGeometry.js, webxr/VRButton.js, webxr/XRControllerModelFactory.js
 

@@ -1,6 +1,6 @@
 # Optimize Lots of Objects Animated
 
-(three.js r187 manual: https://threejs.org/manual/#en/optimize-lots-of-objects-animated, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/optimize-lots-of-objects-animated, MIT, three.js authors)
 
 This article is a continuation of an article about optimizing lots of objects
 . If you haven't read that

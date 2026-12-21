@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_godrays  (https://threejs.org/examples/#webgl_postprocessing_godrays, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_godrays  (https://threejs.org/examples/#webgl_postprocessing_godrays, MIT, three.js authors)
 // webgl - postprocessing - godrays | webgl god-rays example - three-good-godrays extension
 // Add-ons: libs/stats.module.js, loaders/GLTFLoader.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/godrays_demo.glb

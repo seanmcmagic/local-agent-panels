@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_minecraft  (https://threejs.org/examples/#webgl_geometry_minecraft, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_minecraft  (https://threejs.org/examples/#webgl_geometry_minecraft, MIT, three.js authors)
 // webgl - geometry - minecraft | minecraft demo. featuring painterly pack(left click: forward, right click: backward)
 // Add-ons: libs/stats.module.js, controls/FirstPersonControls.js, math/ImprovedNoise.js, utils/BufferGeometryUtils.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/minecraft/atlas.png

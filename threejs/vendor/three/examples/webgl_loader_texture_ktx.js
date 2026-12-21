@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_ktx  (https://threejs.org/examples/#webgl_loader_texture_ktx, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_ktx  (https://threejs.org/examples/#webgl_loader_texture_ktx, MIT, three.js authors)
 // webgl - materials - compressed textures | webgl - compressed KTX textures
 // Add-ons: loaders/KTXLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/compressed/disturb_PVR2bpp.ktx, textures/compressed/lensflare_PVR4bpp.ktx, textures/compressed/disturb_BC1.ktx, textures/compressed/lensflare_BC3.ktx, textures/compressed/normal.bc5.ktx, textures/compressed/disturb_ETC1.ktx, textures/compressed/normal.eac_rg.ktx, textures/compressed/disturb_ASTC4x4.ktx, textures/compressed/lensflare_ASTC8x8.ktx

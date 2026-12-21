@@ -113,6 +113,7 @@ export const HOSTED_EDITOR = 'https://humanoit.dev';
 export const ALLOWED_TOOLS = new Set( [
 	'humanoit_inspect', 'humanoit_open_panel', 'humanoit_set_hair_color', 'humanoit_set_garment_color',
 	'humanoit_list_controls', 'humanoit_set_controls', 'humanoit_measurements', 'humanoit_capture', 'humanoit_smooth_face',
+	'humanoit_measure_extremity', 'humanoit_measure_hair_guides', // read-only: sizes of hands, feet and hair guides (Humanoit's hands, feet and hair workflows)
 	'humanoit_get_preview', 'humanoit_set_preview',
 	'humanoit_list_outfit', 'humanoit_wear_garment', 'humanoit_adjust_garment', 'humanoit_remove_garment',
 	'humanoit_list_hairstyles', 'humanoit_apply_hairstyle', 'humanoit_groom_hair', 'humanoit_curl_hair',
@@ -294,7 +295,7 @@ export function createHumanoitLink( { log = () => {}, mature = () => false } = {
 
 	const seen = new Set(); // sha1 of capture pictures Humanoit gave us (filterLlmBody)
 	let child = null, buf = '', nextId = 1, pending = new Map(), state = { connected: false, origin: null, since: null, error: null };
-	let projects = process.env.HUMANOIT_PROJECTS || '';
+	let projects = process.env.HUMANOIT_PROJECTS || '', scriptDir = null;
 
 	function stop( reason ) {
 
@@ -344,6 +345,7 @@ export function createHumanoitLink( { log = () => {}, mature = () => false } = {
 
 		const cfg = parsePairingLine( text );
 		stop();
+		scriptDir = path.dirname( path.dirname( cfg.script ) ); // the user's Humanoit folder: its skills/ feed the humanoit-* guides
 		child = spawn( cfg.command, cfg.args, { stdio: [ 'pipe', 'pipe', 'pipe' ], windowsHide: true } );
 		child.stdout.setEncoding( 'utf8' );
 		child.stdout.on( 'data', onData );
@@ -433,7 +435,7 @@ export function createHumanoitLink( { log = () => {}, mature = () => false } = {
 	}
 
 	return {
-		pair, stop, seen,
+		pair, stop, seen, dir: () => scriptDir,
 		async call( name, args ) {
 
 			await autoPair();

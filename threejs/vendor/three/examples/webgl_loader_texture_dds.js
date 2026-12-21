@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_dds  (https://threejs.org/examples/#webgl_loader_texture_dds, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_dds  (https://threejs.org/examples/#webgl_loader_texture_dds, MIT, three.js authors)
 // webgl - materials - compressed textures | webgl - compressed textures
 // Add-ons: loaders/DDSLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/compressed/disturb_dxt1_nomip.dds, textures/compressed/disturb_dxt1_mip.dds, textures/compressed/hepatica_dxt3_mip.dds, textures/compressed/explosion_dxt5_mip.dds, textures/compressed/disturb_argb_nomip.dds, textures/compressed/disturb_argb_mip.dds, textures/compressed/disturb_dx10_bc6h_signed_nomip.dds, textures/compressed/disturb_dx10_bc6h_signed_mip.dds, textures/compressed/disturb_dx10_bc6h_unsigned_nomip.dds, textures/compressed/disturb_dx10_bc6h_unsigned_mip.dds, textures/wave_normals_24bit_uncompressed.dds, textures/compressed/Mountains.dds

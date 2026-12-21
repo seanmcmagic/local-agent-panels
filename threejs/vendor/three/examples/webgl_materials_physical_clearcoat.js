@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_physical_clearcoat  (https://threejs.org/examples/#webgl_materials_physical_clearcoat, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_physical_clearcoat  (https://threejs.org/examples/#webgl_materials_physical_clearcoat, MIT, three.js authors)
 // webgl - materials - clearcoat
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, loaders/HDRCubeTextureLoader.js, textures/FlakesTexture.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/pisaHDR/, textures/carbon/Carbon.png, textures/carbon/Carbon_Normal.png, textures/water/Water_1_M_Normal.jpg, textures/golfball.jpg, textures/pbr/Scratched_gold/Scratched_gold_01_1K_Normal.png

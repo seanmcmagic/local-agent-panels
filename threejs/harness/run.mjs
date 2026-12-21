@@ -157,15 +157,16 @@ async function main() {
 	const result = mock || page ? null : addJob( id, descriptor, settings );
 	const mockKind = [ 'empty', 'picker' ].includes( o.mock ) ? o.mock : '1';
 	const url = page ? ( /^https?:/.test( page ) ? page : 'file:///' + path.resolve( page ).replace( /\\/g, '/' ) )
-		: `http://127.0.0.1:${ port }/?${ mock ? 'mock=' + mockKind : 'job=' + encodeURIComponent( id ) }`;
+		: `http://127.0.0.1:${ port }/?${ mock ? 'mock=' + mockKind : 'job=' + encodeURIComponent( id ) }${ o.renderer === 'webgpu' ? '&renderer=webgpu' : '' }`;
+	const showPath = typeof o.path === 'string' ? `http://127.0.0.1:${ port }${ o.path }` : null; // --path /showcase/x.html with --eval: open that page of this server instead of the panel
 
 	const [ w, h ] = String( o.size || '1400x860' ).split( 'x' ).map( Number );
 	const userDir = fs.mkdtempSync( path.join( os.tmpdir(), 'threejs-panel-chrome-' ) );
 	const chromeArgs = [
-		'--headless=new', `--user-data-dir=${ userDir }`, '--remote-debugging-port=0', `--window-size=${ w },${ h }`,
+		...( o.headful ? [ '--window-position=40,40' ] : [ '--headless=new' ] ), `--user-data-dir=${ userDir }`, '--remote-debugging-port=0', `--window-size=${ w },${ h }`,
 		'--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--hide-scrollbars',
 		'--disable-background-timer-throttling', '--disable-renderer-backgrounding',
-		...( o.gpu ? [] : [ '--use-angle=swiftshader', '--enable-unsafe-swiftshader' ] ),
+		...( o.gpu ? [ '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', ...( o.uncapped ? [ '--disable-frame-rate-limit', '--disable-gpu-vsync' ] : [] ) ] : [ '--use-angle=swiftshader', '--enable-unsafe-swiftshader' ] ),
 		'about:blank',
 	];
 	const chrome = spawn( findChrome( o.chrome ), chromeArgs, { stdio: 'ignore', detached: process.platform !== 'win32' } );
@@ -204,7 +205,7 @@ async function main() {
 
 		}
 
-		await cdp.send( 'Page.navigate', { url } );
+		await cdp.send( 'Page.navigate', { url: showPath || url } );
 
 		if ( page && o.controls ) {
 
@@ -258,7 +259,7 @@ async function main() {
 			// The scripted demo needs a few seconds (fonts, PMREM, tool steps).
 			for ( let i = 0; i < 100; i ++ ) {
 
-				const r = await cdp.send( 'Runtime.evaluate', { expression: mockKind === 'picker' ? "!!document.querySelector('.model-pop .modelrow')" : mockKind === 'empty' ? "!!document.querySelector('.example')" : "!!document.querySelector('.bubble.agent')", returnByValue: true } );
+				const r = await cdp.send( 'Runtime.evaluate', { expression: showPath ? 'window.__ready === true' : mockKind === 'picker' ? "!!document.querySelector('.model-pop .modelrow')" : mockKind === 'empty' ? "!!document.querySelector('.example')" : "!!document.querySelector('.bubble.agent')", returnByValue: true } );
 				if ( r.result.value ) break;
 				await sleep( 200 );
 

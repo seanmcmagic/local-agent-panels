@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_sandbox  (https://threejs.org/examples/#webxr_vr_sandbox, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_sandbox  (https://threejs.org/examples/#webxr_vr_sandbox, MIT, three.js authors)
 // vr - sandbox
 // Add-ons: loaders/HDRLoader.js, objects/Reflector.js, webxr/VRButton.js, interactive/HTMLMesh.js, interactive/InteractiveGroup.js, webxr/XRControllerModelFactory.js, libs/lil-gui.module.min.js, libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/

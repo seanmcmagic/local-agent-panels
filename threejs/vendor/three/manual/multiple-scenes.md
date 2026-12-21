@@ -1,6 +1,6 @@
 # Multiple Canvases Multiple Scenes
 
-(three.js r187 manual: https://threejs.org/manual/#en/multiple-scenes, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/multiple-scenes, MIT, three.js authors)
 
 A common question is how to use THREE.js with multiple canvases.
 Let's say you want to make an e-commerce site or you want to make

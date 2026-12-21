@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_mdd  (https://threejs.org/examples/#webgl_loader_mdd, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_mdd  (https://threejs.org/examples/#webgl_loader_mdd, MIT, three.js authors)
 // WebGL - MDDLoader | MDDLoader
 // Add-ons: loaders/MDDLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/mdd/cube.mdd

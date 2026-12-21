@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_math_obb  (https://threejs.org/examples/#webgl_math_obb, MIT, three.js authors)
+// three.js r188 official example: webgl_math_obb  (https://threejs.org/examples/#webgl_math_obb, MIT, three.js authors)
 // webgl - math - OBB | OBB (Oriented Bounding Box)
 // Add-ons: math/OBB.js, controls/OrbitControls.js, libs/stats.module.js
 

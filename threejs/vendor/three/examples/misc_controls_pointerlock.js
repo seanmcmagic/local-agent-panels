@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_controls_pointerlock  (https://threejs.org/examples/#misc_controls_pointerlock, MIT, three.js authors)
+// three.js r188 official example: misc_controls_pointerlock  (https://threejs.org/examples/#misc_controls_pointerlock, MIT, three.js authors)
 // pointerlock controls
 // Add-ons: controls/PointerLockControls.js
 

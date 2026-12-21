@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_ar_cones  (https://threejs.org/examples/#webxr_ar_cones, MIT, three.js authors)
+// three.js r188 official example: webxr_ar_cones  (https://threejs.org/examples/#webxr_ar_cones, MIT, three.js authors)
 // ar - cones
 // Add-ons: webxr/ARButton.js
 

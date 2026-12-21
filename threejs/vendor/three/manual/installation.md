@@ -1,6 +1,6 @@
 # Installation
 
-(three.js r187 manual: https://threejs.org/manual/#en/installation, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/installation, MIT, three.js authors)
 
 ### Project structure
 

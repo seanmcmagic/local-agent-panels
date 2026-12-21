@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_texture2darray_compressed  (https://threejs.org/examples/#webgl_texture2darray_compressed, MIT, three.js authors)
+// three.js r188 official example: webgl_texture2darray_compressed  (https://threejs.org/examples/#webgl_texture2darray_compressed, MIT, three.js authors)
 // webgl - 2D compressed texture array | 2D Compressed Texture Array
 // Add-ons: libs/stats.module.js, loaders/KTX2Loader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/spiritedaway.ktx2

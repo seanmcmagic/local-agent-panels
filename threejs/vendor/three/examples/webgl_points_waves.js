@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_points_waves  (https://threejs.org/examples/#webgl_points_waves, MIT, three.js authors)
+// three.js r188 official example: webgl_points_waves  (https://threejs.org/examples/#webgl_points_waves, MIT, three.js authors)
 // webgl - particles - waves | webgl particles waves example
 // Add-ons: libs/stats.module.js
 

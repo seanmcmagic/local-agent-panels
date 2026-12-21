@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lights_hemisphere  (https://threejs.org/examples/#webgl_lights_hemisphere, MIT, three.js authors)
+// three.js r188 official example: webgl_lights_hemisphere  (https://threejs.org/examples/#webgl_lights_hemisphere, MIT, three.js authors)
 // webgl - lights - hemisphere light | webgl hemisphere light example
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, loaders/GLTFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/Flamingo.glb

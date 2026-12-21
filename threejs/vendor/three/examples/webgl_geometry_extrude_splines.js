@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_extrude_splines  (https://threejs.org/examples/#webgl_geometry_extrude_splines, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_extrude_splines  (https://threejs.org/examples/#webgl_geometry_extrude_splines, MIT, three.js authors)
 // webgl - geometry - spline extrusion | spline extrusion examples
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, curves/CurveExtras.js, controls/OrbitControls.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_multiple_elements_text  (https://threejs.org/examples/#webgl_multiple_elements_text, MIT, three.js authors)
+// three.js r188 official example: webgl_multiple_elements_text  (https://threejs.org/examples/#webgl_multiple_elements_text, MIT, three.js authors)
 // webgl - multiple elements with text | multiple elements with text - webgl
 // Add-ons: controls/OrbitControls.js
 

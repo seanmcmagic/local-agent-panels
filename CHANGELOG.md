@@ -1,5 +1,39 @@
 # Changelog
 
+## 0.2.2 (2026-12-21)
+
+A three.js panel release. The other panels are unchanged. Details: [threejs/CHANGELOG.md](threejs/CHANGELOG.md).
+
+### Added (three.js panel)
+- **three.js r188** replaces r187: core, 302 WebGL add-ons, 357 official examples, the manual and 757 docs pages.
+- **Asset library:** `search_assets`, `add_asset`, `play_animation` and `play_sound`. Search covers your own folders
+  and free online libraries (Poly Haven, CC0; the CMU, 100STYLE and Parkour motion-capture sets; SFXMint sounds, CC0
+  and AI-generated). Nothing is bundled; assets are fetched one at a time and credits that are owed are written to
+  `exports/CREDITS.txt`.
+- **Characters that animate:** one body with many clips, blending, walks moved at the clip's own speed, routines.
+  Clips made for a different skeleton are not offered, and the model is told why.
+- **Ready-made sounds and particles:** 15 built-in game sounds (ZzFX, MIT) through `play_sound` and `game.sfx`,
+  particle bursts and trails through `game.burst` and `game.trail`. They also work in an exported game.
+- **Two new tools:** `scene_diff` (what changed since the last check) and `perf_check` (frames per second, draw
+  calls, triangles, heaviest objects).
+- **Clearer feedback:** `look` names objects that are hidden, have no size, are see-through or are too small to see.
+  `read_console` adds one "fix:" line per kind of error.
+- **Optional props with Sculta:** when you have installed Sculta yourself, a `make_prop` tool models curved and
+  hollow shapes. Sculta is GPL software and is not included.
+- **Character mode guides:** Humanoit's own workflows load as guides in Character mode.
+- **WebGPU renderer, experimental and off by default:** a Settings switch draws with three.js's WebGPU renderer.
+  Materials, building blocks, pictures, placement, assets and animation work; post effects, Sky and Water do not
+  draw there and exported games stay WebGL. An example scene (`threejs/showcase/neon-club.html`) runs on both.
+
+### Changed (three.js panel)
+- With r188, a hemisphere or ambient light also reflects on metals, so they are no longer black without an
+  environment map. Scenes with an environment map and such a fill light get slightly brighter.
+- three.js removed `GTAOPass`, `SSAOPass`, `SAOPass`, `SSRPass`, `TAARenderPass`, `Water2`, `Refractor` and other
+  files in r188. A script that asks for one gets a message naming the replacement. Screen-space ambient occlusion
+  and reflections now exist only for the WebGPU renderer.
+- Models compressed with meshopt now load. `run_js` sends hand-written model loaders, animation mixers and sound
+  code to the tools made for them.
+
 ## 0.2.1 (2026-12-20)
 
 A three.js panel release. The other panels change only where they share files (the prompt sentences and the first-run

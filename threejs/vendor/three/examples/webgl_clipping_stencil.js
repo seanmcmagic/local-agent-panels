@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_clipping_stencil  (https://threejs.org/examples/#webgl_clipping_stencil, MIT, three.js authors)
+// three.js r188 official example: webgl_clipping_stencil  (https://threejs.org/examples/#webgl_clipping_stencil, MIT, three.js authors)
 // webgl - clipping stencil | solid geometry with clip planes and stencil materials
 // Add-ons: controls/OrbitControls.js, libs/lil-gui.module.min.js, libs/stats.module.js
 

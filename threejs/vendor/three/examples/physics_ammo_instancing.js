@@ -1,4 +1,4 @@
-// three.js r187 official example: physics_ammo_instancing  (https://threejs.org/examples/#physics_ammo_instancing, MIT, three.js authors)
+// three.js r188 official example: physics_ammo_instancing  (https://threejs.org/examples/#physics_ammo_instancing, MIT, three.js authors)
 // physics - ammo.js instancing
 // Add-ons: controls/OrbitControls.js, physics/AmmoPhysics.js, libs/stats.module.js
 

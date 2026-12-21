@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_lensflares  (https://threejs.org/examples/#webgl_lensflares, MIT, three.js authors)
+// three.js r188 official example: webgl_lensflares  (https://threejs.org/examples/#webgl_lensflares, MIT, three.js authors)
 // webgl - lensflares | lensflares
 // Add-ons: libs/stats.module.js, controls/FlyControls.js, objects/Lensflare.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/lensflare/lensflare0.png, textures/lensflare/lensflare3.png

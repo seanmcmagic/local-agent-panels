@@ -1,6 +1,6 @@
 # Loading a .GLTF File
 
-(three.js r187 manual: https://threejs.org/manual/#en/load-gltf, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/load-gltf, MIT, three.js authors)
 
 In a previous lesson we loaded an .OBJ file. If
 you haven't read it you might want to check it out first.

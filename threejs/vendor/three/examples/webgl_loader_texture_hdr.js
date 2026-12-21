@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_hdr  (https://threejs.org/examples/#webgl_loader_texture_hdr, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_hdr  (https://threejs.org/examples/#webgl_loader_texture_hdr, MIT, three.js authors)
 // webgl - materials - HDR texture loader | webgl HDR (RGBE) texture loader example
 // Add-ons: libs/lil-gui.module.min.js, loaders/HDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/memorial.hdr

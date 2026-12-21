@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_rollercoaster  (https://threejs.org/examples/#webxr_vr_rollercoaster, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_rollercoaster  (https://threejs.org/examples/#webxr_vr_rollercoaster, MIT, three.js authors)
 // vr - roller coaster
 // Add-ons: misc/RollerCoaster.js, webxr/VRButton.js
 

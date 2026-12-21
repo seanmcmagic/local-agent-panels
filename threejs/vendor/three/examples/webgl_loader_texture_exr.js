@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_texture_exr  (https://threejs.org/examples/#webgl_loader_texture_exr, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_texture_exr  (https://threejs.org/examples/#webgl_loader_texture_exr, MIT, three.js authors)
 // webgl - materials - EXR texture loader | webgl EXR texture loader example
 // Add-ons: libs/lil-gui.module.min.js, loaders/EXRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/memorial.exr

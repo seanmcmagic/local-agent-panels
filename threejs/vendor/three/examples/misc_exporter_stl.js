@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_exporter_stl  (https://threejs.org/examples/#misc_exporter_stl, MIT, three.js authors)
+// three.js r188 official example: misc_exporter_stl  (https://threejs.org/examples/#misc_exporter_stl, MIT, three.js authors)
 // webgl - exporter - stl
 // Add-ons: controls/OrbitControls.js, exporters/STLExporter.js, libs/lil-gui.module.min.js
 

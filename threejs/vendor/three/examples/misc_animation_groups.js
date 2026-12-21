@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_animation_groups  (https://threejs.org/examples/#misc_animation_groups, MIT, three.js authors)
+// three.js r188 official example: misc_animation_groups  (https://threejs.org/examples/#misc_animation_groups, MIT, three.js authors)
 // webgl - animation - groups
 // Add-ons: libs/stats.module.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_toon  (https://threejs.org/examples/#webgl_materials_toon, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_toon  (https://threejs.org/examples/#webgl_materials_toon, MIT, three.js authors)
 // webgl - materials | Toon Material with OutlineEffect
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, effects/OutlineEffect.js, loaders/FontLoader.js, geometries/TextGeometry.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): fonts/gentilis_regular.typeface.json

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_instancing  (https://threejs.org/examples/#webgl_buffergeometry_instancing, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_instancing  (https://threejs.org/examples/#webgl_buffergeometry_instancing, MIT, three.js authors)
 // webgl - instancing test (single triangle) | instancing demo (single triangle)
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js
 

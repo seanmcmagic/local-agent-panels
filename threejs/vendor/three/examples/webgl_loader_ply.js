@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_ply  (https://threejs.org/examples/#webgl_loader_ply, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_ply  (https://threejs.org/examples/#webgl_loader_ply, MIT, three.js authors)
 // webgl - PLY | PLY loader test by Wei Meng.
 // Add-ons: libs/stats.module.js, loaders/PLYLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/ply/ascii/dolphins.ply, ./models/ply/binary/Lucy100k.ply

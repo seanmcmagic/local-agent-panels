@@ -1,6 +1,6 @@
 # Loading 3D Models
 
-(three.js r187 manual: https://threejs.org/manual/#en/loading-3d-models, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/loading-3d-models, MIT, three.js authors)
 
 3D models are available in hundreds of file formats, each with different
 purposes, assorted features, and varying complexity. Although
@@ -35,7 +35,7 @@ Sketchfab, or various tools include glTF export:
 
 - Blender by the Blender Foundation
 
-- Substance Painter by Allegorithmic
+- Substance 3D Painter by Adobe
 
 - Modo by Foundry
 

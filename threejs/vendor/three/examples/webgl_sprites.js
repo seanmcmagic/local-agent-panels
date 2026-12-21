@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_sprites  (https://threejs.org/examples/#webgl_sprites, MIT, three.js authors)
+// three.js r188 official example: webgl_sprites  (https://threejs.org/examples/#webgl_sprites, MIT, three.js authors)
 // webgl - sprites | sprites
 // Add-ons: none
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/sprite0.png, textures/sprite1.png, textures/sprite2.png

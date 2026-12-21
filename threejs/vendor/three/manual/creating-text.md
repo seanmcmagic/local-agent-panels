@@ -1,6 +1,6 @@
 # Creating Text
 
-(three.js r187 manual: https://threejs.org/manual/#en/creating-text, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/creating-text, MIT, three.js authors)
 
 There are often times when you might need to use text in your three.js application - here are
 a couple of ways that you can do so.

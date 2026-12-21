@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_xr_cubes  (https://threejs.org/examples/#webxr_xr_cubes, MIT, three.js authors)
+// three.js r188 official example: webxr_xr_cubes  (https://threejs.org/examples/#webxr_xr_cubes, MIT, three.js authors)
 // xr - cubes | xr - interactive cubes
 // Add-ons: geometries/BoxLineGeometry.js, webxr/XRButton.js, webxr/XRControllerModelFactory.js
 

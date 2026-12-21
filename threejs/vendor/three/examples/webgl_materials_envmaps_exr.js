@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_envmaps_exr  (https://threejs.org/examples/#webgl_materials_envmaps_exr, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_envmaps_exr  (https://threejs.org/examples/#webgl_materials_envmaps_exr, MIT, three.js authors)
 // threejs webgl - materials - equirectangular exr image based lighting | threejs - Example of an IBL (Image based lighting) pipeline based around equirectangular EXR lightprobe data. Created by Richard Monette
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/EXRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/piz_compressed.exr, textures/equirectangular.png

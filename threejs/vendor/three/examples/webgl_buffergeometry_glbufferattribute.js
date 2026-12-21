@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_glbufferattribute  (https://threejs.org/examples/#webgl_buffergeometry_glbufferattribute, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_glbufferattribute  (https://threejs.org/examples/#webgl_buffergeometry_glbufferattribute, MIT, three.js authors)
 // webgl - buffergeometry - custom VBOs
 // Add-ons: libs/stats.module.js
 

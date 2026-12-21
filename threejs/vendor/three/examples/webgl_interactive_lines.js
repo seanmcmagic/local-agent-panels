@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_interactive_lines  (https://threejs.org/examples/#webgl_interactive_lines, MIT, three.js authors)
+// three.js r188 official example: webgl_interactive_lines  (https://threejs.org/examples/#webgl_interactive_lines, MIT, three.js authors)
 // webgl - interactive lines
 // Add-ons: libs/stats.module.js
 

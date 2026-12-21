@@ -24,11 +24,11 @@ A chase camera behind and above the vehicle, plus arcade handling.
 Fails when the camera is not behind the vehicle (along its forward direction), the vehicle is outside the middle 40%
 across or the 40-88% band down the frame, or smaller than 5% / larger than 40% of the frame height.
 
-## The rig (tested, r187)
+## The rig (tested, r188)
 Save it as the `camera` script.
 <!-- rig: racing.js -->
 ```js
-// Racing / vehicle rig (three.js r187): arcade driving plus a chase camera that sits behind and above, pulls back
+// Racing / vehicle rig (three.js r188): arcade driving plus a chase camera that sits behind and above, pulls back
 // and widens the view with speed, and leans into turns. W / RT throttle, S / LT brake and reverse, A / D or the
 // left stick steer, Space / A handbrake. The vehicle object is "player" and faces +z (or set userData.forward).
 // Save as a game script: run_js with script: "camera".

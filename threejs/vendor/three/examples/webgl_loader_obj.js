@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_obj  (https://threejs.org/examples/#webgl_loader_obj, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_obj  (https://threejs.org/examples/#webgl_loader_obj, MIT, three.js authors)
 // webgl - loaders - OBJ/MTL loader | OBJ/MTL loader
 // Add-ons: loaders/MTLLoader.js, loaders/OBJLoader.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/obj/male02/

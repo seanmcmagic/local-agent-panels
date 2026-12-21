@@ -1,6 +1,6 @@
 # Fundamentals
 
-(three.js r187 manual: https://threejs.org/manual/#en/fundamentals, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/fundamentals, MIT, three.js authors)
 
 This is the first article in a series of articles about three.js.
 Three.js is a 3D library that tries to make

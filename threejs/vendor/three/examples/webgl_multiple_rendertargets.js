@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_multiple_rendertargets  (https://threejs.org/examples/#webgl_multiple_rendertargets, MIT, three.js authors)
+// three.js r188 official example: webgl_multiple_rendertargets  (https://threejs.org/examples/#webgl_multiple_rendertargets, MIT, three.js authors)
 // webgl - Multiple Render Targets | threejs webgl - Multiple RenderTargets
 // Add-ons: controls/OrbitControls.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/hardwood2_diffuse.jpg

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_draco  (https://threejs.org/examples/#webgl_loader_draco, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_draco  (https://threejs.org/examples/#webgl_loader_draco, MIT, three.js authors)
 // webgl - loaders - Draco loader | DRACO loader
 // Add-ons: loaders/DRACOLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/draco/bunny.drc

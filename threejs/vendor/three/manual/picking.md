@@ -1,6 +1,6 @@
 # Picking
 
-(three.js r187 manual: https://threejs.org/manual/#en/picking, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/picking, MIT, three.js authors)
 
 Picking refers to the process of figuring out which object a user clicked on or touched. There are tons of ways to implement picking each with their tradeoffs. Let's go over the 2 most common.
 

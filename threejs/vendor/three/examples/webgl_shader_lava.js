@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shader_lava  (https://threejs.org/examples/#webgl_shader_lava, MIT, three.js authors)
+// three.js r188 official example: webgl_shader_lava  (https://threejs.org/examples/#webgl_shader_lava, MIT, three.js authors)
 // webgl - materials - shaders [lava] | shader material demo. featuring lava shader by TheGameMaker
 // Add-ons: postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/BloomPass.js, postprocessing/OutputPass.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/lava/cloud.png, textures/lava/lavatile.jpg

@@ -8,9 +8,9 @@ It is also a cheap test bed for "build it from a description" runs. The harness 
 Chrome**, gives the model a text brief, and saves the final render, the scene JSON and a log of every tool call.
 No window opens, and WebGL runs in software, so the browser takes no GPU memory from the model.
 
-- three.js **r187** (0.187.0) by mrdoob and contributors (MIT), vendored in `vendor/three/`. No build step.
+- three.js **r188** (0.188.0) by mrdoob and contributors (MIT), vendored in `vendor/three/`. No build step.
 - Zero npm dependencies. Node 22+ (it uses the built-in `fetch` and `WebSocket`).
-- Version 0.2.1, see [CHANGELOG.md](CHANGELOG.md).
+- Version 0.2.2, see [CHANGELOG.md](CHANGELOG.md).
 
 ![The lighthouse demo: a local model built this island from one sentence](shots/release-demos/lighthouse_qwen4.png)
 
@@ -200,10 +200,10 @@ Where guides come from:
   `recipes`, `animate`, `run-js-cheatsheet`, `make-a-game`, the game-mode guides `mode-first-person`, `third-person-camera`, `mode-top-down`, `mode-side-scroller`,
   `mode-isometric` and `mode-racing` (each with a tested rig in `skills/rigs/`), `modeling` for clean characters and props), MIT like the rest of the repo.
 - `skills/gamedev/`: fifteen game-design and web-game guides (game feel, cameras, enemy AI, input, level design,
-  procedural generation, physics tuning, performance, audio, UI, playtesting, fast prototyping, and three r187 scene /
+  procedural generation, physics tuning, performance, audio, UI, playtesting, fast prototyping, and three r188 scene /
   materials / glTF guides) from https://github.com/gamedev-skills/awesome-gamedev-agent-skills (commit 47ad654),
   unchanged, Apache-2.0 with its `NOTICE` (`skills/gamedev/LICENSE`, `NOTICE`, `README.md`).
-- `vendor/three/docs/`: the official three.js r187 docs (760 class pages + `llms-full.txt`, MIT), searched by the
+- `vendor/three/docs/`: the official three.js r188 docs (757 class pages + `llms-full.txt`, MIT), searched by the
   `docs` tool so the model reads one trimmed page at a time.
 - Context cost, MEASURED on the Qwen3.8-27B tokenizer used during development: the guide index is 330 tokens for 34 guides (the panel's own seven
   with a line each, the reference sets by name only); the 11 tool descriptions are 2,762 tokens.
@@ -217,7 +217,7 @@ Where guides come from:
 
 The model gets the rest of three.js's own toolbox, all local and offline:
 
-- **Every WebGL add-on of r187** (`vendor/three/addons/`, 320 files from `examples/jsm`: Sky, Water, Reflector,
+- **Every WebGL add-on of r188** (`vendor/three/addons/`, 302 files from `examples/jsm`: Sky, Water, Reflector,
   Lensflare, EffectComposer and its passes, TextGeometry, RoundedBoxGeometry, noise, CSM, controls, loaders, utils, ...).
   `run_js` code may start with the official import lines (`import { Sky } from 'three/addons/objects/Sky.js';`); the
   panel turns them into `await game.addon(...)`, which loads through the page's import map. The 136 add-ons that need
@@ -433,7 +433,7 @@ the dataset's own answers packed per domain (`ref/<domain>.json.gz`). Scenes tha
 were dropped. Filter by domain, level and voxel, search, or take **Random 10** or **One per domain**.
 
 **Model vs reference** puts the model's result beside the dataset's answer, run in a sandboxed frame. The answers were
-written for three.js 0.160 from cdnjs; the panel serves them with its own three.js (r187), so they work offline. A
+written for three.js 0.160 from cdnjs; the panel serves them with its own three.js (r188), so they work offline. A
 handful use the old r128 build and still load it from the internet.
 
 To rebuild the copy from the full download (Python with pyarrow and Pillow):
@@ -519,6 +519,7 @@ viewport. Keep the Humanoit tab open beside the panel.
 | `character_hair` | list and apply included hairstyles (1.1+) |
 | `character_render_style` | Humanoit's realistic or anime viewport look (1.1+; realistic only in mature mode) |
 | `character_look` | a picture from any side (`triptych` = front, three-quarter, side) |
+| `character_measure` | sizes from Humanoit, read-only: body, hands, feet, hair guides |
 | `character_export` | game-ready GLB from Humanoit, slimmed (below), into the scene, optional walk |
 
 **Style guide.** `skills/character-styles.md` gives the model five named styles (everyday, athletic, rugged
@@ -528,6 +529,17 @@ them. Humanoit's included clothes are one modern collection: fantasy and sci-fi 
 such (2026-12-20 sample sheet), so they are not offered; new garments need Humanoit's own sewing tools. Build order
 is body, face and skin first, then clothes and hair: every body change refits all clothes and hair (MEASURED in
 software rendering: 5-8 s per batch undressed, 100 s or more with link drops when dressed).
+
+**Humanoit's own workflows as guides.** Humanoit ships assistant guides for its work (New Human, fitting, body, face,
+hair, clothing, hands, feet, smoothing, stylization, anime). Character mode offers eleven of them as short guides the
+model loads when it needs them (`humanoit-wizard` first for a new character, then the part it is working on), with
+Humanoit's order of parts and its review loop after each part: look, compare with the brief, adjust. The panel ships
+short adapted copies (`skills/humanoit-*.md`, credited in NOTICE). If you run Humanoit from your own folder, the panel
+also reads the matching skill from that folder (the one you paired with, or `HUMANOIT_DIR`) and adds the parts
+Character mode can use, so the guide follows your version; with the hosted editor you get the panel's copies.
+Left out on purpose: the New Human screen itself (its approvals, generated pictures and saves stay in the editor),
+Tripo scans, photo, scan and head-mesh fitting, sewing new garments, and anything about saving projects. A new
+read-only tool, `character_measure`, gives body, hand, foot and hair sizes.
 
 **What the model may touch.** The panel server passes on only an allowlist of Humanoit tools (`ALLOWED_TOOLS` in
 `humanoit.mjs`): sliders, captures, preview style, the included clothes and hairstyles, colours and export. Saving or
@@ -604,6 +616,91 @@ straight onto it breaks the body. `js/character-walk.js` retargets per frame (Mi
 the MIT [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) clips). Put one walk `.fbx` or `.glb`
 in `models/walks/`; none ships with the panel. On the Rocketbox female walk all 52 bones mapped.
 
+## Asset library: models, characters, animation, sounds
+
+The model can search for ready-made assets, place them and animate characters with four tools. Nothing is
+bundled with the panel: online assets are fetched one at a time when the model asks, and your own files stay
+where they are.
+
+| Tool | What it does |
+|---|---|
+| `search_assets` | finds models, motion clips, sounds, skies (HDRI) and textures; each result shows its licence |
+| `add_asset` | places a model or character on the ground at real size, sets a sky, or applies a texture |
+| `play_animation` | plays clips on a character: one body with many clips, blended, with routines such as "walk there, stand 4 seconds, wave" |
+| `play_sound` | plays a sound once or as looping ambience, optionally from an object |
+
+**Where assets come from**
+
+- **Your own files:** the panel's `models` folder, plus any folders you list in Settings ("Asset folders") or in
+  `THREEJS_PANEL_ASSETS`. Use this for your own characters, animation downloads (GLB or FBX) and sound
+  libraries. The panel only reads them; it never copies, uploads or shares them, and their licences are yours
+  to follow. Many libraries (Mixamo, Sonniss GDC) allow use inside your game but not sharing the files.
+- **[Poly Haven](https://polyhaven.com):** models, skies and textures, CC0. Asset search is powered by Poly Haven.
+- **Motion capture**, converted to GLB by codepawl on Hugging Face: the CMU Graphics Lab Motion Capture
+  Database (free to use, with credit), The 100STYLE Dataset (CC BY 4.0) and hhtools Parkour Mocap (Apache-2.0).
+  If you have downloaded one of these sets into an asset folder, the panel uses your copy.
+- **[SFXMint](https://sfxmint.com):** sound effects, CC0. These are AI-generated, which some game stores ask
+  you to disclose. The site has a daily free download allowance per network.
+
+**Credits.** When an asset needs a credit (CMU, 100STYLE, Parkour) the line is added to `exports/CREDITS.txt`
+automatically, together with a line for Poly Haven and SFXMint when they were used. Ship that file with your game.
+
+**Animation, and what it will not do.** Characters and clips are built on skeletons, and there are several
+kinds (Mixamo, the Unreal-style mannequin of the motion-capture sets, others). A clip only plays on the
+skeleton it was made for. The panel does not convert clips between skeletons: such clips are left out of the
+search results and counted, and the model is told why, so it can tell you. Within one skeleton, a looping walk
+is played on the spot and the character is moved at the clip's own speed, clips blend into each other, and
+files saved in centimetres are brought to metres. `run_js` no longer accepts hand-written model loaders or
+AnimationMixer code; the tools do that work.
+
+**Privacy and limits.** Requests to the online sources carry the panel's name and version and nothing about
+you. A fetched file is at most 80 MB and is kept in the panel's data folder (`asset-cache`).
+`THREEJS_PANEL_ASSETS_ONLINE=off` switches the online sources off.
+
+Not covered yet: routines and sounds are not part of an exported game, and an undo does not restore a routine.
+
+## Ready-made helpers and short guides
+
+Small things a local model otherwise writes by hand, badly, are ready to call:
+
+| What | How the model uses it |
+|---|---|
+| 15 instant game sounds (coin, jump, hit, explode, win ...) | `play_sound({ sound: "coin" })`, or `game.sfx.play("coin")` in a script |
+| 8 particle bursts (sparks, smoke, dust, pickup, explosion, confetti, splash, magic) and trails | `game.burst("sparks", position)`, `game.trail(object)` |
+| What changed since the last check | `scene_diff` tool: added, removed, moved, turned, resized, recoloured, hidden |
+| How fast the scene draws | `perf_check` tool: frames per second, draw calls, triangles, the five heaviest objects |
+| Why something is not on screen | `look` names objects that are in the scene but not in the picture, with the reason |
+| What an error means | `read_console` adds one "fix:" line per kind of error |
+
+The sounds and bursts also work in an exported game. Sound has one entry point: `play_sound` takes a built-in
+name or an id from `search_assets`.
+
+Five short guides (about 2 KB each) load by name when the model needs them: `sfx`, `vfx-bursts`, `errors`,
+`why-invisible`, `many-things`. They take one line of names in the prompt, not a line each.
+
+Built-in sounds are generated by [ZzFX](https://github.com/KilledByAPixel/ZzFX) (MIT), included in
+`vendor/zzfx`. Nothing is fetched for them.
+
+## Optional: props with Sculta
+
+[Sculta](https://github.com/wrong-nebula/sculta) is a small command-line modelling program made for AI agents.
+It is a separate project under GPL-3.0-or-later and is **not part of this panel**: nothing of it is bundled. If
+you install it yourself, the panel can run it.
+
+- **Set-up:** put `sculta` on your PATH, or give its full path in Settings ("Sculta program") or in the
+  `SCULTA_PATH` environment variable. Settings says "Found: Sculta x.y.z" when it works.
+- **What appears:** one tool, `make_prop`, and one guide, `sculta-props`. The model writes a short program for one
+  prop (a boat hull, a street lamp, a mug) and the panel adds the result as one named group: upright, in metres,
+  standing on its base at the origin, ready for `game.placeOn` and `game.beside`.
+- **Errors:** Sculta's own message goes back to the model unchanged, with a plain hint about the usual slips.
+- **Safety:** the program text is written to a temporary folder and Sculta is started directly (no shell), with
+  file access switched off, a 60 second limit and a 20 MB limit on the model. Only a file called `sculta` or
+  `sculta.exe` that answers as Sculta is accepted as the path.
+- **Grammar:** when the model server applies grammars (llama.cpp does), `make_prop` also accepts a plain `brief`
+  and the panel asks the model for a program held to Sculta's grammar. The panel checks this with one tiny
+  request; servers that ignore grammars just do not get the option.
+- **Without Sculta:** no tool, no guide and no extra text for the model. `SCULTA_PATH=off` switches it off.
+
 ## Headless runs (the test harness)
 
 ```sh
@@ -655,6 +752,8 @@ index.html  panel.css         page and look (PrimeIcons font, the ComfyUI panel'
 js/app.js                     chat UI, settings, harness/mock modes, window.panel API
 js/agent.js                   the tool-calling loop
 js/tools.js                   tool registry
+js/deck.js                    game.sfx, game.burst, game.trail (also embedded in exported games)
+js/error-hints.js             console error -> one-line fix (read_console)
 js/mock.js                    scripted demo for ?mock=1 (no model)
 js/picker.js                  model / provider picker
 model-start.mjs               the picker's Start button, server side (stop the others, start one)
@@ -674,7 +773,7 @@ server.mjs                    static files + /llm proxy + models list + harness 
 harness/run.mjs               headless runner (Chrome DevTools protocol, no Playwright)
 js/addons.js                  add-on imports for scripts (game.addon, game.font, game.composer), shared with exports
 js/physics.js                 game.physics(): the Rapier helper, shared with exports
-vendor/three/                 three.js r187 (MIT): core, add-ons, fonts, docs, examples, manual
+vendor/three/                 three.js r188 (MIT): core, add-ons, fonts, docs, examples, manual
 vendor/rapier/                Rapier 0.21 (Apache-2.0)
 vendor/meshoptimizer/         meshoptimizer 0.25 simplifier (MIT, Arseny Kapoulkine)
 vendor/primeicons/            PrimeIcons (MIT)

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_pmrem_cubemap  (https://threejs.org/examples/#webgl_pmrem_cubemap, MIT, three.js authors)
+// three.js r188 official example: webgl_pmrem_cubemap  (https://threejs.org/examples/#webgl_pmrem_cubemap, MIT, three.js authors)
 // webgl - pmrem cubemap
 // Add-ons: loaders/HDRCubeTextureLoader.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./textures/cube/pisaHDR/

@@ -11,6 +11,9 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDocs, loadRecipes, searchDocs, getDoc, trimDoc } from './docs-search.mjs';
 import { createHumanoitLink, handleHumanoit, createMatureStore, filterLlmBody } from './humanoit.mjs';
+import { humanoitDir, humanoitGuide } from './humanoit-guides.mjs';
+import { createSculta, handleSculta } from './sculta.mjs';
+import { createAssets, handleAssets } from './assets.mjs';
 import { loadProviders, gpuInfo, tierFor, demoRoute, gpuLock, localProfiles } from '../shared/agent-core/first-run.mjs';
 import { createModelStarter, handleModelStart } from './model-start.mjs';
 import { buildCard, runNumbers, runLog, writeCard, privateWords } from '../shared/agent-core/share-card.mjs';
@@ -23,8 +26,8 @@ import { createKeyStore, cloudPresetFor, adaptBody } from './cloud-keys.mjs';
 import { refHtml, thumbBytes, loadTests, testItem, dataset, datasetQuery, readResults, addResult, thumbPath, resultFile, DATASET, DATA } from './testlib.mjs';
 
 const ROOT = path.dirname( fileURLToPath( import.meta.url ) );
-const VERSION = '0.2.1'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
-let DOCS = null; // official three.js r187 docs, loaded on first use
+const VERSION = '0.2.2'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
+let DOCS = null; // official three.js r188 docs, loaded on first use
 const AGENT_CORE = path.join( ROOT, '..', 'shared', 'agent-core' );
 const EXPORTS = path.resolve( process.env.THREEJS_PANEL_EXPORTS || path.join( ROOT, 'exports' ) );
 // "Share this build" card folders (gallery/FORMAT.md). Not served: you copy one into gallery/ yourself.
@@ -44,10 +47,14 @@ const PRIVATE_FILE = /(\.local\.json|keys?\.json|\.env|\.token)$/i;
 // Character mode (humanoit.mjs). Mature mode is a per-install consent setting, off by default.
 const MATURE = createMatureStore( path.join( DATA, 'character-mature.local.json' ) );
 const HUMANOIT = createHumanoitLink( { log: ( l ) => console.log( l ), mature: () => MATURE.on } );
+// Sculta (sculta.mjs): an optional modelling tool the user installs; found by SCULTA_PATH, Settings or PATH.
+const SCULTA = createSculta( { file: path.join( DATA, 'sculta.local.json' ), log: ( l ) => console.log( l ) } );
 // Saved chats: one folder per run (transcript.json + transcript.md), scrubbed like share cards. THREEJS_PANEL_RUNS=off switches it off.
 const runsDir = () => ( process.env.THREEJS_PANEL_RUNS === 'off' ? null : path.resolve( process.env.THREEJS_PANEL_RUNS || path.join( DATA, 'runs' ) ) );
 const SHARES = path.resolve( process.env.THREEJS_PANEL_SHARES || path.join( ROOT, 'shares' ) );
 const MODELS = path.resolve( process.env.THREEJS_PANEL_MODELS || path.join( ROOT, 'models' ) );
+// Asset library (assets.mjs): free online sources fetched per asset, plus folders the user names. Nothing bundled.
+const ASSETS = createAssets( { dataDir: DATA, modelsDir: MODELS, version: VERSION, log: ( l ) => console.log( l ) } );
 const TYPES = {
 	'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
 	'.css': 'text/css; charset=utf-8', '.json': 'application/json', '.ttf': 'font/ttf', '.png': 'image/png',
@@ -93,9 +100,14 @@ function shortDescription( d ) {
 
 }
 
+// Short how-to guides the model loads by name: listed in one names-only line of the skills index (agent.js), so
+// adding one costs a word of prompt, not a sentence.
+const DECK = new Set( [ 'sfx', 'vfx-bursts', 'errors', 'why-invisible', 'many-things' ] );
+
 function listSkills() {
 
 	const out = new Map();
+	const sculta = SCULTA.available(); // its guide is listed only when the tool is installed
 	for ( const src of SKILL_SOURCES ) {
 
 		if ( ! fs.existsSync( src.dir ) ) continue;
@@ -111,7 +123,9 @@ function listSkills() {
 
 				const { meta } = parseSkill( file );
 				const name = meta.name || base;
-				if ( ! out.has( name ) ) out.set( name, { name, description: shortDescription( meta.description ), source: src.source, file } );
+				if ( name === 'sculta-props' && ! sculta ) continue;
+				// Humanoit's workflows are their own group: named in the index, described only in Character mode's instructions
+				if ( ! out.has( name ) ) out.set( name, { name, description: shortDescription( meta.description ), source: src.source === 'panel' && /^humanoit-/.test( name ) ? 'humanoit' : src.source === 'panel' && DECK.has( name ) ? 'deck' : src.source, file } );
 
 			} catch { /* unreadable: skip */ }
 
@@ -414,7 +428,7 @@ export function createServer() {
 			}
 
 			// App launchers and dashboards check this to show the panel as up.
-			if ( p === '/api/health' ) return send( res, 200, { ok: true, app: 'threejs-panel', version: VERSION, three: 'r187' } );
+			if ( p === '/api/health' ) return send( res, 200, { ok: true, app: 'threejs-panel', version: VERSION, three: 'r188' } );
 
 			if ( p === '/api/profiles' ) {
 
@@ -475,7 +489,7 @@ export function createServer() {
 				const rm = rel.match( /^ref\/([\w-]+)\.html$/ );
 				if ( d && rm ) {
 
-					// Offline: the references import three.js 0.160 from cdnjs; point them at the panel's own copy (r187).
+					// Offline: the references import three.js 0.160 from cdnjs; point them at the panel's own copy (r188).
 					// A few use the old non-module r128 build, which has no local copy: those still need internet.
 					const html = refHtml( rm[ 1 ] );
 					if ( ! html ) return send( res, 404, { error: 'no reference for this scene' } );
@@ -532,12 +546,18 @@ export function createServer() {
 			if ( p.startsWith( '/results/thumb/' ) ) { const f = thumbPath( decodeURIComponent( p.slice( 15 ) ) ); return f ? serveFile( res, f ) : send( res, 403, { error: 'forbidden' } ); }
 			if ( p === '/api/results/file' ) { const f = resultFile( url.searchParams.get( 'rid' ), url.searchParams.get( 'name' ) || '' ); return f ? serveFile( res, f ) : send( res, 404, { error: 'not found' } ); }
 
+			if ( p === '/api/assets' || p.startsWith( '/api/assets/' ) ) return await handleAssets( ASSETS, req, res, url, { send, readBody, serveFile, local: LOCAL_HOST, exportsDir: EXPORTS } );
+			if ( p === '/api/sculta' || p.startsWith( '/api/sculta/' ) ) return await handleSculta( SCULTA, req, res, url, { send, readBody, local: LOCAL_HOST } );
 			if ( p === '/api/skills' ) return send( res, 200, { skills: listSkills().map( ( { file, ...k } ) => k ) } );
 			if ( p.startsWith( '/api/skills/' ) ) {
 
 				const k = listSkills().find( ( x ) => x.name === decodeURIComponent( p.slice( 12 ) ) );
 				if ( ! k ) return send( res, 404, { error: 'no such skill' } );
 				const { body } = parseSkill( k.file );
+				// Humanoit's workflows: the panel's copy, plus the user's installed Humanoit skill when its folder is known.
+				if ( k.source === 'humanoit' ) { const g = humanoitGuide( k.name, body.trim(), humanoitDir( HUMANOIT.dir?.() ) ); return send( res, 200, { name: k.name, source: g.source, text: g.text } ); }
+				// Sculta's guide ends with the tool's own language reference, asked from the installed program each time.
+				if ( k.name === 'sculta-props' ) { const spec = await SCULTA.spec(), st = await SCULTA.status(); return send( res, 200, { name: k.name, source: k.source, text: body.trim() + ( spec ? `\n\n## Language reference (printed by your installed Sculta ${ st.version })\n${ spec }` : '' ) } ); }
 				return send( res, 200, { name: k.name, source: k.source, text: body.trim() } );
 
 			}

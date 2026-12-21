@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_gltf_transmission  (https://threejs.org/examples/#webgl_loader_gltf_transmission, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_gltf_transmission  (https://threejs.org/examples/#webgl_loader_gltf_transmission, MIT, three.js authors)
 // webgl - GLTFloader + transmission | GLTFLoader + KHR_materials_transmission
 // Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/UltraHDRLoader.js, loaders/DRACOLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, models/gltf/

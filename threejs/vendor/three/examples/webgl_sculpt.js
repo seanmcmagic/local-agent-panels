@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_sculpt  (https://threejs.org/examples/#webgl_sculpt, MIT, three.js authors)
+// three.js r188 official example: webgl_sculpt  (https://threejs.org/examples/#webgl_sculpt, MIT, three.js authors)
 // webgl - sculpt
 // Add-ons: controls/OrbitControls.js, exporters/GLTFExporter.js, misc/Sculptor.js, libs/lil-gui.module.min.js
 
@@ -164,6 +164,7 @@ function init() {
 		strength: sculptor.getStrength(),
 		detail: sculptor.getDetail(),
 		negative: sculptor.getNegative(),
+		mirrorAxis: sculptor.mirrorAxis,
 		wireframe: false,
 		export: exportGLTF
 	};
@@ -204,6 +205,12 @@ function init() {
 	const negativeController = gui.add( params, 'negative' ).onChange( function ( value ) {
 
 		sculptor.setNegative( value );
+
+	} );
+
+	gui.add( params, 'mirrorAxis', [ 'none', 'x', 'y', 'z' ] ).onChange( function ( value ) {
+
+		sculptor.mirrorAxis = value;
 
 	} );
 

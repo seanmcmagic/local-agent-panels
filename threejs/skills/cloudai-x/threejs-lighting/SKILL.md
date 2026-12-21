@@ -64,7 +64,7 @@ renderer.setAnimationLoop(animate);
 | PointLight | yes, six faces | candela | Inverse-square falloff (decay 2) |
 | SpotLight | yes | candela | Cone; inverse-square falloff (decay 2) |
 | RectAreaLight | no | nits | Only MeshStandardMaterial and MeshPhysicalMaterial |
-| LightProbe | no | multiplier | Spherical-harmonics ambient, usually baked |
+| LightProbe | no | - | Deprecated in r188: no longer lights anything. Use `scene.environment` or a LightProbeGrid |
 
 PointLight and SpotLight intensity is candela with inverse-square falloff (`decay` 2 by default): a 1-candela light 5 units away contributes 1/25, so useful values depend on distance and typically run to the hundreds (the official docs' examples use 80 to 1000). `light.power` sets the same thing in lumens. `light.distance` is a smooth cutoff range (0 means no limit). Directional, ambient and hemisphere intensities are plain multipliers with no unit. RectAreaLight intensity is nits (candela per square metre).
 
@@ -314,18 +314,7 @@ scene.background = cubeEnv;
 
 ## Light Probes
 
-```javascript
-import { LightProbeGenerator } from "three/addons/lights/LightProbeGenerator.js";
-
-// Bake ambient spherical harmonics from what a cube camera sees
-const cubeCamera = new THREE.CubeCamera(0.1, 100, new THREE.WebGLCubeRenderTarget(256));
-cubeCamera.update(renderer, scene);
-
-const lightProbe = await LightProbeGenerator.fromCubeRenderTarget(renderer, cubeCamera.renderTarget);
-scene.add(lightProbe);
-```
-
-`LightProbeGenerator.fromCubeTexture(cubeTexture)` derives one synchronously from an already-loaded cube texture. For position-dependent ambient, bake a 3D grid instead: `LightProbeGridWebGL` with WebGLRenderer, `LightProbeGrid` with WebGPURenderer (`three/addons/lighting/`). Under WebGPURenderer, build the cube render target with `CubeRenderTarget` from `three/webgpu`.
+Since three.js r188 `LightProbe` is deprecated and no longer contributes to lighting; `LightProbeGenerator` returns an empty probe and `LightProbeHelper` draws nothing. Use `scene.environment` for ambient light from surroundings. Also since r188, `AmbientLight` and `HemisphereLight` add specular reflections to standard and physical materials, so metals are no longer black without an environment map; when a scene has both an environment map and such a fill light, lower the fill light's intensity. (Panel note for r188; the original section showed LightProbeGenerator.) For position-dependent ambient, bake a 3D grid instead: `LightProbeGridWebGL` with WebGLRenderer, `LightProbeGrid` with WebGPURenderer (`three/addons/lighting/`). Under WebGPURenderer, build the cube render target with `CubeRenderTarget` from `three/webgpu`.
 
 ```javascript
 import { LightProbeGridWebGL } from "three/addons/lighting/LightProbeGridWebGL.js";
@@ -463,7 +452,6 @@ Colored shadows: with `renderer.shadowMap.transmitted = true`, casters write col
 - `new THREE.PointLight(0xffffff, 1, 100);` → `new THREE.PointLight(0xffffff, 100, 20);`: point and spot intensity is candela with inverse-square falloff, so 1 contributes almost nothing at range; typical values run to the hundreds.
 - `renderer.useLegacyLights = true;` → `const bulb = new THREE.PointLight(0xffffff, 100, 20);`: legacy light units no longer exist and neither useLegacyLights nor physicallyCorrectLights does anything, so retune point and spot lights in candela instead.
 - `renderer.shadowMap.type = THREE.PCFSoftShadowMap;` → `renderer.shadowMap.type = THREE.PCFShadowMap;`: PCFSoftShadowMap was deprecated in r182; both renderers warn and fall back to PCFShadowMap, which is already soft.
-- `lightProbe.copy(LightProbeGenerator.fromCubeRenderTarget(renderer, rt));` → `lightProbe.copy(await LightProbeGenerator.fromCubeRenderTarget(renderer, rt));`: the call is async and returns a Promise, which copy() cannot read.
 - `new ContactShadows({ opacity: 0.5 });` → `new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.MeshBasicMaterial({ transparent: true, map: blobTexture }));`: three.js has no ContactShadows class (it is a drei component); fake the contact shadow with a radial-gradient plane.
 - `scene.environment = pmremGenerator.fromEquirectangular(texture).texture;` → `texture.mapping = THREE.EquirectangularReflectionMapping; scene.environment = texture;`: the renderer prefilters an equirect environment itself, so manual PMREM adds no quality; keep PMREMGenerator for fromScene.
 - `scene.background = hdr;` → `hdr.mapping = THREE.EquirectangularReflectionMapping; scene.background = hdr;`: HDRLoader returns a texture with UV mapping, so without the line the background draws as a flat screen-space image.

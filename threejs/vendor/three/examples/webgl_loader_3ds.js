@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_3ds  (https://threejs.org/examples/#webgl_loader_3ds, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_3ds  (https://threejs.org/examples/#webgl_loader_3ds, MIT, three.js authors)
 // webgl - loaders - 3DS loader | 3DS loader
 // Add-ons: controls/TrackballControls.js, loaders/TDSLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/3ds/portalgun/textures/normal.jpg, models/3ds/portalgun/textures/, models/3ds/portalgun/portalgun.3ds

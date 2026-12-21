@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_collada  (https://threejs.org/examples/#webgl_loader_collada, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_collada  (https://threejs.org/examples/#webgl_loader_collada, MIT, three.js authors)
 // webgl - collada | collada loader
 // Add-ons: libs/stats.module.js, loaders/ColladaLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/collada/elf/elf.dae

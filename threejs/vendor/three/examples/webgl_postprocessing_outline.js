@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_outline  (https://threejs.org/examples/#webgl_postprocessing_outline, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_outline  (https://threejs.org/examples/#webgl_postprocessing_outline, MIT, three.js authors)
 // webgl - post processing - Outline Pass | Outline Pass by Prashant Sharma and Ben Houston
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/OBJLoader.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/ShaderPass.js, postprocessing/OutlinePass.js, postprocessing/OutputPass.js, shaders/FXAAShader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/obj/tree.obj, textures/tri_pattern.jpg

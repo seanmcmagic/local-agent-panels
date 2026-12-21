@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_convex  (https://threejs.org/examples/#webgl_geometry_convex, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_convex  (https://threejs.org/examples/#webgl_geometry_convex, MIT, three.js authors)
 // webgl - convex geometry | convex geometry
 // Add-ons: controls/OrbitControls.js, geometries/ConvexGeometry.js, utils/BufferGeometryUtils.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/sprites/disc.png

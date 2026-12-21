@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shadowmap_performance  (https://threejs.org/examples/#webgl_shadowmap_performance, MIT, three.js authors)
+// three.js r188 official example: webgl_shadowmap_performance  (https://threejs.org/examples/#webgl_shadowmap_performance, MIT, three.js authors)
 // webgl - shadow map | shadowmap - models by mirada from rome
 // Add-ons: libs/stats.module.js, controls/FirstPersonControls.js, loaders/GLTFLoader.js, loaders/FontLoader.js, geometries/TextGeometry.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): fonts/helvetiker_bold.typeface.json, models/gltf/Horse.glb

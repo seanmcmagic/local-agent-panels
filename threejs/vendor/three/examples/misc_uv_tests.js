@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_uv_tests  (https://threejs.org/examples/#misc_uv_tests, MIT, three.js authors)
+// three.js r188 official example: misc_uv_tests  (https://threejs.org/examples/#misc_uv_tests, MIT, three.js authors)
 // uv mapping tests
 // Add-ons: utils/UVsDebug.js
 

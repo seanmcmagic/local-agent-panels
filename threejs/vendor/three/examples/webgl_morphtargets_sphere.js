@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_morphtargets_sphere  (https://threejs.org/examples/#webgl_morphtargets_sphere, MIT, three.js authors)
+// three.js r188 official example: webgl_morphtargets_sphere  (https://threejs.org/examples/#webgl_morphtargets_sphere, MIT, three.js authors)
 // webgl - morph targets - sphere | WebGL morph target example
 // Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/AnimatedMorphSphere/glTF/AnimatedMorphSphere.gltf, textures/sprites/disc.png

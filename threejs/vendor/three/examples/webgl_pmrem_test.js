@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_pmrem_test  (https://threejs.org/examples/#webgl_pmrem_test, MIT, three.js authors)
+// three.js r188 official example: webgl_pmrem_test  (https://threejs.org/examples/#webgl_pmrem_test, MIT, three.js authors)
 // PMREM directional light test | PMREM test by Emmett Lalish
 // Add-ons: controls/OrbitControls.js, loaders/HDRLoader.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/

@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_exporter_gcode  (https://threejs.org/examples/#misc_exporter_gcode, MIT, three.js authors)
+// three.js r188 official example: misc_exporter_gcode  (https://threejs.org/examples/#misc_exporter_gcode, MIT, three.js authors)
 // webgl - exporter - GCode | webgl - exporter - GCode
 // Add-ons: controls/OrbitControls.js, libs/lil-gui.module.min.js
 

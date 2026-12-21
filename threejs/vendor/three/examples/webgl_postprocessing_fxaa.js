@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_fxaa  (https://threejs.org/examples/#webgl_postprocessing_fxaa, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_fxaa  (https://threejs.org/examples/#webgl_postprocessing_fxaa, MIT, three.js authors)
 // WebGL - postprocessing - FXAA | postprocessing - FXAA
 // Add-ons: postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/OutputPass.js, postprocessing/FXAAPass.js, controls/OrbitControls.js
 

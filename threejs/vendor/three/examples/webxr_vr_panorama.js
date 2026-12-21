@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_panorama  (https://threejs.org/examples/#webxr_vr_panorama, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_panorama  (https://threejs.org/examples/#webxr_vr_panorama, MIT, three.js authors)
 // vr - panorama
 // Add-ons: webxr/VRButton.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/sun_temple_stripe_stereo.jpg

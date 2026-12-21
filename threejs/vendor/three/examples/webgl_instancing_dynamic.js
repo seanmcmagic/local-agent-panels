@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_instancing_dynamic  (https://threejs.org/examples/#webgl_instancing_dynamic, MIT, three.js authors)
+// three.js r188 official example: webgl_instancing_dynamic  (https://threejs.org/examples/#webgl_instancing_dynamic, MIT, three.js authors)
 // webgl - instancing - dynamic | webgl - instancing - dynamic
 // Add-ons: environments/RoomEnvironment.js, libs/tween.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/edge3.jpg

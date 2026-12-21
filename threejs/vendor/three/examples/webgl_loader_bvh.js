@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_bvh  (https://threejs.org/examples/#webgl_loader_bvh, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_bvh  (https://threejs.org/examples/#webgl_loader_bvh, MIT, three.js authors)
 // webgl - loaders - BVHLoader | BVH Loader
 // Add-ons: controls/OrbitControls.js, loaders/BVHLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/bvh/pirouette.bvh

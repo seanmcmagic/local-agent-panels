@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_points_sprites  (https://threejs.org/examples/#webgl_points_sprites, MIT, three.js authors)
+// three.js r188 official example: webgl_points_sprites  (https://threejs.org/examples/#webgl_points_sprites, MIT, three.js authors)
 // webgl - particles - sprites | webgl particle sprites example
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/sprites/snowflake1.png, textures/sprites/snowflake2.png, textures/sprites/snowflake3.png, textures/sprites/snowflake4.png, textures/sprites/snowflake5.png

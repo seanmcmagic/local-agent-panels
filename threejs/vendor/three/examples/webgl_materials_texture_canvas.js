@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_texture_canvas  (https://threejs.org/examples/#webgl_materials_texture_canvas, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_texture_canvas  (https://threejs.org/examples/#webgl_materials_texture_canvas, MIT, three.js authors)
 // webgl - materials - canvas texture | webgl - canvas as a texture
 // Add-ons: none
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: physics_ammo_volume  (https://threejs.org/examples/#physics_ammo_volume, MIT, three.js authors)
+// three.js r188 official example: physics_ammo_volume  (https://threejs.org/examples/#physics_ammo_volume, MIT, three.js authors)
 // Ammo.js softbody volume demo | Ammo.js physics soft body volume demo
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, utils/BufferGeometryUtils.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/grid.png, textures/colors.png

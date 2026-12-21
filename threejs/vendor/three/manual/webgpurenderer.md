@@ -1,6 +1,6 @@
 # WebGPURenderer
 
-(three.js r187 manual: https://threejs.org/manual/#en/webgpurenderer, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/webgpurenderer, MIT, three.js authors)
 
 The new `WebGPURenderer` is the next-generation renderer for three.js. This article provides a short overview about the new
 renderer and basic guidelines about the usage.

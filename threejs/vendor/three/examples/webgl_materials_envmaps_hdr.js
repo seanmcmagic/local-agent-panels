@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_envmaps_hdr  (https://threejs.org/examples/#webgl_materials_envmaps_hdr, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_envmaps_hdr  (https://threejs.org/examples/#webgl_materials_envmaps_hdr, MIT, three.js authors)
 // threejs webgl - materials - hdr environment mapping | threejs - High dynamic range (RGBE) Image-based Lighting (IBL)using run-time generated pre-filtered roughness mipmaps (PMREM)
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/HDRCubeTextureLoader.js, environments/DebugEnvironment.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./textures/cube/pisaHDR/, ./textures/cube/pisa/

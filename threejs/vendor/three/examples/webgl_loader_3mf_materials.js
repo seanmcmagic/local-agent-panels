@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_3mf_materials  (https://threejs.org/examples/#webgl_loader_3mf_materials, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_3mf_materials  (https://threejs.org/examples/#webgl_loader_3mf_materials, MIT, three.js authors)
 // webgl - 3MF | 3MF file with materials
 // Add-ons: controls/OrbitControls.js, loaders/3MFLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./models/3mf/truck.3mf

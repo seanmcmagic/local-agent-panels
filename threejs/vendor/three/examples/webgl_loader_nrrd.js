@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_nrrd  (https://threejs.org/examples/#webgl_loader_nrrd, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_nrrd  (https://threejs.org/examples/#webgl_loader_nrrd, MIT, three.js authors)
 // webgl - loaders - NRRD loader | NRRD format loader test
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/TrackballControls.js, loaders/NRRDLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/nrrd/I.nrrd

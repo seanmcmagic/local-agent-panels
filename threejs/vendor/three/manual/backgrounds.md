@@ -1,6 +1,6 @@
 # Backgrounds and Skyboxes
 
-(three.js r187 manual: https://threejs.org/manual/#en/backgrounds, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/backgrounds, MIT, three.js authors)
 
 Most of the articles here use a solid color for a background.
 

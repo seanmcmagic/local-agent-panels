@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_blending  (https://threejs.org/examples/#webgl_materials_blending, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_blending  (https://threejs.org/examples/#webgl_materials_blending, MIT, three.js authors)
 // webgl - materials - blending
 // Add-ons: none
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/uv_grid_opengl.jpg, textures/sprite0.jpg, textures/sprite0.png, textures/lensflare/lensflare0.png, textures/lensflare/lensflare0_alpha.png

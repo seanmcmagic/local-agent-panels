@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_multisampled_renderbuffers  (https://threejs.org/examples/#webgl_multisampled_renderbuffers, MIT, three.js authors)
+// three.js r188 official example: webgl_multisampled_renderbuffers  (https://threejs.org/examples/#webgl_multisampled_renderbuffers, MIT, three.js authors)
 // WebGL 2 - Multisampled Renderbuffers | Multisampled Renderbuffers
 // Add-ons: postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/OutputPass.js, libs/lil-gui.module.min.js
 

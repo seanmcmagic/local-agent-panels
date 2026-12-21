@@ -1,6 +1,6 @@
 # WebGL Compatibility Check
 
-(three.js r187 manual: https://threejs.org/manual/#en/webgl-compatibility-check, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/webgl-compatibility-check, MIT, three.js authors)
 
 Even though this is becoming less and less of a problem, some devices or browsers may still not support WebGL 2.
 The following method allows you to check if it is supported and display a message to the user if it is not.

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_texture2darray_layerupdate  (https://threejs.org/examples/#webgl_texture2darray_layerupdate, MIT, three.js authors)
+// three.js r188 official example: webgl_texture2darray_layerupdate  (https://threejs.org/examples/#webgl_texture2darray_layerupdate, MIT, three.js authors)
 // webgl - texture array layer update | 2D Compressed Texture Array Layer Updates
 // Add-ons: libs/lil-gui.module.min.js, loaders/KTX2Loader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/spiritedaway.ktx2

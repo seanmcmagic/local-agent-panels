@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_3dtiles  (https://threejs.org/examples/#webgl_loader_3dtiles, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_3dtiles  (https://threejs.org/examples/#webgl_loader_3dtiles, MIT, three.js authors)
 // loader - 3d tiles + clouds | 3d-tiles-renderer +
 // Add-ons: loaders/DRACOLoader.js, misc/TileCreasedNormalsPlugin.js
 

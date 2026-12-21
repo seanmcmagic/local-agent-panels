@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_panorama_depth  (https://threejs.org/examples/#webxr_vr_panorama_depth, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_panorama_depth  (https://threejs.org/examples/#webxr_vr_panorama_depth, MIT, three.js authors)
 // vr - panorama with depth | vr - panorama with depth
 // Add-ons: webxr/VRButton.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./textures/kandao3.jpg, ./textures/kandao3_depthmap.jpg
@@ -30,7 +30,7 @@ function init() {
 	const panoSphereGeo = new THREE.SphereGeometry( 6, 256, 256 );
 
 	// Create the panoramic sphere material
-	const panoSphereMat = new THREE.MeshStandardMaterial( {
+	const panoSphereMat = new THREE.MeshLambertMaterial( {
 		side: THREE.BackSide,
 		displacementScale: - 4.0
 	} );

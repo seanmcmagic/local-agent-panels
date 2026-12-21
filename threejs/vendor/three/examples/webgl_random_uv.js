@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_random_uv  (https://threejs.org/examples/#webgl_random_uv, MIT, three.js authors)
+// three.js r188 official example: webgl_random_uv  (https://threejs.org/examples/#webgl_random_uv, MIT, three.js authors)
 // webgl - random - uv | Random UV and Disolve
 // Add-ons: controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/HDRLoader.js, loaders/DRACOLoader.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/jade.jpg, textures/shaderball_ds.jpg, textures/noise.png, textures/equirectangular/, models/gltf/

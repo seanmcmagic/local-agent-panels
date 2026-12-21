@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_colors  (https://threejs.org/examples/#webgl_geometry_colors, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_colors  (https://threejs.org/examples/#webgl_geometry_colors, MIT, three.js authors)
 // webgl - geometry - vertex colors | webgl - vertex colors
 // Add-ons: libs/stats.module.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_afterimage  (https://threejs.org/examples/#webgl_postprocessing_afterimage, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_afterimage  (https://threejs.org/examples/#webgl_postprocessing_afterimage, MIT, three.js authors)
 // webgl - postprocessing - afterimage
 // Add-ons: libs/lil-gui.module.min.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/AfterimagePass.js, postprocessing/OutputPass.js
 

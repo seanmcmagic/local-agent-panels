@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_controls_drag  (https://threejs.org/examples/#misc_controls_drag, MIT, three.js authors)
+// three.js r188 official example: misc_controls_drag  (https://threejs.org/examples/#misc_controls_drag, MIT, three.js authors)
 // webgl - drag controls | webgl - drag controls
 // Add-ons: controls/DragControls.js
 

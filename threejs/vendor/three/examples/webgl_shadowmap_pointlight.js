@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_shadowmap_pointlight  (https://threejs.org/examples/#webgl_shadowmap_pointlight, MIT, three.js authors)
+// three.js r188 official example: webgl_shadowmap_pointlight  (https://threejs.org/examples/#webgl_shadowmap_pointlight, MIT, three.js authors)
 // webgl - PointLight ShadowMap | PointLight ShadowMap
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js
 

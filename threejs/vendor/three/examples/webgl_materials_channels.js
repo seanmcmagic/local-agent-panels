@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_materials_channels  (https://threejs.org/examples/#webgl_materials_channels, MIT, three.js authors)
+// three.js r188 official example: webgl_materials_channels  (https://threejs.org/examples/#webgl_materials_channels, MIT, three.js authors)
 // webgl - materials - channels | Normal, Velocity, and Depth Materials
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, loaders/OBJLoader.js, controls/OrbitControls.js, shaders/VelocityShader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/obj/ninja/normal.png, models/obj/ninja/ao.jpg, models/obj/ninja/displacement.jpg, models/obj/ninja/ninjaHead_Low.obj

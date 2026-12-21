@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_math_orientation_transform  (https://threejs.org/examples/#webgl_math_orientation_transform, MIT, three.js authors)
+// three.js r188 official example: webgl_math_orientation_transform  (https://threejs.org/examples/#webgl_math_orientation_transform, MIT, three.js authors)
 // webgl - math - orientation transform | gradually transform an orientation to a target orientation
 // Add-ons: libs/lil-gui.module.min.js
 

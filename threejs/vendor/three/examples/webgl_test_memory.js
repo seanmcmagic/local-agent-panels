@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_test_memory  (https://threejs.org/examples/#webgl_test_memory, MIT, three.js authors)
+// three.js r188 official example: webgl_test_memory  (https://threejs.org/examples/#webgl_test_memory, MIT, three.js authors)
 // webgl memory test I | memory test I
 // Add-ons: none
 

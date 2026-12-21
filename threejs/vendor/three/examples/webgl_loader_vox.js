@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_vox  (https://threejs.org/examples/#webgl_loader_vox, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_vox  (https://threejs.org/examples/#webgl_loader_vox, MIT, three.js authors)
 // webgl - loaders - vox | vox loader (Magica Voxel)
 // Add-ons: controls/OrbitControls.js, loaders/VOXLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/vox/monu10.vox

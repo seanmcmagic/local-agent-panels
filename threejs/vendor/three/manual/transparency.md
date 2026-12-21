@@ -1,6 +1,6 @@
 # Transparency
 
-(three.js r187 manual: https://threejs.org/manual/#en/transparency, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/transparency, MIT, three.js authors)
 
 Transparency in three.js is both easy and hard.
 

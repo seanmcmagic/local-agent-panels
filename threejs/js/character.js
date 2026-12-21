@@ -48,8 +48,8 @@ export function characterInstructions( mode ) {
 	return [
 		'Character mode: you build ONE adult human character in the Humanoit editor, a separate app on this computer, with the character_* tools. The user watches each step as a picture in the Humanoit pane.',
 		'Start with character_status. If it is not connected, tell the user in one sentence to pair Humanoit in the pane on the right, and stop.',
-		'Read the character-styles guide (skill "character-styles") and follow the style the user asked for; if they named none, use "everyday". Write the style in your progress note.',
-		'Work in small batches, one body area at a time: body, then face, then skin, then hair and clothing colours. Use the slider ids and values from the guide; each character_shape call returns a picture: check it before the next batch.',
+		'Guides (load with the skill tool, one at a time, only the ones this character needs): for a NEW character read "humanoit-wizard" first: it gives Humanoit\'s own order of work (brief, body, head, hair, clothing, assemble, result) and the review loop after every part (look, compare with the brief, adjust). Then the part guide when you reach that part or when something looks wrong: humanoit-body, humanoit-face, humanoit-hair, humanoit-clothing, humanoit-hands, humanoit-feet, humanoit-smoothing; humanoit-fitting to match a description or a drawing and to judge the result; humanoit-stylization and humanoit-anime for a drawn look. If the user names a ready-made style (everyday, athletic, rugged outdoors, elderly, stylised), "character-styles" has its slider values and clothes; if they describe their own character, write the brief yourself and do not fall back to a ready-made style.',
+		'Work in small batches, one body area at a time, in the wizard guide\'s order, with the body shaped before anything is worn. Each character_shape call returns a picture: check it against your brief before the next batch, and use character_measure for sizes.',
 		'Adults only: never a child or teen look, never the likeness of a real, identifiable person (no celebrities, no one from a photo). If asked, refuse in one sentence and offer an original character.',
 		'Dress the character with character_outfit and pick a cut with character_hair, using the pieces the guide names for the style; then colour them with character_colors. Characters stay clothed: only accessories are ever removed.',
 		...extra,
@@ -622,6 +622,23 @@ export function characterTools( vp, opts = {} ) {
 				const r = await hcall( 'humanoit_set_preview', { renderStyle: a.style, ...( a.anime_face != null ? { animeFace: !! a.anime_face } : {} ), expected: cur } );
 				const image = await capture( 'threeQuarter', 'full', 'Render: ' + a.style ).catch( () => null );
 				return { text: JSON.stringify( { render_style: a.style, anime_face_active: r.data?.animeFaceActive } ), image: settings().vision === false ? null : image };
+
+			},
+		},
+		{
+			name: 'character_measure',
+			icon: 'pi-arrows-h',
+			label: ( a ) => `Measuring the ${ [ 'hands', 'feet', 'hair' ].includes( a.area ) ? a.area : 'body' }`,
+			description: 'Sizes from Humanoit, instead of guessing from a picture. Read-only. area: "body" (height, chest, waist, hips and more), "hands" or "feet" (side: left or right; lengths and widths in mm), "hair" (the hair guides, Humanoit 1.2+).',
+			parameters: { type: 'object', properties: { area: { type: 'string', enum: [ 'body', 'hands', 'feet', 'hair' ] }, side: { type: 'string', enum: [ 'left', 'right' ] } } },
+			async run( a ) {
+
+				const area = [ 'hands', 'feet', 'hair' ].includes( a.area ) ? a.area : 'body';
+				const r = area === 'body' ? await hcall( 'humanoit_measurements', {} )
+					: area === 'hair' ? await hcall( 'humanoit_measure_hair_guides', {} ).catch( ( e ) => ( { data: { not_measured: 'This hairstyle has no named locks to measure (or this Humanoit is older than 1.2). Judge the hair from character_look front and left instead.', humanoit_said: String( e.message ).slice( 0, 160 ) } } ) )
+						: await hcall( 'humanoit_measure_extremity', { area, side: a.side === 'right' ? 'right' : 'left' } );
+				const text = typeof r.data === 'string' ? r.data : JSON.stringify( r.data );
+				return { text: text.length > 3000 ? text.slice( 0, 3000 ) + ' …(cut)' : text };
 
 			},
 		},

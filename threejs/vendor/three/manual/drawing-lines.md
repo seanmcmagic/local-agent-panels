@@ -1,6 +1,6 @@
 # Drawing Lines
 
-(three.js r187 manual: https://threejs.org/manual/#en/drawing-lines, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/drawing-lines, MIT, three.js authors)
 
 Let's say you want to draw a line or a circle, not a wireframe `Mesh`.
 First we need to set up the renderer, scene and camera (see the Creating a scene page).

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_effects_stereo  (https://threejs.org/examples/#webgl_effects_stereo, MIT, three.js authors)
+// three.js r188 official example: webgl_effects_stereo  (https://threejs.org/examples/#webgl_effects_stereo, MIT, three.js authors)
 // webgl - effects - stereo | effects - stereo. skybox by Jochum Skoglund
 // Add-ons: effects/StereoEffect.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/Park3Med/

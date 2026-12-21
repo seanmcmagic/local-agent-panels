@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_xr_haptics  (https://threejs.org/examples/#webxr_xr_haptics, MIT, three.js authors)
+// three.js r188 official example: webxr_xr_haptics  (https://threejs.org/examples/#webxr_xr_haptics, MIT, three.js authors)
 // xr - haptics
 // Add-ons: controls/OrbitControls.js, webxr/XRButton.js, webxr/XRControllerModelFactory.js
 

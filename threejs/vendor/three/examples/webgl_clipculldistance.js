@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_clipculldistance  (https://threejs.org/examples/#webgl_clipculldistance, MIT, three.js authors)
+// three.js r188 official example: webgl_clipculldistance  (https://threejs.org/examples/#webgl_clipculldistance, MIT, three.js authors)
 // WebGL 2 - clip cull distance | vertex shader clipping via
 // Add-ons: controls/OrbitControls.js, libs/stats.module.js
 

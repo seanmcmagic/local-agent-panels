@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_video  (https://threejs.org/examples/#webxr_vr_video, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_video  (https://threejs.org/examples/#webxr_vr_video, MIT, three.js authors)
 // vr - 360 stereo video | vr - 360 stereo video
 // Add-ons: webxr/VRButton.js
 

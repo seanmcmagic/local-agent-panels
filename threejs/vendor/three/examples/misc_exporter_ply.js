@@ -1,4 +1,4 @@
-// three.js r187 official example: misc_exporter_ply  (https://threejs.org/examples/#misc_exporter_ply, MIT, three.js authors)
+// three.js r188 official example: misc_exporter_ply  (https://threejs.org/examples/#misc_exporter_ply, MIT, three.js authors)
 // webgl - exporter - ply
 // Add-ons: controls/OrbitControls.js, exporters/PLYExporter.js, libs/lil-gui.module.min.js
 

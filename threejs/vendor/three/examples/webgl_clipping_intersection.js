@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_clipping_intersection  (https://threejs.org/examples/#webgl_clipping_intersection, MIT, three.js authors)
+// three.js r188 official example: webgl_clipping_intersection  (https://threejs.org/examples/#webgl_clipping_intersection, MIT, three.js authors)
 // webgl - clipIntersection
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js
 

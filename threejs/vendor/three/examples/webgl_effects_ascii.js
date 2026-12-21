@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_effects_ascii  (https://threejs.org/examples/#webgl_effects_ascii, MIT, three.js authors)
+// three.js r188 official example: webgl_effects_ascii  (https://threejs.org/examples/#webgl_effects_ascii, MIT, three.js authors)
 // webgl - effects - ascii | effects - ascii
 // Add-ons: effects/AsciiEffect.js, controls/TrackballControls.js
 

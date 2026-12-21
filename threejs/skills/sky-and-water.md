@@ -75,7 +75,8 @@ let sunLight = byName( 'sun_light' );
 if ( ! sunLight ) { sunLight = new THREE.DirectionalLight( '#ffffff', 2.5 ); sunLight.name = 'sun_light'; sunLight.castShadow = true; scene.add( sunLight ); }
 sunLight.position.copy( sun ).multiplyScalar( 100 );
 ```
-Elevation 10-30 = morning, 60+ = noon. `turbidity` 2 (clear) to 20 (hazy); `rayleigh` 1-4. Add the Water from the
+Elevation 10-30 = morning, 60+ = noon. `turbidity` 2 (clear) to 20 (hazy); `rayleigh` 1-4. Clouds:
+`u.cloudCoverage.value` 0 (clear), 0.3 (scattered), 0.6 (mostly cloud; heavier than before r188), `u.cloudDensity.value` 0-1; a bigger sun: `u.sunSize.value = 2`. Add the Water from the
 sunset block for a sea (`sunDirection: sun`, `waterColor: 0x001e0f`).
 
 Water: `waterColor` (deep colour), `distortionScale` (wave strength, 1-8), `size` uniform (`sea.material.uniforms.size.value`,

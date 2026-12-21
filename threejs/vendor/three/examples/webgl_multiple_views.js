@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_multiple_views  (https://threejs.org/examples/#webgl_multiple_views, MIT, three.js authors)
+// three.js r188 official example: webgl_multiple_views  (https://threejs.org/examples/#webgl_multiple_views, MIT, three.js authors)
 // webgl - multiple views | multiple views - webgl
 // Add-ons: libs/stats.module.js
 

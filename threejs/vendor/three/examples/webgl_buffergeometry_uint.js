@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_uint  (https://threejs.org/examples/#webgl_buffergeometry_uint, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_uint  (https://threejs.org/examples/#webgl_buffergeometry_uint, MIT, three.js authors)
 // webgl - buffergeometry - uint
 // Add-ons: libs/stats.module.js
 

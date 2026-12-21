@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_custom_attributes_points2  (https://threejs.org/examples/#webgl_custom_attributes_points2, MIT, three.js authors)
+// three.js r188 official example: webgl_custom_attributes_points2  (https://threejs.org/examples/#webgl_custom_attributes_points2, MIT, three.js authors)
 // webgl - custom attributes [particles][billboards] | custom attributes example - particles - billboards
 // Add-ons: libs/stats.module.js, utils/BufferGeometryUtils.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/sprites/disc.png

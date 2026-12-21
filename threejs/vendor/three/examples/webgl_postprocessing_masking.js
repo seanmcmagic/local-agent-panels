@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_masking  (https://threejs.org/examples/#webgl_postprocessing_masking, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_masking  (https://threejs.org/examples/#webgl_postprocessing_masking, MIT, three.js authors)
 // webgl - postprocessing - masking
 // Add-ons: postprocessing/EffectComposer.js, postprocessing/TexturePass.js, postprocessing/ClearPass.js, postprocessing/MaskPass.js, postprocessing/OutputPass.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/758px-Canestra_di_frutta_(Caravaggio).jpg, textures/2294472375_24a3b8ef46_o.jpg

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_instancing_performance  (https://threejs.org/examples/#webgl_instancing_performance, MIT, three.js authors)
+// three.js r188 official example: webgl_instancing_performance  (https://threejs.org/examples/#webgl_instancing_performance, MIT, three.js authors)
 // webgl - instancing - performance
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, utils/BufferGeometryUtils.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/json/

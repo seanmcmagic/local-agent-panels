@@ -1,4 +1,4 @@
-// Search over the official three.js r187 docs (vendor/three/docs): the 760 per-class pages from
+// Search over the official three.js r188 docs (vendor/three/docs): the 757 per-class pages from
 // threejs.org/docs/pages/*.html.md and the sections of threejs.org/docs/llms-full.txt (TSL reference and the
 // "instructions for LLMs"). Loaded once, searched in memory, so the model gets one page or a short list,
 // never the whole 4 MB. No dependencies.
@@ -67,7 +67,7 @@ export function loadDocs( dir ) {
 }
 
 /**
- * The official r187 examples (vendor/three/examples/*.js, WebGL only, built by harness/build-recipes.mjs) and the
+ * The official r188 examples (vendor/three/examples/*.js, WebGL only, built by harness/build-recipes.mjs) and the
  * manual (vendor/three/manual/*.md) as extra pages: kind "example" and "manual".
  */
 export function loadRecipes( threeDir ) {

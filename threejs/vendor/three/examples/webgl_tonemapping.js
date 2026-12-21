@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_tonemapping  (https://threejs.org/examples/#webgl_tonemapping, MIT, three.js authors)
+// three.js r188 official example: webgl_tonemapping  (https://threejs.org/examples/#webgl_tonemapping, MIT, three.js authors)
 // webgl - tone mapping | Tone Mapping
 // Add-ons: libs/lil-gui.module.min.js, controls/OrbitControls.js, loaders/GLTFLoader.js, loaders/DRACOLoader.js, loaders/HDRLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/equirectangular/, models/gltf/

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_fbx  (https://threejs.org/examples/#webgl_loader_fbx, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_fbx  (https://threejs.org/examples/#webgl_loader_fbx, MIT, three.js authors)
 // webgl - FBX loader | FBXLoader
 // Add-ons: libs/stats.module.js, controls/OrbitControls.js, loaders/FBXLoader.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/fbx/

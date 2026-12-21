@@ -1,4 +1,4 @@
-// three.js r187 official example: physics_rapier_vehicle_controller  (https://threejs.org/examples/#physics_rapier_vehicle_controller, MIT, three.js authors)
+// three.js r188 official example: physics_rapier_vehicle_controller  (https://threejs.org/examples/#physics_rapier_vehicle_controller, MIT, three.js authors)
 // physics - rapier3d vehicle controller | physics - rapier vehicle controller
 // Add-ons: controls/OrbitControls.js, physics/RapierPhysics.js, helpers/RapierHelper.js, libs/stats.module.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/grid.png

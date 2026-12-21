@@ -1,6 +1,6 @@
 # Uniform Types
 
-(three.js r187 manual: https://threejs.org/manual/#en/uniform-types, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/uniform-types, MIT, three.js authors)
 
 Each uniform must have a `value` property. The type of the value must
 correspond to the type of the uniform variable in the GLSL code as

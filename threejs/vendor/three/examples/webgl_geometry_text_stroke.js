@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_geometry_text_stroke  (https://threejs.org/examples/#webgl_geometry_text_stroke, MIT, three.js authors)
+// three.js r188 official example: webgl_geometry_text_stroke  (https://threejs.org/examples/#webgl_geometry_text_stroke, MIT, three.js authors)
 // webgl - simple text from json | webgl - simple text from json fonts
 // Add-ons: controls/OrbitControls.js, loaders/SVGLoader.js, loaders/FontLoader.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): fonts/MPLUSRounded1c/MPLUSRounded1c-Regular.typeface.json

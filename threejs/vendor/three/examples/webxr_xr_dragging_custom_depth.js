@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_xr_dragging_custom_depth  (https://threejs.org/examples/#webxr_xr_dragging_custom_depth, MIT, three.js authors)
+// three.js r188 official example: webxr_xr_dragging_custom_depth  (https://threejs.org/examples/#webxr_xr_dragging_custom_depth, MIT, three.js authors)
 // xr - dragging with custom depth shader | xr - dragging
 // Add-ons: controls/OrbitControls.js, webxr/XRButton.js, webxr/XRControllerModelFactory.js
 

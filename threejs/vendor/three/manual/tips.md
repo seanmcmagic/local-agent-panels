@@ -1,6 +1,6 @@
 # Tips
 
-(three.js r187 manual: https://threejs.org/manual/#en/tips, MIT, three.js authors)
+(three.js r188 manual: https://threejs.org/manual/#en/tips, MIT, three.js authors)
 
 This article is a collection of small issues you might run into
 using three.js that seemed too small to have their own article.

@@ -1,4 +1,4 @@
-// three.js r187 official example: webaudio_visualizer  (https://threejs.org/examples/#webaudio_visualizer, MIT, three.js authors)
+// three.js r188 official example: webaudio_visualizer  (https://threejs.org/examples/#webaudio_visualizer, MIT, three.js authors)
 // webaudio - visualizer | webaudio - visualizer
 // Add-ons: none
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./sounds/376737_Skullbeatz___Bad_Cat_Maste.mp3

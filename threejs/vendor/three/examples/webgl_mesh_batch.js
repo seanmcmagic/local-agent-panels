@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_mesh_batch  (https://threejs.org/examples/#webgl_mesh_batch, MIT, three.js authors)
+// three.js r188 official example: webgl_mesh_batch  (https://threejs.org/examples/#webgl_mesh_batch, MIT, three.js authors)
 // webgl - mesh - batch
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, controls/OrbitControls.js, utils/SortUtils.js
 

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_modifier_subdivision  (https://threejs.org/examples/#webgl_modifier_subdivision, MIT, three.js authors)
+// three.js r188 official example: webgl_modifier_subdivision  (https://threejs.org/examples/#webgl_modifier_subdivision, MIT, three.js authors)
 // webgl - modifier - subdivision | webgl - modifier - subdivision
 // Add-ons: controls/OrbitControls.js, libs/lil-gui.module.min.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): ./textures/uv_grid_opengl.jpg

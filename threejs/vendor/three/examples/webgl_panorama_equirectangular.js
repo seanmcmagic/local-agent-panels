@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_panorama_equirectangular  (https://threejs.org/examples/#webgl_panorama_equirectangular, MIT, three.js authors)
+// three.js r188 official example: webgl_panorama_equirectangular  (https://threejs.org/examples/#webgl_panorama_equirectangular, MIT, three.js authors)
 // webgl - equirectangular panorama | webgl - equirectangular panorama demo. photo by Jón Ragnarsson
 // Add-ons: none
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/2294472375_24a3b8ef46_o.jpg

@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_loader_priority  (https://threejs.org/examples/#webgl_loader_priority, MIT, three.js authors)
+// three.js r188 official example: webgl_loader_priority  (https://threejs.org/examples/#webgl_loader_priority, MIT, three.js authors)
 // webgl - loader priority | loader priority
 // Add-ons: loaders/GLTFLoader.js, controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): models/gltf/, models/gltf/Horse.glb

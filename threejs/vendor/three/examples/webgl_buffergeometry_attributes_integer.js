@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_buffergeometry_attributes_integer  (https://threejs.org/examples/#webgl_buffergeometry_attributes_integer, MIT, three.js authors)
+// three.js r188 official example: webgl_buffergeometry_attributes_integer  (https://threejs.org/examples/#webgl_buffergeometry_attributes_integer, MIT, three.js authors)
 // WebGL 2 - buffergeometry - integer attributes
 // Add-ons: none
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/crate.gif, textures/floors/FloorsCheckerboard_S_Diffuse.jpg, textures/terrain/grasslight-big.jpg

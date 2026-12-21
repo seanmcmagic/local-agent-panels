@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_panorama_cube  (https://threejs.org/examples/#webgl_panorama_cube, MIT, three.js authors)
+// three.js r188 official example: webgl_panorama_cube  (https://threejs.org/examples/#webgl_panorama_cube, MIT, three.js authors)
 // webgl - panorama | webgl - cube panorama demo
 // Add-ons: controls/OrbitControls.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/sun_temple_stripe.jpg

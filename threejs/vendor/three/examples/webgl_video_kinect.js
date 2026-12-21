@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_video_kinect  (https://threejs.org/examples/#webgl_video_kinect, MIT, three.js authors)
+// three.js r188 official example: webgl_video_kinect  (https://threejs.org/examples/#webgl_video_kinect, MIT, three.js authors)
 // kinect
 // Add-ons: libs/lil-gui.module.min.js
 

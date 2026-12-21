@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Neon Underpass (three.js r188 showcase)</title>
+<!-- Spike: the same scene on WebGPURenderer (default) and WebGLRenderer (?renderer=webgl), to compare what each can do.
+     Needs dance clips in the panel's models folder (see DANCERS below). Original scene; no third-party art. -->
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; font: 13px ui-monospace, Consolas, monospace; color: #e8ffe8; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #hud { position: fixed; inset: 0; pointer-events: none; text-shadow: 0 0 6px #000; }
+  #hud div { position: absolute; }
+  #tl { left: 18px; top: 14px; } #tr { right: 18px; top: 14px; text-align: right; } #bl { left: 18px; bottom: 14px; white-space: pre; } #br { right: 18px; bottom: 14px; text-align: right; }
+  #dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #ff3344; margin-right: 6px; animation: b 1s steps(2) infinite; }
+  @keyframes b { 50% { opacity: 0.15; } }
+</style>
+<script type="importmap">{ "imports": { "three": "../vendor/three/three.module.js", "three/addons/": "../vendor/three/addons/", "three/webgpu": "../vendor/three/three.webgpu.js", "three/tsl": "../vendor/three/three.tsl.js" } }</script>
+</head>
+<body>
+<div id="hud"><div id="tl"><span id="dot"></span>CAM 03 · UNDERPASS</div><div id="tr"></div><div id="bl"></div><div id="br"></div></div>
+<script type="module">
+const Q = new URLSearchParams( location.search );
+const GPU = Q.get( 'renderer' ) !== 'webgl', CROWD = + Q.get( 'crowd' ) || 60, FX = ( Q.get( 'fx' ) || 'ssr,volume,bloom,lens,grain,vignette' ).split( ',' );
+const THREE = GPU ? await import( 'three/webgpu' ) : await import( 'three' );
+const { GLTFLoader } = await import( 'three/addons/loaders/GLTFLoader.js' );
+const { MeshoptDecoder } = await import( 'three/addons/libs/meshopt_decoder.module.js' );
+const DANCERS = [ '141_12-dance-twist.glb', '111_05-dance.glb', '113_04-dance.glb' ];
+const status = { renderer: GPU ? 'WebGPU' : 'WebGL', fx: {}, crowd: 0 };
+window.__status = status;
+
+const renderer = GPU ? new THREE.WebGPURenderer( { antialias: false } ) : new THREE.WebGLRenderer( { antialias: true, preserveDrawingBuffer: true } );
+renderer.setPixelRatio( 1 ); renderer.setSize( innerWidth, innerHeight );
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.35;
+renderer.shadowMap.enabled = true;
+document.body.prepend( renderer.domElement );
+if ( GPU ) { await renderer.init(); status.backend = renderer.backend.isWebGPUBackend ? 'WebGPU' : 'WebGL2 fallback'; }
+
+const scene = new THREE.Scene(); scene.background = new THREE.Color( '#05060a' ); scene.fog = new THREE.FogExp2( '#070912', 0.028 );
+const camera = new THREE.PerspectiveCamera( 78, innerWidth / innerHeight, 0.1, 120 );
+
+// ---- the place: a long underpass with a wet floor, pillars, neon tubes and a stage at the far end
+const L = 44, W = 14, H = 5.2;
+const std = ( o ) => new THREE.MeshStandardMaterial( o );
+const floor = new THREE.Mesh( new THREE.PlaneGeometry( W, L ), std( { color: '#0c0e12', metalness: 1, roughness: 0.22 } ) );
+floor.rotation.x = - Math.PI / 2; floor.position.z = - L / 2 + 4; floor.receiveShadow = true; floor.name = 'WetFloor'; scene.add( floor );
+const wallM = std( { color: '#1a1d24', roughness: 0.85 } ), darkM = std( { color: '#101216', roughness: 0.6, metalness: 0.3 } );
+const box = ( w, h, d, x, y, z, m = wallM, name = '' ) => { const b = new THREE.Mesh( new THREE.BoxGeometry( w, h, d ), m ); b.position.set( x, y, z ); b.castShadow = b.receiveShadow = true; b.name = name; scene.add( b ); return b; };
+box( 0.4, H, L, - W / 2, H / 2, - L / 2 + 4, wallM, 'WallL' ); box( 0.4, H, L, W / 2, H / 2, - L / 2 + 4, wallM, 'WallR' ); box( W, 0.4, L, 0, H, - L / 2 + 4, wallM, 'Roof' );
+const neon = ( col, w, h, d, x, y, z, power = 4 ) => { const m = new THREE.Mesh( new THREE.BoxGeometry( w, h, d ), std( { color: '#111', emissive: col, emissiveIntensity: power } ) ); m.position.set( x, y, z ); m.name = 'Neon'; scene.add( m ); return m; };
+const COLS = [ '#ff2d6f', '#19d3ff', '#b14bff', '#ffb000', '#3dff9a' ];
+const pillars = [];
+for ( let i = 0; i < 7; i ++ ) {
+
+	const z = 1 - i * 6, c = COLS[ i % COLS.length ];
+	for ( const s of [ - 1, 1 ] ) { pillars.push( box( 0.7, H, 0.7, s * 4.6, H / 2, z, darkM, 'Pillar' ) ); neon( c, 0.08, H - 0.6, 0.08, s * 4.2, H / 2, z ); }
+	neon( COLS[ ( i + 2 ) % COLS.length ], W - 1.5, 0.07, 0.07, 0, H - 0.35, z - 3, 3 );
+	const p = new THREE.PointLight( c, 14, 11, 1.8 ); p.position.set( 0, 3.4, z ); p.name = 'NeonLight'; scene.add( p );
+
+}
+
+// stage: a low deck, a console with lit pads, a back wall of bars that pulse
+const stageZ = - 36; box( 9, 0.5, 4, 0, 0.25, stageZ, darkM, 'Stage' ); box( 3.2, 1.0, 0.9, 0, 1.0, stageZ + 0.6, darkM, 'Console' );
+const pads = []; for ( let i = 0; i < 8; i ++ ) pads.push( neon( COLS[ i % 5 ], 0.26, 0.04, 0.26, - 1.2 + i * 0.34, 1.53, stageZ + 0.6, 2.5 ) );
+const bars = []; for ( let i = 0; i < 15; i ++ ) bars.push( neon( COLS[ i % 5 ], 0.32, 3.6, 0.1, - 5.2 + i * 0.74, 2.6, stageZ - 1.8, 3 ) );
+scene.add( new THREE.HemisphereLight( '#3a4a7a', '#0a0a10', 0.5 ) );
+// beams: spotlights from the roof that sweep; with the volume pass they become visible shafts
+const spots = [];
+for ( let i = 0; i < 4; i ++ ) {
+
+	const s = new THREE.SpotLight( COLS[ i ], 260, 30, 0.2, 0.5, 1.4 ); s.position.set( - 4.5 + i * 3, H - 0.3, - 24 - ( i % 2 ) * 5 ); s.castShadow = i < 2; s.shadow.mapSize.set( 1024, 1024 );
+	s.target.position.set( 0, 0, - 26 ); scene.add( s, s.target ); s.name = 'Beam'; spots.push( s );
+
+}
+
+// ---- the crowd: three mocap dancers, each drawn many times
+const loader = new GLTFLoader(); loader.setMeshoptDecoder( MeshoptDecoder );
+const mixers = [], CLOTH = [ '#20242c', '#3a1f2b', '#1c2f3a', '#2b2b1f', '#2a1f3a' ];
+const spotsFor = ( n ) => { const out = []; let seed = 7; const rnd = () => ( seed = ( seed * 16807 ) % 2147483647 ) / 2147483647; while ( out.length < n ) { const x = ( rnd() - 0.5 ) * 7.4, z = - 14 - rnd() * 18; if ( out.every( ( p ) => Math.hypot( p.x - x, p.z - z ) > 0.95 ) ) out.push( { x, z, r: rnd() * 6.28, s: 0.94 + rnd() * 0.12 } ); } return out; };
+const places = spotsFor( CROWD );
+try {
+
+	const per = Math.ceil( CROWD / DANCERS.length );
+	for ( const [ di, file ] of DANCERS.entries() ) {
+
+		const gltf = await loader.loadAsync( '/models/' + file ), root = gltf.scene, mine = places.slice( di * per, ( di + 1 ) * per );
+		const clip = gltf.animations[ 0 ]; clip.tracks = clip.tracks.filter( ( t ) => ! /\.scale$/.test( t.name ) );
+		// keep the dancer on the spot: drop the root's sideways travel
+		for ( const t of clip.tracks ) if ( /^(root|pelvis|hips)\.position$/i.test( t.name ) ) for ( let i = 0; i < t.values.length; i += 3 ) { t.values[ i ] = t.values[ 0 ]; t.values[ i + 2 ] = t.values[ 2 ]; }
+		const tint = ( m ) => { m.traverse( ( o ) => { if ( o.isMesh ) { o.material = std( { color: CLOTH[ di % CLOTH.length ], roughness: 0.7 } ); o.castShadow = true; o.frustumCulled = false; } } ); };
+		if ( GPU ) {
+
+			// one skeleton, one mixer, many instances (the r188 instanced-skinning route)
+			tint( root ); const m = new THREE.AnimationMixer( root ); m.clipAction( clip ).play(); mixers.push( m );
+			const d = new THREE.Object3D();
+			root.traverse( ( o ) => { if ( o.isSkinnedMesh ) { o.isInstancedMesh = true; o.instanceMatrix = new THREE.InstancedBufferAttribute( new Float32Array( mine.length * 16 ), 16 ); o.instanceColor = null; o.count = mine.length; mine.forEach( ( p, i ) => { d.position.set( p.x, 0, p.z ); d.rotation.y = p.r; d.scale.setScalar( p.s ); d.updateMatrix(); d.matrix.toArray( o.instanceMatrix.array, i * 16 ); } ); } } );
+			scene.add( root );
+
+		} else {
+
+			// WebGL: no instanced skinning, so every dancer is its own skinned copy with its own mixer
+			const { clone } = await import( 'three/addons/utils/SkeletonUtils.js' );
+			for ( const p of mine ) { const c = clone( root ); tint( c ); c.position.set( p.x, 0, p.z ); c.rotation.y = p.r; c.scale.setScalar( p.s ); scene.add( c ); const m = new THREE.AnimationMixer( c ); const a = m.clipAction( clip ); a.play(); a.time = p.r; mixers.push( m ); }
+
+		}
+
+		status.crowd += mine.length;
+
+	}
+
+} catch ( e ) { status.fx.crowd = 'FAILED: ' + ( e.message || e ); }
+
+// ---- effects
+let draw = () => renderer.render( scene, camera );
+if ( GPU ) {
+
+	const T = await import( 'three/tsl' );
+	const pipeline = new THREE.RenderPipeline( renderer );
+	const beauty = T.pass( scene, camera );
+	let out = beauty.getTextureNode( 'output' );
+	const attempt = async ( name, fn ) => { if ( ! FX.includes( name ) ) { status.fx[ name ] = 'off'; return; } try { await fn(); status.fx[ name ] = 'on'; } catch ( e ) { status.fx[ name ] = 'FAILED: ' + String( e.message || e ).slice( 0, 160 ); } };
+	let prePass = null, preNormal = null, preDepth = null, preMR = null;
+	const needPre = () => {
+
+		if ( prePass ) return;
+		prePass = T.pass( scene, camera ); prePass.transparent = false;
+		prePass.setMRT( T.mrt( { output: T.packNormalToOctahedral( T.normalView ), metalrough: T.vec2( T.metalness, T.roughness ), velocity: T.vec3( T.velocity, T.velocityViewZ ) } ) );
+		preNormal = prePass.getTextureNode(); preDepth = prePass.getTextureNode( 'depth' ); preMR = prePass.getTextureNode( 'metalrough' );
+		const nt = prePass.getTexture( 'output' ); nt.format = THREE.RGFormat; nt.minFilter = nt.magFilter = THREE.NearestFilter;
+		const mt = prePass.getTexture( 'metalrough' ); mt.type = THREE.UnsignedByteType; mt.format = THREE.RGFormat;
+		prePass.getTexture( 'velocity' ).format = THREE.RGBAFormat;
+
+	};
+	await attempt( 'ssr', async () => {
+
+		const { ssr } = await import( 'three/addons/tsl/display/SSRNode.js' ), { reprojectedBeauty } = await import( 'three/addons/tsl/display/ReprojectedBeautyNode.js' );
+		needPre();
+		const sceneNormal = T.sample( ( uv ) => T.unpackOctahedralToNormal( preNormal.sample( uv ).rg ) );
+		const refl = ssr( reprojectedBeauty( beauty, prePass ), preDepth, sceneNormal, { camera, metalnessNode: preMR.r } );
+		refl.maxDistance.value = 1; refl.thickness.value = 0.05; refl.quality.value = 0.6;
+		beauty.contextNode = T.builtinIndirectSpecularContext( refl.getBlurredTextureNode( T.roughness ).sample( T.screenUV ) );
+
+	} );
+	await attempt( 'ao', async () => { // not together with ssr in this spike: both set the pass context
+
+		if ( status.fx.ssr === 'on' ) throw new Error( 'skipped: SSR already uses the pass context here' );
+		const { ao } = await import( 'three/addons/tsl/display/GTAONode.js' );
+		needPre();
+		const sceneNormal = T.sample( ( uv ) => T.unpackOctahedralToNormal( preNormal.sample( uv ).rg ) );
+		const aoPass = ao( preDepth, sceneNormal, camera ); aoPass.resolutionScale = 0.5;
+		beauty.contextNode = T.builtinAOContext( aoPass.getTextureNode().sample( T.screenUV ).r );
+
+	} );
+	await attempt( 'volume', async () => {
+
+		const { gaussianBlur } = await import( 'three/addons/tsl/display/GaussianBlurNode.js' ), { bayer16 } = await import( 'three/addons/tsl/math/Bayer.js' );
+		const LAYER = 10, vm = new THREE.VolumeNodeMaterial(); vm.steps = 12; vm.offsetNode = bayer16( T.screenCoordinate );
+		vm.scatteringNode = T.Fn( () => T.vec3( 0.14 ) );
+		const vol = new THREE.Mesh( new THREE.BoxGeometry( W - 1, H - 0.4, 26 ), vm ); vol.position.set( 0, H / 2, - 26 ); vol.layers.disableAll(); vol.layers.enable( LAYER ); vol.name = 'Haze'; scene.add( vol );
+		for ( const s of spots ) s.layers.enable( LAYER );
+		const layers = new THREE.Layers(); layers.disableAll(); layers.enable( LAYER );
+		vm.depthNode = beauty.getTextureNode( 'depth' ).sample( T.screenUV );
+		const vPass = T.pass( scene, camera, { depthBuffer: false } ); vPass.setLayers( layers ); vPass.setResolutionScale( 0.5 );
+		const v = gaussianBlur( vPass, 1 );
+		out = T.vec4( out.rgb.mul( v.a.mul( 0.5 ).oneMinus().max( 0 ) ).add( v.rgb.mul( 1.4 ) ), 1 );
+
+	} );
+	await attempt( 'bloom', async () => { const { bloom } = await import( 'three/addons/tsl/display/BloomNode.js' ); out = out.add( bloom( out, 0.55, 0.5, 0.9 ) ); } );
+	await attempt( 'lens', async () => { const { chromaticAberration } = await import( 'three/addons/tsl/display/ChromaticAberrationNode.js' ); out = chromaticAberration( out, 0.22, T.vec2( 0.5, 0.5 ), 1.02 ); } );
+	await attempt( 'grain', async () => { const { film } = await import( 'three/addons/tsl/display/FilmNode.js' ); out = film( out, T.float( 0.22 ) ); } );
+	await attempt( 'vignette', async () => { const d = T.screenUV.sub( 0.5 ); out = T.vec4( out.rgb.mul( T.float( 1 ).sub( d.dot( d ).mul( 1.5 ) ) ), 1 ); } );
+	pipeline.outputNode = out;
+	draw = () => pipeline.render();
+
+} else {
+
+	// WebGL: what is left after r188 removed the AO and reflection passes: bloom and film grain
+	try {
+
+		const { EffectComposer } = await import( 'three/addons/postprocessing/EffectComposer.js' ), { RenderPass } = await import( 'three/addons/postprocessing/RenderPass.js' );
+		const { UnrealBloomPass } = await import( 'three/addons/postprocessing/UnrealBloomPass.js' ), { FilmPass } = await import( 'three/addons/postprocessing/FilmPass.js' ), { OutputPass } = await import( 'three/addons/postprocessing/OutputPass.js' );
+		renderer.info.autoReset = false; // count the whole frame, not just the last pass
+		const c = new EffectComposer( renderer ); c.addPass( new RenderPass( scene, camera ) ); c.addPass( new UnrealBloomPass( new THREE.Vector2( innerWidth, innerHeight ), 0.55, 0.5, 0.9 ) ); c.addPass( new FilmPass( 0.35 ) ); c.addPass( new OutputPass() );
+		draw = () => { renderer.info.reset(); c.render(); }; status.fx = { bloom: 'on', lens: 'grain only', ssr: 'not available in WebGL since r188', ao: 'not available in WebGL since r188', volume: 'not available in WebGL' };
+
+	} catch ( e ) { status.fx.bloom = 'FAILED: ' + ( e.message || e ); }
+
+}
+
+// ---- the walk: 18 seconds down the underpass, round the crowd and up to the stage
+const KEYS = [ [ 0, 0, 1.55, 3.2, 0, 1.4, - 8 ], [ 4, 1.6, 1.6, - 6, - 1, 1.3, - 18 ], [ 8, 3.1, 1.6, - 15, - 1, 1.2, - 24 ], [ 12, - 2.9, 1.7, - 24, 1, 1.4, - 34 ], [ 15.5, - 0.6, 1.75, - 31.2, 0, 1.6, - 37 ], [ 18, 0, 1.9, - 32.6, 0, 1.5, - 38 ] ];
+const lerp = ( a, b, k ) => a + ( b - a ) * k, ease = ( k ) => k * k * ( 3 - 2 * k );
+function pose( t ) {
+
+	t = Math.max( 0, Math.min( 18, t ) ); let i = 0; while ( i < KEYS.length - 2 && t > KEYS[ i + 1 ][ 0 ] ) i ++;
+	const a = KEYS[ i ], b = KEYS[ i + 1 ], k = ease( ( t - a[ 0 ] ) / ( b[ 0 ] - a[ 0 ] ) ), bob = Math.sin( t * 6.5 ) * 0.035, sway = Math.sin( t * 3.25 ) * 0.03;
+	camera.position.set( lerp( a[ 1 ], b[ 1 ], k ) + sway, lerp( a[ 2 ], b[ 2 ], k ) + bob, lerp( a[ 3 ], b[ 3 ], k ) );
+	camera.lookAt( lerp( a[ 4 ], b[ 4 ], k ), lerp( a[ 5 ], b[ 5 ], k ), lerp( a[ 6 ], b[ 6 ], k ) );
+
+}
+
+const hud = { tr: document.getElementById( 'tr' ), bl: document.getElementById( 'bl' ), br: document.getElementById( 'br' ) };
+let manual = null, last = performance.now(), simT = 0; const frames = [];
+function step( dt, t ) {
+
+	for ( const m of mixers ) m.update( dt );
+	spots.forEach( ( s, i ) => { s.target.position.set( Math.sin( t * 0.7 + i * 1.7 ) * 4.5, 0, - 25 + Math.cos( t * 0.5 + i ) * 7 ); } );
+	bars.forEach( ( b, i ) => { b.material.emissiveIntensity = 1.2 + 3.2 * Math.abs( Math.sin( t * 4.2 + i * 0.6 ) ); } );
+	pads.forEach( ( p, i ) => { p.material.emissiveIntensity = ( Math.floor( t * 4 + i ) % 3 === 0 ) ? 5 : 1; } );
+	pose( t % 18 );
+	hud.tr.textContent = `${ status.renderer } · three.js r${ THREE.REVISION }`;
+	hud.br.textContent = `T+${ ( t % 18 ).toFixed( 1 ).padStart( 4, '0' ) }s · ${ status.crowd } dancers`;
+
+}
+
+window.__frame = ( t, dt = 1 / 30 ) => { manual = t; step( dt, t ); draw(); }; // fixed-time frames for recording
+renderer.setAnimationLoop( () => {
+
+	const now = performance.now(), dt = Math.min( 0.1, ( now - last ) / 1000 ); last = now;
+	if ( manual !== null ) return;
+	frames.push( now ); if ( frames.length > 600 ) frames.shift();
+	simT += dt; step( dt, simT ); draw();
+
+} );
+window.__stats = () => {
+
+	const d = []; for ( let i = 1; i < frames.length; i ++ ) d.push( frames[ i ] - frames[ i - 1 ] ); d.sort( ( a, b ) => a - b );
+	const avg = d.reduce( ( n, v ) => n + v, 0 ) / Math.max( 1, d.length ), i = renderer.info, r = i.render, m = i.memory;
+	return { frames: d.length, fps: + ( 1000 / avg ).toFixed( 1 ), frame_ms_avg: + avg.toFixed( 2 ), frame_ms_p95: + ( d[ Math.floor( d.length * 0.95 ) ] || 0 ).toFixed( 2 ), draw_calls: r.drawCalls ?? r.calls, triangles: r.triangles,
+		memory: Object.fromEntries( Object.entries( m ).filter( ( [ , v ] ) => typeof v === 'number' ) ), status };
+
+};
+addEventListener( 'resize', () => { renderer.setSize( innerWidth, innerHeight ); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); } );
+window.__gpuTime = async ( n = 30 ) => { if ( ! GPU || ! THREE.GPUTimer ) return null; const t = new THREE.GPUTimer( renderer ), out = []; for ( let i = 0; i < n; i ++ ) { t.begin(); draw(); const r = await t.end(); if ( ! r ) return null; out.push( r.delta ); await new Promise( ( q ) => requestAnimationFrame( q ) ); } out.sort( ( a, b ) => a - b ); return { samples: n, gpu_ms_median: + out[ n >> 1 ].toFixed( 3 ), gpu_ms_p95: + out[ Math.floor( n * 0.95 ) ].toFixed( 3 ) }; };
+window.__restart = () => { simT = 0; };
+window.__renderer = renderer; window.__scene = scene; window.__camera = camera; window.__THREE = THREE;
+window.__ready = true;
+</script>
+</body>
+</html>

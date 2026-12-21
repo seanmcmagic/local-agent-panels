@@ -1,4 +1,4 @@
-// three.js r187 official example: webxr_vr_handinput_pressbutton  (https://threejs.org/examples/#webxr_vr_handinput_pressbutton, MIT, three.js authors)
+// three.js r188 official example: webxr_vr_handinput_pressbutton  (https://threejs.org/examples/#webxr_vr_handinput_pressbutton, MIT, three.js authors)
 // vr - handinput - press button
 // Add-ons: webxr/VRButton.js, webxr/XRControllerModelFactory.js, webxr/OculusHandModel.js, webxr/Text2D.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): sounds/button-press.ogg, sounds/button-release.ogg

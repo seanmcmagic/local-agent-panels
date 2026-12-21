@@ -1,4 +1,4 @@
-// three.js r187 official example: webgl_postprocessing_dof  (https://threejs.org/examples/#webgl_postprocessing_dof, MIT, three.js authors)
+// three.js r188 official example: webgl_postprocessing_dof  (https://threejs.org/examples/#webgl_postprocessing_dof, MIT, three.js authors)
 // webgl - postprocessing - depth-of-field | webgl depth-of-field with bokeh example
 // Add-ons: libs/stats.module.js, libs/lil-gui.module.min.js, postprocessing/EffectComposer.js, postprocessing/RenderPass.js, postprocessing/BokehPass.js, postprocessing/OutputPass.js
 // Loads files this panel does not ship (use your own shapes or game.font/game.waterNormals instead): textures/cube/SwedishRoyalCastle/
