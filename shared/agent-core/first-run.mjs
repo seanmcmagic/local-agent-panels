@@ -25,6 +25,19 @@ export function loadProviders( dir ) {
 
 }
 
+/**
+ * This computer's own view of the tuned-model list (model-profiles.local.json, gitignored): `order` (profile ids,
+ * first is the daily pick) and a `label` per model. The shared list itself stays as it is.
+ */
+export function localProfiles( data, local ) {
+
+	const models = ( data?.models || [] ).map( ( m ) => ( typeof local?.models?.[ m.id ]?.label === 'string' ? { ...m, label: local.models[ m.id ].label } : m ) );
+	const order = Array.isArray( local?.order ) ? local.order.map( String ) : [];
+	const rank = ( m ) => { const i = order.indexOf( m.id ); return i < 0 ? order.length : i; };
+	return { ...data, models: models.map( ( m, i ) => [ m, i ] ).sort( ( a, b ) => rank( a[ 0 ] ) - rank( b[ 0 ] ) || a[ 1 ] - b[ 1 ] ).map( ( x ) => x[ 0 ] ) };
+
+}
+
 let gpuCache;
 export function gpuInfo() {
 

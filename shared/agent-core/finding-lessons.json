@@ -1,0 +1,17 @@
+{
+ "_about": "What to propose as a lesson when the scripted checks report the same kind of finding in several runs. Keyed by finding kind; wording is engine-neutral. A proposed lesson is not used until the user proves it (critique.mjs).",
+ "min_runs": 3,
+ "lessons": {
+  "floating": "Do not work out heights by hand. Build the object, then put it down on the surface under it with the placement helper.",
+  "sunk": "Do not work out heights by hand. Build the object, then put it down on the surface under it with the placement helper.",
+  "detached": "Set a part that belongs on top (a roof, a lid, a chimney) with the stack helper, so it rests on what is under it.",
+  "under": "Give a thing that belongs beside another (a boat at a dock, a bench at a wall) its place with the beside helper, never the same spot.",
+  "inside": "Before placing an object, keep it clear of the footprints already used: scatter with an avoid list, or use the beside helper.",
+  "wrong_surface": "Say what kind each surface is (grass, road, water, dock) and scatter trees only on grass, with roads and buildings in the avoid list.",
+  "coplanar": "Lift every overlay (road, path, rug, marking) 1 cm above the surface it lies on, and wall details 5 mm off the wall.",
+  "shadow_bias": "Give every light that casts shadows a small bias (-0.0004) and normal bias (0.02).",
+  "camera_range": "Leave the camera's near and far planes alone unless the scene is too big for them.",
+  "scale": "Take the size of a thing from the size sheet before building it: a door is 2 m tall, a person 1.75 m, a table 0.75 m.",
+  "roof_shape": "A roof has its ridge over the middle of the house and its eaves low at the walls. Use the ready-made house, or check the ridge before moving on."
+ }
+}

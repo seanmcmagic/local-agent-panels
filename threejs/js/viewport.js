@@ -28,6 +28,7 @@ export function createViewport( host ) {
 
 	const grid = new THREE.GridHelper( 20, 20, 0x56565c, 0x38383a );
 	grid.name = '__grid';
+	grid.position.y = - 0.06; // under y = 0, so a ground at y = 0 covers the grid instead of flickering with it (lines need more room than faces: 1 cm still showed through at 30 m, tests/framing.page.js testGridUnderGround)
 	grid.userData.helper = true;
 	scene.add( grid );
 
@@ -304,6 +305,15 @@ export function createViewport( host ) {
 		backdrops.push( ...runtime );
 		pick = keep;
 		if ( ! pick.length && runtime.length ) { lastBackdrops = runtime.map( ( o ) => o.name || o.type ); return false; }
+		// A sea or ground far wider than everything standing on it would leave the subject a speck in the middle:
+		// frame what stands on it (measured: an 80 m sea box under a 40 m village).
+		for ( let i = 0; i < 2 && pick.length > 3; i ++ ) {
+
+			const span = ( l ) => { const s = solidBox( l ).getSize( new THREE.Vector3() ); return Math.max( s.x, s.z ); };
+			const widest = pick.reduce( ( a, b ) => ( span( [ b ] ) > span( [ a ] ) ? b : a ) ), rest = pick.filter( ( o ) => o !== widest );
+			if ( span( rest ) < span( pick ) * 0.7 ) pick = rest; else break;
+
+		}
 		const box = solidBox( pick );
 		if ( box.isEmpty() ) return false;
 		lastBackdrops = backdrops.map( ( o ) => o.name || o.type );
@@ -404,6 +414,47 @@ export function createViewport( host ) {
 		camera.updateProjectionMatrix();
 		draw();
 		return url;
+
+	}
+
+	/**
+	 * Several views in one picture (a contact sheet), so a model with one image slot sees more than one angle.
+	 * tiles: [ { x, y, w, h, label?, position?, target? } ] in pixels of the sheet; a tile without position uses the camera as it is.
+	 * The camera, the controls and the canvas size are put back afterwards.
+	 */
+	function captureViews( tiles, { width = 896, height = 746, type = 'image/jpeg', quality = 0.85 } = {} ) {
+
+		finishPops();
+		if ( tween ) { camera.position.copy( tween.toPos ); controls.target.copy( tween.toTarget ); tween = null; controls.update(); }
+		const sheet = document.createElement( 'canvas' ); sheet.width = width; sheet.height = height;
+		const ctx = sheet.getContext( '2d' ); ctx.fillStyle = '#111'; ctx.fillRect( 0, 0, width, height );
+		const size = renderer.getSize( new THREE.Vector2() ), pr = renderer.getPixelRatio(), aspect = camera.aspect;
+		const pos = camera.position.clone(), quat = camera.quaternion.clone();
+		renderer.setPixelRatio( 1 ); game.composer?.setPixelRatio?.( 1 );
+		for ( const t of tiles ) {
+
+			camera.position.copy( pos ); camera.quaternion.copy( quat );
+			if ( t.position ) { camera.position.fromArray( t.position ); camera.lookAt( new THREE.Vector3().fromArray( t.target || [ 0, 0, 0 ] ) ); }
+			renderer.setSize( t.w, t.h, false ); game.composer?.setSize?.( t.w, t.h );
+			camera.aspect = t.w / t.h; camera.updateProjectionMatrix(); camera.updateMatrixWorld( true );
+			draw();
+			ctx.drawImage( renderer.domElement, t.x, t.y, t.w, t.h ); // straight after the render, while the frame is still in the canvas
+			if ( t.label ) {
+
+				ctx.font = '600 13px system-ui, sans-serif'; const tw = ctx.measureText( t.label ).width;
+				ctx.fillStyle = 'rgba(0,0,0,0.65)'; ctx.fillRect( t.x, t.y, tw + 12, 20 );
+				ctx.fillStyle = '#fff'; ctx.textBaseline = 'middle'; ctx.fillText( t.label, t.x + 6, t.y + 10 );
+
+			}
+
+		}
+		camera.position.copy( pos ); camera.quaternion.copy( quat );
+		renderer.setPixelRatio( pr ); renderer.setSize( size.x, size.y, false );
+		game.composer?.setPixelRatio?.( pr ); game.composer?.setSize?.( size.x, size.y );
+		camera.aspect = aspect; camera.updateProjectionMatrix(); camera.updateMatrixWorld( true );
+		controls.update();
+		draw();
+		return sheet.toDataURL( type, quality );
 
 	}
 
@@ -514,6 +565,6 @@ export function createViewport( host ) {
 
 	}
 
-	return { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, subjectView, capture, clear, toJSON, contentRoots, onFrame, added, finishPops, snapshot, restore, game, play, resetCallbacks };
+	return { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, subjectView, capture, captureViews, clear, toJSON, contentRoots, onFrame, added, finishPops, snapshot, restore, game, play, resetCallbacks };
 
 }

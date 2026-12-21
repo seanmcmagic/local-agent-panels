@@ -11,15 +11,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadDocs, loadRecipes, searchDocs, getDoc, trimDoc } from './docs-search.mjs';
 import { createHumanoitLink, handleHumanoit, createMatureStore, filterLlmBody } from './humanoit.mjs';
-import { loadProviders, gpuInfo, tierFor, demoRoute, gpuLock } from '../shared/agent-core/first-run.mjs';
+import { loadProviders, gpuInfo, tierFor, demoRoute, gpuLock, localProfiles } from '../shared/agent-core/first-run.mjs';
+import { createModelStarter, handleModelStart } from './model-start.mjs';
 import { buildCard, runNumbers, runLog, writeCard, privateWords } from '../shared/agent-core/share-card.mjs';
 import { createLessonStore } from '../shared/agent-core/critique.mjs';
+import { buildTranscript, writeTranscript } from '../shared/agent-core/transcript.mjs';
+import { createFindingLog, proposeLessons } from '../shared/agent-core/findings.mjs';
+import { spawn } from 'node:child_process';
 import os from 'node:os';
 import { createKeyStore, cloudPresetFor, adaptBody } from './cloud-keys.mjs';
 import { refHtml, thumbBytes, loadTests, testItem, dataset, datasetQuery, readResults, addResult, thumbPath, resultFile, DATASET, DATA } from './testlib.mjs';
 
 const ROOT = path.dirname( fileURLToPath( import.meta.url ) );
-const VERSION = '0.2.0';
+const VERSION = '0.2.1'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
 let DOCS = null; // official three.js r187 docs, loaded on first use
 const AGENT_CORE = path.join( ROOT, '..', 'shared', 'agent-core' );
 const EXPORTS = path.resolve( process.env.THREEJS_PANEL_EXPORTS || path.join( ROOT, 'exports' ) );
@@ -34,10 +38,14 @@ const LOCAL_HOST = ( req ) => /^(127\.0\.0\.1|localhost|\[::1\])(:\d+)?$/i.test(
 const CRITIQUES = path.join( DATA, 'critiques.jsonl' );
 const readCritiques = () => { try { return fs.readFileSync( CRITIQUES, 'utf8' ).split( '\n' ).filter( Boolean ).map( ( l ) => JSON.parse( l ) ); } catch { return []; } };
 const lessons = createLessonStore( path.join( DATA, 'lessons.local.json' ), path.join( ROOT, '..', 'shared', 'agent-core', 'lessons-seed.json' ), { fs, path } );
+// The picker's Start button (model-start.mjs): a request names a model id only; commands come from providers.local.json.
+const STARTER = createModelStarter( { dir: AGENT_CORE, gpuLock: () => gpuLock( AGENT_CORE ), log: ( l ) => console.log( l ) } );
 const PRIVATE_FILE = /(\.local\.json|keys?\.json|\.env|\.token)$/i;
 // Character mode (humanoit.mjs). Mature mode is a per-install consent setting, off by default.
 const MATURE = createMatureStore( path.join( DATA, 'character-mature.local.json' ) );
 const HUMANOIT = createHumanoitLink( { log: ( l ) => console.log( l ), mature: () => MATURE.on } );
+// Saved chats: one folder per run (transcript.json + transcript.md), scrubbed like share cards. THREEJS_PANEL_RUNS=off switches it off.
+const runsDir = () => ( process.env.THREEJS_PANEL_RUNS === 'off' ? null : path.resolve( process.env.THREEJS_PANEL_RUNS || path.join( DATA, 'runs' ) ) );
 const SHARES = path.resolve( process.env.THREEJS_PANEL_SHARES || path.join( ROOT, 'shares' ) );
 const MODELS = path.resolve( process.env.THREEJS_PANEL_MODELS || path.join( ROOT, 'models' ) );
 const TYPES = {
@@ -276,6 +284,8 @@ export function createServer() {
 
 			// "Waiting for the GPU" note: who holds this PC's shared GPU lock, if it has one (AGENT_GPU_LOCK or
 			// providers.local.json gpu_lock). Only the holder's name and time leave the server, never the file path.
+			if ( p === '/api/model-start' || p.startsWith( '/api/model-start/' ) ) return await handleModelStart( STARTER, req, res, url, { send, readBody } );
+
 			if ( p === '/api/gpulock' ) {
 
 				const g = gpuLock( AGENT_CORE );
@@ -335,6 +345,54 @@ export function createServer() {
 
 			}
 
+			// Save the chat: the panel posts the run as it goes and the transcript is written into the runs folder.
+			// Only the panel's own page may call these; the folder name is made from the id here, and "open" takes an
+			// id only, never a path.
+			if ( ( p === '/api/runs/save' || p === '/api/runs/open' ) && req.method === 'POST' ) {
+
+				if ( ! LOCAL_HOST( req ) || req.headers.origin !== `http://${ req.headers.host }` ) return send( res, 403, { error: 'only the panel on this PC' } );
+				const RUNS = runsDir();
+				if ( ! RUNS ) return send( res, 200, { ok: false, off: true } );
+				const b = JSON.parse( String( await readBody( req, 8 * 1024 * 1024 ) ) || '{}' );
+				if ( ! /^[A-Za-z0-9_-]{1,80}$/.test( String( b.id || '' ) ) ) return send( res, 400, { error: 'a run id is needed' } );
+				if ( p === '/api/runs/save' ) {
+
+					if ( MATURE.on || b.run?.mature ) return send( res, 200, { ok: false, off: true } ); // mature builds are not written down
+					const t = buildTranscript( { run: b.run || {}, plan: b.plan, model: b.model, engine: 'three.js r' + String( b.three || '' ).replace( /[^\w.]/g, '' ), panel: 'threejs panel ' + VERSION }, { secrets: cloudKeys.all(), words: privateWords( AGENT_CORE ) } );
+					const out = writeTranscript( RUNS, b.id, t );
+					return send( res, 200, { ok: true, id: out.id, folder: out.dir, rounds: t.rounds.length } );
+
+				}
+				const dir = path.join( RUNS, b.id );
+				if ( ! fs.existsSync( path.join( dir, 'transcript.json' ) ) ) return send( res, 404, { error: 'no saved run with this id' } );
+				if ( ! b.dry && process.env.THREEJS_PANEL_NO_OPEN !== '1' ) spawn( process.platform === 'win32' ? 'explorer.exe' : process.platform === 'darwin' ? 'open' : 'xdg-open', [ dir ], { detached: true, stdio: 'ignore' } ).on( 'error', () => {} ).unref();
+				return send( res, 200, { ok: true, folder: dir } );
+
+			}
+
+			// Repeated findings: the panel reports the kinds of findings a run had; a kind seen in three runs gets a proposed lesson.
+			if ( p === '/api/findings' && req.method === 'POST' ) {
+
+				if ( ! LOCAL_HOST( req ) || req.headers.origin !== `http://${ req.headers.host }` ) return send( res, 403, { error: 'only the panel on this PC' } );
+				const RUNS = runsDir();
+				if ( ! RUNS || MATURE.on ) return send( res, 200, { ok: false, off: true } );
+				const b = JSON.parse( String( await readBody( req, 64 * 1024 ) ) || '{}' );
+				const log = createFindingLog( path.join( RUNS, 'findings.jsonl' ) );
+				if ( ! log.add( { id: b.id, kinds: b.kinds, model: b.model } ) ) return send( res, 400, { error: 'a run id is needed' } );
+				const proposed = proposeLessons( log, lessons, { panel: 'threejs', lessonsFile: path.join( DATA, 'lessons.local.json' ) } );
+				return send( res, 200, { ok: true, proposed: proposed.map( ( l ) => ( { id: l.id, text: l.text, kind: l.kind, runs: l.runs } ) ) } );
+
+			}
+
+			if ( p === '/api/runs/transcript' && req.method === 'GET' ) { // a saved transcript, for the panel on this PC
+
+				const id = url.searchParams.get( 'id' ) || '', RUNS = runsDir();
+				if ( ! LOCAL_HOST( req ) || ( req.headers.origin && req.headers.origin !== `http://${ req.headers.host }` ) || req.headers[ 'sec-fetch-site' ] === 'cross-site' ) return send( res, 403, { error: 'only the panel on this PC' } );
+				if ( ! RUNS || ! /^[A-Za-z0-9_-]{1,80}$/.test( id ) ) return send( res, 404, { error: 'no saved run with this id' } );
+				try { return send( res, 200, { ok: true, transcript: JSON.parse( fs.readFileSync( path.join( RUNS, id, 'transcript.json' ), 'utf8' ) ), markdown: fs.readFileSync( path.join( RUNS, id, 'transcript.md' ), 'utf8' ) } ); } catch { return send( res, 404, { error: 'no saved run with this id' } ); }
+
+			}
+
 			if ( p.startsWith( '/llmroot/' ) ) return await proxy( req, res, url, true );
 			if ( p.startsWith( '/llm/' ) ) return await proxy( req, res, url, false );
 			if ( p === '/api/export' && req.method === 'POST' ) {
@@ -368,7 +426,9 @@ export function createServer() {
 					const strip = ( v ) => Array.isArray( v ) ? v.map( strip ) : v && typeof v === 'object'
 						? Object.fromEntries( Object.entries( v ).filter( ( [ k ] ) => k !== 'files' && k !== 'file' ).map( ( [ k, x ] ) => [ k, strip( x ) ] ) )
 						: typeof v === 'string' && /^[A-Za-z]:[\\/]|^\/(home|Users)\//.test( v ) ? '(local path)' : v;
-					return send( res, 200, strip( JSON.parse( fs.readFileSync( f, 'utf8' ) ) ) );
+					// model-profiles.local.json may reorder and relabel the list for this computer (first = the daily pick).
+					const local = ( () => { try { return JSON.parse( fs.readFileSync( f.replace( /\.json$/, '.local.json' ), 'utf8' ) ); } catch { return null; } } )();
+					return send( res, 200, strip( localProfiles( JSON.parse( fs.readFileSync( f, 'utf8' ) ), local ) ) );
 
 				} catch ( e ) { return send( res, 200, e.code === 'ENOENT' ? { models: [] } : { models: [], error: 'model-profiles.json could not be read: ' + ( e instanceof SyntaxError ? e.message : e.code || 'error' ) } ); }
 

@@ -1,5 +1,6 @@
 /* Game modes card and chip, and the Test prompts page. Same palette and sizes as panel.css. */
 .pi-user::before { content: "\e939"; }
+.pi-user-edit::before { content: "\e939"; } /* Character: the person glyph */
 .pi-arrows-h::before { content: "\e9ec"; }
 .pi-car::before { content: "\e9cd"; }
 .pi-image::before { content: "\e972"; }
@@ -40,9 +41,17 @@
 
 /* Mode chip in the composer bar */
 .crow:has(.modechip:not([hidden])) .chip .dim { display: none; }
-.crow:has(.modechip:not([hidden])) .chip { flex-shrink: 0; }
+/* Both chips shrink with an ellipsis; the buttons after the spacer never do, so Send is never clipped. */
+.crow:has(.modechip:not([hidden])) .chip { flex: 0 4 auto; min-width: 4.5em; } /* the long model id gives way first, the mode name stays readable */
+.crow > .iconbtn, .crow > .send, .crow > .ring, .crow > .ctx { flex: none; }
+.crow > .spacer { min-width: 0; }
+.composer { container-type: inline-size; } /* panel.css' @container rules had no container to match */
+@container (max-width: 400px) { .crow:has(.modechip:not([hidden])) .ctx, .crow:has(.modechip:not([hidden])) .ring, .modechip > .pi-angle-down { display: none; } }
+@media (max-width: 760px) { .modechip > .pi-angle-down { display: none; } }
 .modechip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 999px; border: 1px solid #3d5a85;
-  background: var(--tint); color: var(--ink2); font-size: var(--caption); font-weight: 550; cursor: pointer; flex: none; white-space: nowrap; }
+  background: var(--tint); color: var(--ink2); font-size: var(--caption); font-weight: 550; cursor: pointer; flex: 0 1 auto; min-width: 5em; overflow: hidden; white-space: nowrap; }
+.modechip #modeName { overflow: hidden; text-overflow: ellipsis; min-width: 0; } /* long names (Character) must not push Send out of a narrow panel */
+.modechip .pi { flex: none; }
 .modechip .pi { font-size: var(--caption); color: var(--accent); }
 .modechip[hidden] { display: none; }
 .modechip:hover { border-color: var(--accent); color: var(--ink); }
@@ -157,3 +166,69 @@
 .lesson-state { font-size: var(--caption, 12px); margin-top: 4px; color: var(--warn, #fbbf24); } .lesson.proven .lesson-state { color: var(--ok, #4ade80); }
 .lesson-run { display: flex; gap: 6px; margin-top: 8px; align-items: center; flex-wrap: wrap; }
 .lesson-run select { background: var(--bg, #18181b); color: var(--text, #e4e4e7); border: 1px solid var(--line, #34343a); border-radius: 8px; padding: 5px 8px; font: inherit; font-size: 12px; max-width: 340px; }
+
+/* Model picker: Start button on a tuned model, and its warning line */
+.modelstart { flex: none; margin-inline: 4px; height: 24px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface);
+  color: var(--ink2); font: inherit; font-size: var(--caption); font-weight: 550; cursor: pointer; white-space: nowrap; }
+.modelstart:hover:not(:disabled), .modelstart.yes { border-color: var(--accent); color: var(--accent); }
+.modelstart:disabled { opacity: .55; cursor: default; }
+.modelstart.busy { opacity: 1; color: var(--accent); border-color: transparent; background: transparent; }
+.modelstart-note { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 4px 10px 8px; font-size: var(--caption); line-height: 1.45; color: var(--ink2); }
+.modelstart-note span { flex: 1 1 100%; }
+.modelstart-note.err { color: var(--warn); }
+
+/* Attachments in the composer: chips above the text box, drop highlight, and the note in the chat */
+.attach-bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 10px 0; }
+.attach-bar[hidden], .attach-note[hidden] { display: none; }
+.attach-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; height: 30px; padding: 0 4px 0 6px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--base); color: var(--ink2); font-size: var(--caption); }
+.attach-chip img { width: 22px; height: 22px; object-fit: cover; border-radius: 4px; }
+.attach-chip .pi-file-import { color: var(--accent); }
+.attach-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 16ch; }
+.attach-x { width: 20px; height: 20px; border: 0; padding: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; }
+.attach-x:hover { background: var(--line); color: var(--ink); }
+.attach-x .pi { font-size: 10px; }
+.attach-note { padding: 6px 12px 0; font-size: var(--caption); color: var(--warn); }
+.composer.dropping { border-color: var(--accent); border-style: dashed; }
+.bubble.attached { align-self: flex-end; display: flex; gap: 6px; align-items: center; font-size: var(--caption); color: var(--muted); padding: 0 4px; background: transparent; }
+
+/* Plan card (stays in view above the chat) and the stage groups in the chat. Shape of the ComfyUI panel's plan tray. */
+.plan-body { display: flex; gap: 10px; align-items: flex-start; min-height: 0; }
+.plan-body .plan-list { flex: 1 1 auto; min-width: 0; }
+.plan-map { flex: none; max-width: 38%; max-height: 96px; border-radius: 6px; border: 1px solid var(--line); cursor: zoom-in; image-rendering: auto; }
+.plan-map.big { max-width: 100%; max-height: 260px; cursor: zoom-out; }
+.plantray:has(.plan-map.big) { max-height: none; }
+.plantray:has(.plan-map.big) .plan-body { flex-direction: column; }
+.plantray.folded .plan-body { display: none; }
+.saved-run { align-items: center; gap: 8px; font-size: 12px; color: var(--muted, #9aa0aa); }
+.saved-run .linkbtn { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 2px 0; color: var(--accent, #6ea8fe); font: inherit; cursor: pointer; }
+.saved-run .linkbtn:hover { text-decoration: underline; }
+.plantray { flex: none; margin: 0 var(--gutter) 6px; padding: 8px 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px;
+  max-height: min(11rem, 30vh); overflow-y: auto; font-size: var(--label); overflow-wrap: anywhere; }
+.plantray[hidden] { display: none; }
+.plan-head { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0; border: 0; background: transparent; color: var(--muted); font: inherit;
+  font-size: var(--caption); font-weight: 600; cursor: pointer; text-align: start; }
+.plan-head .pi:first-child { color: var(--accent); }
+.plan-head .pi-angle-down { transition: transform .15s; }
+.plantray.folded .pi-angle-down { transform: rotate(-90deg); }
+.plan-count { font-weight: 400; }
+.plan-goal { color: var(--ink); font-weight: 600; margin: 4px 0 2px; line-height: 1.35; }
+.plantray.folded .plan-list { display: none; }
+.plan-item { display: flex; align-items: flex-start; gap: 7px; padding: 2px 0; line-height: 1.3; color: var(--ink2); }
+.plan-item .pi, .plan-dot { flex: none; width: 12px; margin-top: 2px; font-size: var(--caption); }
+.plan-dot { height: 12px; border: 2px solid var(--muted); border-radius: 50%; opacity: .6; }
+.plan-item.done { color: var(--muted); }
+.plan-item.done span { text-decoration: line-through; }
+.plan-item.done .pi { color: var(--ok); }
+.plan-item.active { color: var(--ink); font-weight: 600; }
+.plan-item.active .plan-dot { border-color: var(--accent); opacity: 1; }
+.plan-item.active .plan-dot.spin { border-top-color: transparent; animation: spin .8s linear infinite; }
+details.stage { border-inline-start: 2px solid var(--line); padding-inline-start: 8px; }
+details.stage[open] { border-color: var(--accent); }
+details.stage > summary { display: flex; align-items: baseline; gap: 8px; padding: 2px 0 6px; cursor: pointer; list-style: none; font-size: var(--label); }
+details.stage > summary::-webkit-details-marker { display: none; }
+.stage-n { flex: none; color: var(--muted); font-size: var(--caption); font-weight: 600; }
+.stage-t { flex: 1; min-width: 0; color: var(--ink); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stage-state { flex: none; color: var(--ok); font-size: var(--caption); }
+details.stage.done > summary .stage-t { color: var(--muted); font-weight: 500; }
+details.stage:not([open]) > summary { padding-bottom: 2px; }

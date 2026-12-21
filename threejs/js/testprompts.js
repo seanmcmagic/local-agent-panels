@@ -13,6 +13,9 @@ const getJSON = ( u ) => fetch( u ).then( ( r ) => r.json() );
 const fmtTime = ( s ) => s == null ? '' : s < 60 ? `${ Math.round( s ) } s` : `${ Math.floor( s / 60 ) } min ${ Math.round( s % 60 ) } s`;
 const modelName = ( r ) => r.label || ( r.model || 'model' ).replace( /\.gguf$/i, '' ).replace( /^.*[\\/]/, '' ).slice( 0, 28 );
 
+/** A count for the page: "1,234", or blank for a missing or non-numeric value (never "NaN"). */
+const count = ( n ) => ( n == null || n === '' || ! Number.isFinite( Number( n ) ) ? '' : Number( n ).toLocaleString() );
+
 export function createTestPrompts( { view, agent, vp, settings, setMode, newChat, getMode, sceneCount, onRunStart } ) {
 
 	const critique = createCritique( { settings } );
@@ -26,11 +29,15 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 	const tabs = el( 'div', 'view-tabs' );
 	const tabView = el( 'button', 'on' ), tabTests = el( 'button' );
 	tabView.append( icon( 'pi-box' ), 'Viewport' ); tabTests.append( icon( 'pi-list-check' ), 'Test prompts' );
-	tabs.append( tabView, tabTests );
+	// Character: not a page but a switch for Character mode, which opens the Humanoit pane beside the viewport.
+	const tabChar = el( 'button' ); tabChar.id = 'charTab'; tabChar.title = 'Create a character in Humanoit';
+	tabChar.append( icon( 'pi-user-edit' ), 'Character' );
+	tabs.append( tabView, tabTests, tabChar );
 	view.append( tabs );
 	const show = ( tests ) => { page.hidden = ! tests; tabView.classList.toggle( 'on', ! tests ); tabTests.classList.toggle( 'on', tests ); if ( tests ) refresh(); };
 	tabView.onclick = () => show( false );
 	tabTests.onclick = () => show( true );
+	tabChar.onclick = () => { show( false ); setMode( getMode() === 'character' ? null : 'character' ); };
 
 	let data = null, results = [], current = 'scenes', compareId = null;
 	const dsState = { q: '', domain: '', level: '', voxel: '', sample: '', seed: 1, rows: [], total: 0, offset: 0 };
@@ -48,13 +55,13 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 	function drawRail() {
 
 		rail.replaceChildren( el( 'h5', null, 'PROMPTS' ) );
-		const btn = ( id, ic, name, n ) => { const b = el( 'button', id === current ? 'on' : '' ); b.append( icon( ic ), el( 'span', null, name ), el( 'span', 'n', n == null ? '' : Number( n ).toLocaleString() ) ); b.onclick = () => { current = id; drawRail(); drawMain(); }; rail.append( b ); };
+		const btn = ( id, ic, name, n ) => { const b = el( 'button', id === current ? 'on' : '' ); b.append( icon( ic ), el( 'span', null, name ), el( 'span', 'n', count( n ) ) ); b.onclick = () => { current = id; drawRail(); drawMain(); }; rail.append( b ); };
 		for ( const g of data.groups ) btn( g.id, g.icon || 'pi-list', g.name, data.prompts.filter( ( p ) => p.group === g.id ).length );
-		btn( 'dataset', 'pi-database', 'Dataset', data.dataset ? data.dataset.count : 'not set up' );
+		btn( 'dataset', 'pi-database', 'Dataset', data.dataset ? data.dataset.count : null ); // blank when the dataset is not set up
 		rail.append( el( 'h5', null, 'RESULTS' ) );
 		btn( 'compare', 'pi-chart-bar', 'Compare models', new Set( results.map( ( r ) => r.prompt_id ) ).size );
 		btn( 'runs', 'pi-list', 'All runs', results.length );
-		btn( 'pair', 'pi-arrow-right-arrow-left', 'Compare two runs', results.length + cards.length || '' );
+		btn( 'pair', 'pi-arrow-right-arrow-left', 'Compare two runs', results.length + cards.length );
 		btn( 'lessons', 'pi-book', 'Proposed lessons', null );
 
 	}
@@ -153,7 +160,7 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 
 		}
 		const bar1 = el( 'div', 'tp-bar' ), bar2 = el( 'div', 'tp-bar' );
-		bar1.append( el( 'span', 'title', 'Dataset' ), el( 'span', 'meta', `${ d.name } · ${ d.count.toLocaleString() } scenes · ${ d.domains.length } domains · levels 1-10` ), el( 'span', 'spacer' ) );
+		bar1.append( el( 'span', 'title', 'Dataset' ), el( 'span', 'meta', `${ d.name } · ${ count( d.count ) || 0 } scenes · ${ ( d.domains || [] ).length } domains · levels 1-10` ), el( 'span', 'spacer' ) );
 		const rnd = el( 'button', 'tp-btn' ); rnd.append( icon( 'pi-refresh' ), 'Random 10' );
 		rnd.onclick = async () => { dsState.sample = 'random'; dsState.seed = Math.floor( Math.random() * 1e6 ); await loadDataset(); drawMain(); };
 		const per = el( 'button', 'tp-btn' ); per.append( icon( 'pi-th-large' ), 'One per domain' );

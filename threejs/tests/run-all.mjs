@@ -1,0 +1,48 @@
+// node tests/run-all.mjs [filter] — every no-GPU test of the panel, one after another: the page tests (each in a
+// fresh headless panel through harness/run.mjs --eval), the Node tests and the first-run check. No model, no window.
+// Prints one line per test and exits non-zero when any failed. A page test fails by throwing or returning ok: false.
+import { spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const root = path.join( path.dirname( fileURLToPath( import.meta.url ) ), '..' );
+const PAGE = [
+	[ 'addons', 'testAddonsLoad()' ], [ 'addons', 'testSunset()' ], [ 'addons', 'testText()' ], [ 'addons', 'testPhysics()' ], [ 'addons', 'testPhysicsGuardAfterUndo()' ],
+	[ 'addons', 'testExport("sunset")' ], [ 'addons', 'testGuides()' ],
+	[ 'agent-tools', 'testControlsInLoop()' ], [ 'attachments', 'testAttachments()' ],
+	[ 'character-entry', 'testCharacterEntry()' ], [ 'composer', 'testComposerRow()' ], [ 'counts', 'testCounts()' ],
+	[ 'framing', 'testSkyDomeFraming()' ], [ 'framing', 'testLookWarnings()' ], [ 'framing', 'testFlicker()' ], [ 'framing', 'testGridUnderGround()' ],
+	[ 'modes', 'testModeCard()' ], [ 'picker-start', 'testPickerStart()' ], [ 'placement', 'testPlacement()' ], [ 'placement', 'testStageGate()' ], [ 'placement', 'testLookViews()' ], [ 'plan', 'testPlanCard()' ], [ 'rounds', 'testRoundsAndContext()' ], [ 'rounds', 'testLookLoop()' ], [ 'reference', 'testRefsRender()' ], // testReference( id ) needs a dataset scene that has a run on this computer
+	[ 'save-chat', 'testSaveChat()' ], [ 'save-chat', 'testRepeatedFindings()' ], [ 'scale', 'testScale()' ], [ 'kit', 'testKit()' ], [ 'examples', 'testExamples()' ], [ 'layout', 'testLayout()' ], [ 'rigs', 'testRigs()' ], [ 'rigs', 'testWrongRigs()' ], [ 'rigs', 'testControls()' ], [ 'rigs', 'testControlsTool()' ],
+	[ 'testprompts', 'testTestPrompts()' ],
+];
+const NODE = [ 'tests/character-rules.test.mjs', 'tests/model-start.test.mjs', 'tests/transcript.test.mjs', 'tests/findings.test.mjs', 'tests/profiles-local.test.mjs', 'harness/tests/modes.test.mjs', 'harness/firstrun.mjs' ];
+
+const filter = process.argv[ 2 ] || '';
+let failed = 0;
+const line = ( ok, name, s, why ) => { if ( ! ok ) failed ++; console.log( `${ ok ? 'PASS' : 'FAIL' }  ${ name }  ${ s }s${ why ? '  ' + String( why ).replace( /\s+/g, ' ' ).slice( 0, 300 ) : '' }` ); };
+
+for ( const [ file, call ] of PAGE ) {
+
+	const name = `${ file }.page.js ${ call }`;
+	if ( ! name.includes( filter ) ) continue;
+	const t0 = Date.now();
+	const r = spawnSync( process.execPath, [ 'harness/run.mjs', '--eval', `(await import('/tests/${ file }.page.js')).${ call }` ], { cwd: root, encoding: 'utf8', timeout: 300000, env: { ...process.env, ...( file === 'save-chat' ? { THREEJS_PANEL_RUNS: path.join( root, 'out', '_runs-test', call.slice( 0, 12 ) + Date.now() ), THREEJS_PANEL_DATA: path.join( root, 'out', '_data-test', call.slice( 0, 12 ) + Date.now() ) } : {} ) } } );
+	let res = null;
+	try { res = JSON.parse( r.stdout.trim().split( '\n' ).at( - 1 ) ); } catch { /* no result line */ }
+	const ok = !! res?.ok && res.eval?.ok !== false;
+	line( ok, name, ( ( Date.now() - t0 ) / 1000 ).toFixed( 1 ), ok ? '' : res?.error || ( res ? JSON.stringify( res.eval ) : r.stderr || 'no result' ) );
+
+}
+
+for ( const f of NODE ) {
+
+	if ( ! f.includes( filter ) ) continue;
+	const t0 = Date.now();
+	const r = spawnSync( process.execPath, [ f ], { cwd: root, encoding: 'utf8', timeout: 300000 } );
+	line( r.status === 0, f, ( ( Date.now() - t0 ) / 1000 ).toFixed( 1 ), r.status === 0 ? '' : ( r.stderr || r.stdout ).trim().split( '\n' ).slice( - 3 ).join( ' | ' ) );
+
+}
+
+console.log( failed ? `${ failed } failed` : 'all passed' );
+process.exit( failed ? 1 : 0 );

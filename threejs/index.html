@@ -43,11 +43,12 @@
         <h4>Settings</h4>
         <div class="note">Pick the model and provider from the model chip in the composer.</div>
         <div class="row"><input type="checkbox" id="thinking"><label for="thinking" style="display:inline">Thinking</label>
-          <span class="spacer"></span>Rounds <input type="number" id="rounds" min="1" max="200" style="width:64px"></div>
+          <span class="spacer"></span><span title="How many rounds the model may go without finishing a stage of its plan. A build that keeps finishing stages carries on by itself.">Rounds without progress</span> <input type="number" id="rounds" min="1" max="200" style="width:64px"></div>
         <div class="row"><input type="checkbox" id="vision"><label for="vision" style="display:inline">Send look images to the model</label></div>
         <div class="row">Context <select id="ctxPreset"></select><span class="note" id="ctxNote"></span></div>
         <div class="row"><input type="checkbox" id="effects"><label for="effects" style="display:inline">Watch mode: grow objects in, follow with the camera</label></div>
         <div class="row"><input type="checkbox" id="modelFollowups"><label for="modelFollowups" style="display:inline">Suggest next steps with the model (a second or two after each reply)</label></div>
+        <div class="row"><input type="checkbox" id="saveRuns"><label for="saveRuns" style="display:inline" title="The prompt, the plan, each step and what the checks found, as a file per run on this computer. Keys, folder paths and your user name are taken out.">Save each chat to the runs folder</label></div>
         <label>Model label shown in the panel (blank = model id)<input type="text" id="label" spellcheck="false"></label>
         <div class="note" id="serverNote"></div>
       </div>
@@ -55,6 +56,7 @@
     <div class="log" id="log"></div>
     <div class="working" id="working" hidden>Working…</div>
     <div class="gpu-wait" id="gpuWait" hidden></div>
+    <div class="plantray" id="plan" hidden></div>
     <div class="composer">
       <div class="slash" id="slash" hidden></div>
       <div class="modemenu" id="modeMenu" hidden></div>
@@ -66,6 +68,7 @@
         <button class="chip" id="modelChip" title="Model and provider" aria-expanded="false"><span class="name" id="chipName">local</span><span class="dim" id="chipDim">fast</span><i class="pi pi-angle-down"></i></button>
         <button class="modechip" id="modeChip" title="Game mode: camera and controls" hidden><i class="pi pi-user" id="modeIcon"></i><span id="modeName">Third person</span><i class="pi pi-angle-down"></i></button>
         <span class="spacer"></span>
+        <button class="iconbtn" id="attachBtn" title="Attach a document or picture (or drop it here, or paste with Ctrl+V)"><i class="pi pi-file-import"></i></button>
         <button class="iconbtn" id="qaScene" title="Scene (get_scene)"><i class="pi pi-list"></i></button>
         <button class="iconbtn" id="qaLook" title="Look (screenshot)"><i class="pi pi-eye"></i></button>
         <button class="iconbtn" id="qaUndo" title="Undo the agent's last change" disabled><i class="pi pi-undo"></i></button>

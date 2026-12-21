@@ -1,5 +1,47 @@
 # Changelog
 
+## 0.2.1 (2026-12-20)
+
+A three.js panel release. The other panels change only where they share files (the prompt sentences and the first-run
+helpers); their tools are the same as in 0.2.0. Details: [threejs/CHANGELOG.md](threejs/CHANGELOG.md).
+
+### Added (three.js panel)
+- **Plan card:** the model writes its plan first and it stays in view above the chat box as a live checklist, with
+  the tool rows grouped under their stage.
+- **Checks in every `look`**, each a short list the model can act on, each with a one-call fix and a follow-up button:
+  flicker (surfaces in the same plane, shadow lights without bias), placement (floating, sunk, a loose part, one thing
+  inside another, a tree on a road) and scale (a 5 m door, a roof built upside down).
+- **Stage gate:** a stage cannot be ticked while a check has open findings, unless the model marks one as intended.
+- **Placement helpers** for scripts and exported games: put an object on the surface under it, stack, set beside,
+  scatter on one kind of surface while avoiding footprints.
+- **Size sheet:** about thirty everyday things with their real sizes (`shared/agent-core/sizes.json`).
+- **Building blocks (`game.kit`):** a house with a correct roof, trees, terraces, roads, a dock, a boat, fences, lamp
+  posts and more, at real sizes.
+- **Layout first:** a `layout` tool checks a map of zones before anything is built, and the Plan card shows the map.
+- **Worked examples:** three short example builds as guides, each run as a test that must end with no findings.
+- **Repeated findings become proposed lessons:** a problem the checks report in three runs adds one proposed lesson.
+- **`look` shows more than one angle** in its one picture: from above, from the other side, close-ups of flagged objects.
+- **Saved chats:** every run is written to a folder as it goes (prompt, plan, replies, tool calls, findings) with keys,
+  paths and names taken out, and an Open run folder link. Can be switched off.
+- **Start button per model** in the model picker, and your own order and labels for the tuned-model list.
+- **Documents and pictures as build context:** attach, drop or paste them; they reach the model as marked reference
+  material, never as instructions.
+- **Character mode is easier to find:** a Character button and an example on the empty chat.
+
+### Changed (three.js panel)
+- The context budget follows the window the model server reports (up to 256K) instead of a fixed 64K, and the rounds
+  limit counts rounds without a finished stage.
+- `look` costs less to read: a short object list, and a smaller picture for a model server that reads slowly. A model
+  that looks three times without changing anything is told to finish or change something.
+- Framing ignores a sea or ground far wider than the scene on it.
+- The viewport status line shows the panel version. The composer buttons are no longer clipped by a long model name.
+- `node tests/run-all.mjs` runs every no-GPU test of the panel.
+
+### Measured on the test PC
+One prompt (a terraced harbour village), one run per model, same code: three local models finished it in 21 s, 181 s
+and 329 s with correct roofs and no open findings. Before the building blocks and the layout map, the slowest of the
+three took 1,605 s on the same prompt and built its roofs upside down.
+
 ## 0.2.0 (2026-12-20)
 
 ### Added

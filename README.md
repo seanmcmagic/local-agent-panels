@@ -9,9 +9,10 @@ The panels follow the design of the agent panel in Artokun's
 [comfyui-mcp](https://github.com/artokun/comfyui-mcp) (MIT): a chat column on the left, each tool call a small card,
 the app's own viewport on the right.
 
-**v0.2.0.** v0.1.0 was the first public release and v0.1.1 added a [Windows desktop app](#desktop-app-windows) for
+**v0.2.1.** v0.1.0 was the first public release and v0.1.1 added a [Windows desktop app](#desktop-app-windows) for
 the three.js panel. v0.2.0 adds a first-run setup in every panel, Critique, Share this build and new tools in all four
-panels ([CHANGELOG.md](CHANGELOG.md)). Young software, tested on one Windows 11 machine. Read
+panels. v0.2.1 is a three.js panel release: a Plan card, checks that catch floating, sunk, wrong-sized and flickering
+objects, ready-made building blocks, a layout map and saved chats ([CHANGELOG.md](CHANGELOG.md)). Young software, tested on one Windows 11 machine. Read
 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) before you rely on it.
 
 | Panel | Folder | App | Status |
@@ -87,8 +88,8 @@ Rather have an app than a browser tab? [`threejs-desktop/`](threejs-desktop) is 
 window, with its server built in, so you don't need Node installed.
 
 1. From the [Releases page](https://github.com/seanmcmagic/local-agent-panels/releases), download
-   `threejs-local-agent-panel-0.2.0-setup.exe` (an installer, recommended) or
-   `threejs-local-agent-panel-0.2.0-portable.exe` (a single file you don't install; it unpacks itself on every
+   `threejs-local-agent-panel-0.2.1-setup.exe` (an installer, recommended) or
+   `threejs-local-agent-panel-0.2.1-portable.exe` (a single file you don't install; it unpacks itself on every
    launch, so it takes about 20 seconds to open).
 2. **The exes are not code-signed, so Windows SmartScreen will warn you** ("Windows protected your PC"). Click
    **More info**, then **Run anyway**. The release notes list each file's SHA-256 if you want to check your download.

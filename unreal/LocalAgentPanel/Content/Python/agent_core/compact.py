@@ -10,7 +10,9 @@ import math
 import os
 import re
 
+AUTO_CAP = 262144   # "auto" never plans for more than this, however big the server's window is
 PRESETS = [
+    {"id": "auto", "label": "Auto", "tokens": None},   # the server's own window (up to AUTO_CAP); Medium when unknown
     {"id": "small", "label": "Small", "tokens": 32768},
     {"id": "medium", "label": "Medium", "tokens": 65536},   # default: room for a whole build, keeps VRAM for the viewport
     {"id": "large", "label": "Large", "tokens": 131072},
@@ -30,6 +32,8 @@ def load_text(path=None):
 
 def context_budget(preset_id, server_ctx):
     """The working budget: the preset, never more than the server's own window. 0 = unknown (no compaction)."""
+    if preset_id == "auto":
+        return min(int(server_ctx), AUTO_CAP) if server_ctx and server_ctx > 0 else 65536
     server = server_ctx if server_ctx and server_ctx > 0 else math.inf
     p = next((x for x in PRESETS if x["id"] == preset_id), None)
     if p is None:

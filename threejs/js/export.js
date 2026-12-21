@@ -63,7 +63,7 @@ export async function buildStandaloneHTML( vp, { title = 'three.js game' } = {} 
 	const scripts = [ ...vp.game.scripts ].map( ( [ name, code ] ) => ( { name, code: rewriteImports( code ) } ) );
 	const need = await collectAddons( scripts );
 	if ( need.missing.length ) throw new Error( `export: add-on files not found: ${ need.missing.join( ', ' ) }` );
-	const helpers = [ await text( 'js/addons.js' ), need.physics ? await text( 'js/physics.js' ) : '' ];
+	const helpers = [ await text( 'js/addons.js' ), need.physics ? await text( 'js/physics.js' ) : '', await text( 'js/placement.js' ), await text( 'js/kit.js' ) ];
 	const rapier = need.rapier ? await text( 'vendor/rapier/rapier.js' ) : '';
 	const fonts = await Promise.all( [ ...need.fonts ].map( async ( f ) => [ f, await text( `vendor/three/fonts/${ f }.typeface.json` ) ] ) );
 	const env = vp.scene.environmentIntensity;
@@ -79,11 +79,13 @@ export async function buildStandaloneHTML( vp, { title = 'three.js game' } = {} 
 <script type="text/plain" id="three-module">${ embed( mod ) }</script>
 ${ [ ...need.files ].map( ( [ p, t ] ) => `<script type="text/plain" data-addon="${ attr( p ) }">${ embed( t ) }</script>` ).join( '\n' ) }
 <script type="text/plain" id="helper-addons">${ embed( helpers[ 0 ] ) }</script>
+<script type="text/plain" id="helper-placement">${ embed( helpers[ 2 ] ) }</script>
+<script type="text/plain" id="helper-kit">${ embed( helpers[ 3 ] ) }</script>
 ${ need.physics ? `<script type="text/plain" id="helper-physics">${ embed( helpers[ 1 ] ) }</script>` : '' }
 ${ need.rapier ? `<script type="text/plain" id="rapier">${ embed( rapier ) }</script>` : '' }
 ${ fonts.map( ( [ f, t ] ) => `<script type="application/json" data-font="${ attr( f ) }">${ embed( t ) }</script>` ).join( '\n' ) }
 <script type="application/json" id="scene">${ embed( JSON.stringify( scene ) ) }</script>
-<script type="application/json" id="game">${ embed( JSON.stringify( { cam, scripts, env, mode: vp.game.mode || null } ) ) }</script>
+<script type="application/json" id="game">${ embed( JSON.stringify( { cam, scripts, env, mode: vp.game.mode || null, zones: vp.layout?.zones || [] } ) ) }</script>
 <script type="module">
 const src = ( id ) => document.getElementById( id ).textContent;
 const blob = ( s ) => URL.createObjectURL( new Blob( [ s ], { type: 'text/javascript' } ) );
@@ -142,6 +144,10 @@ const game = { playing: true, mode: data.mode || null, pad: () => padFn( frameNo
 attachAddonApi( game, { THREE, renderer, state, createPhysics, importAddon,
 	importRapier: () => rapierUrl ? import( rapierUrl ) : Promise.reject( new Error( 'Rapier is not in this export' ) ),
 	fontJSON: async ( f ) => { const el = document.querySelector( 'script[data-font="' + f + '"]' ); if ( ! el ) throw new Error( 'font not in this export: ' + f ); return JSON.parse( el.textContent ); } } );
+Object.assign( game, ( await import( blob( src( 'helper-placement' ) ) ) ).placementHelpers( THREE, scene ) ); // game.placeOn, stack, beside, scatter
+game.kit = ( await import( blob( src( 'helper-kit' ) ) ) ).makeKit( THREE, scene, game ); // game.kit.house(...)
+{ const zs = data.zones || [], out = ( z ) => ( { ...z, center: [ z.x, z.z ], area: [ z.x - z.w / 2, z.z - z.d / 2, z.x + z.w / 2, z.z + z.d / 2 ] } ); game.zones = () => zs.map( out ); game.zone = ( n ) => { const z = zs.find( ( q ) => q.name === n ); if ( ! z ) throw new Error( 'no zone named ' + n ); return out( z ); }; }
+game.size = () => null; // the size sheet is a building aid: not shipped with the game
 const AsyncFunction = Object.getPrototypeOf( async function () {} ).constructor;
 for ( const s of data.scripts ) {
 	try { await new AsyncFunction( 'scene', 'THREE', 'camera', 'renderer', 'controls', 'byName', 'print', 'onFrame', 'game', s.code )(

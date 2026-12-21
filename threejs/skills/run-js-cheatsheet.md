@@ -35,6 +35,10 @@ const tex = new THREE.CanvasTexture(c); tex.colorSpace = THREE.SRGBColorSpace; m
 Add-ons (Sky, Water, post effects, TextGeometry, RoundedBoxGeometry, noise, ...): write the official import lines at the top,
 e.g. `import { Sky } from 'three/addons/objects/Sky.js';` (guide `addons`). Real collisions: `await game.physics()` (guide `physics`).
 Sky / fog / ambient: `scene.background = new THREE.Color('#87b5e0'); scene.fog = new THREE.Fog('#87b5e0', 30, 120); scene.environmentIntensity = 0.6;`
+Put things down (guide `placement`): `game.placeOn(obj)` onto what is under it, `game.placeOn(obj, [x, z])`,
+`game.stack(roof, walls)`, `game.beside(boat, 'Dock_1', { side: 'x+', gap: 0.4, on: 'Water' })`,
+`game.scatter(i => makeTree(i), { count: 30, area: [minX, minZ, maxX, maxZ], only: 'grass', avoid: ['House_1'] })`,
+`game.tagSurface(mesh, 'grass' | 'road' | 'water' | 'dock' | 'building')`. Never compute y by hand on terraces.
 Remove: `byName('x').removeFromParent();`
 Read sizes: `new THREE.Box3().setFromObject(obj).getSize(new THREE.Vector3())`.
 Colours are sRGB hex strings; lights use physical-ish intensities (directional 1-4, point 5-50).

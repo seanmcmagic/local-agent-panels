@@ -6,7 +6,9 @@ import { createViewport } from './viewport.js';
 import { buildTools, sceneSummary, runScripts } from './tools.js';
 import { Agent, buildSystem } from './agent.js';
 import { ALL_MODES, modeById, decideMode, modeInstructions } from './modes.js';
-import { syncCharacter, characterInstructions, isCharacterRequest, characterRunTags, takePendingPicture, recordPictureBuild, useReference } from './character.js';
+import { createAttachments } from './attachments.js';
+import { parsePlan } from './plan.js';
+import { syncCharacter, characterInstructions, isCharacterRequest, characterRunTags, takePendingPicture, recordPictureBuild, useReference, shrinkPicture } from './character.js';
 import { createPicker, setBuiltin } from './picker.js';
 import { createTestPrompts } from './testprompts.js';
 import { PRESETS as CTX_PRESETS, DEFAULT_PRESET, contextBudget } from '/shared/agent-core/compact.mjs';
@@ -21,6 +23,7 @@ const EXAMPLES = [
 	{ icon: 'pi-home', text: 'Build a tiny village: five houses, a well and some trees' },
 	{ icon: 'pi-box', text: 'Build a wooden table with four legs and a red mug on top' },
 	{ icon: 'pi-sparkles', text: 'Make a campfire with logs, stones and a flickering flame' },
+	{ icon: 'pi-user-edit', text: 'Create a character in Humanoit', mode: 'character' }, // also opens the Humanoit pane
 ];
 
 // Commands the composer offers after "/", besides the skills.
@@ -38,9 +41,11 @@ const STORE = 'threejs-panel-settings';
 const saved = ( () => { try { return JSON.parse( localStorage.getItem( STORE ) ) || {}; } catch { return {}; } } )();
 const settings = {
 	preset: 'local8080', base: DEFAULT_BASE, model: '', thinking: false, rounds: 30, vision: 'auto', temperature: 0.6,
-	effects: true, stepDelay: 250, label: '', credit: '', contextPreset: DEFAULT_PRESET,
+	effects: true, stepDelay: 250, label: '', credit: '', contextPreset: 'auto', // the server's own window (compact.mjs); the named sizes are overrides
 	...saved,
 };
+// 0.2.0 saved "medium" (64K) as the default for everyone: unless the size was picked by hand, follow the server now.
+if ( saved.contextPreset === 'medium' && ! saved.contextChosen ) settings.contextPreset = 'auto';
 if ( params.has( 'base' ) ) { settings.base = params.get( 'base' ); settings.preset = ''; }
 if ( params.has( 'model' ) ) settings.model = params.get( 'model' );
 if ( params.has( 'thinking' ) ) settings.thinking = params.get( 'thinking' ) === '1';
@@ -73,7 +78,8 @@ window.addEventListener( 'error', ( e ) => consoleLines.push( '[error] ' + ( e.m
 window.addEventListener( 'unhandledrejection', ( e ) => consoleLines.push( '[error] ' + ( e.reason?.message || e.reason ) ) );
 
 const vp = createViewport( $( 'view' ) );
-const tools = buildTools( vp, { consoleLines } );
+const toolOpts = { consoleLines }; // lookWidth / lookHeight are set when the model server reads slowly (ui.readSpeed below)
+const tools = buildTools( vp, toolOpts );
 let skillList = [];
 let coreText = null;
 const coreReady = fetch( '/shared/agent-core/prompts.json' ).then( ( r ) => r.json() ).then( ( t ) => { coreText = t; } ).catch( () => {} );
@@ -114,7 +120,7 @@ function showEmpty() {
 
 		const b = el( 'button', 'example' );
 		b.append( icon( e.icon ), el( 'span', null, e.text ), icon( 'pi-arrow-up-right' ) );
-		b.onclick = () => { $( 'input' ).value = e.text; $( 'input' ).focus(); autosize(); };
+		b.onclick = () => { if ( e.mode ) setMode( e.mode ); $( 'input' ).value = e.text; $( 'input' ).focus(); autosize(); };
 		ex.append( b );
 
 	}
@@ -140,7 +146,23 @@ function addBubble( cls, text ) {
 function toolStart( tool, args, name ) {
 
 	clearEmpty();
-	if ( ! actGroup ) { actGroup = el( 'div', 'acts' ); log.append( actGroup ); }
+	// Rows sit under the stage of the plan they belong to (the first open one); before there is a plan, in a plain group.
+	const plan = parsePlan( vp.progress ), at = plan.current < plan.stages.length ? plan.current : - 1;
+	if ( ! actGroup || actGroup.dataset.stage !== String( at ) ) {
+
+		actGroup = el( 'div', 'acts' ); actGroup.dataset.stage = String( at );
+		if ( at < 0 ) log.append( actGroup );
+		else {
+
+			const g = el( 'details', 'stage' ); g.open = true; g.dataset.idx = String( at );
+			const sum = el( 'summary' );
+			sum.append( el( 'span', 'stage-n', `Stage ${ at + 1 } of ${ plan.stages.length }` ), el( 'span', 'stage-t', plan.stages[ at ].text ), el( 'span', 'stage-state' ) );
+			g.append( sum, actGroup );
+			log.append( g );
+
+		}
+
+	}
 	const d = el( 'details', 'act' );
 	const s = el( 'summary' );
 	let label = name;
@@ -163,7 +185,59 @@ function toolEnd( d, { ok, text, image } ) {
 	const detail = d.querySelector( '.detail' );
 	detail.textContent += '\n→ ' + String( text ).slice( 0, 2000 );
 	if ( image ) { const img = new Image(); img.src = image; detail.append( img ); }
+	renderPlan();
 	scrollDown();
+
+}
+
+// ------------------------------------------------------------------ plan card
+// The model's progress note as a card that stays in view right above the chat box: the goal, then the stages as a checklist
+// (done ticked, the current one highlighted). Same shape as the ComfyUI panel's plan tray.
+let planText = null, planMap = '', planFolded = false;
+function renderPlan( force = false ) {
+
+	const text = vp.progress || '', box = $( 'plan' );
+	const map = vp.layout?.map || '';
+	if ( ! force && text === planText && map === planMap && box.dataset.busy === String( !! agent?.busy ) ) return;
+	planText = text; planMap = map; box.dataset.busy = String( !! agent?.busy );
+	const p = parsePlan( text );
+	box.hidden = ! p.stages.length;
+	box.replaceChildren();
+	if ( ! p.stages.length ) return;
+	box.classList.toggle( 'folded', planFolded );
+	const head = el( 'button', 'plan-head' );
+	head.append( icon( 'pi-list-check' ), el( 'span', 'plan-title', 'Plan' ), el( 'span', 'plan-count', `${ p.done } of ${ p.stages.length }` ), el( 'span', 'spacer' ), icon( 'pi-angle-down' ) );
+	head.title = planFolded ? 'Show the stages' : 'Hide the stages';
+	head.onclick = () => { planFolded = ! planFolded; renderPlan( true ); };
+	box.append( head );
+	if ( p.goal ) box.append( el( 'div', 'plan-goal', p.goal ) );
+	const body = el( 'div', 'plan-body' );
+	const list = el( 'div', 'plan-list' );
+	p.stages.forEach( ( s, i ) => {
+
+		const row = el( 'div', 'plan-item' + ( s.done ? ' done' : i === p.current ? ' active' : '' ) );
+		row.title = s.full || s.text;
+		row.append( s.done ? icon( 'pi-check' ) : el( 'i', 'plan-dot' + ( i === p.current && agent?.busy ? ' spin' : '' ) ), el( 'span', null, s.text ) );
+		list.append( row );
+
+	} );
+	body.append( list );
+	if ( map ) { // the layout map beside the stages; a click shows it larger
+
+		const im = el( 'img', 'plan-map' ); im.src = map; im.alt = 'Layout map of the scene, seen from above'; im.title = 'Layout: ' + vp.layout.zones.map( ( z ) => z.name ).join( ', ' );
+		im.onclick = () => im.classList.toggle( 'big' );
+		body.append( im );
+
+	}
+	box.append( body );
+	list.querySelector( '.active' )?.scrollIntoView?.( { block: 'nearest' } );
+	// stage groups in the chat: finished ones fold away, the current one stays open
+	for ( const g of log.querySelectorAll( 'details.stage' ) ) {
+
+		const done = !! p.stages[ + g.dataset.idx ]?.done;
+		if ( done && ! g.classList.contains( 'done' ) ) { g.classList.add( 'done' ); g.open = false; g.querySelector( '.stage-state' ).replaceChildren( icon( 'pi-check' ) ); }
+
+	}
 
 }
 
@@ -222,13 +296,16 @@ function refreshChip() {
 
 // ------------------------------------------------------------------- agent
 
+// The three.js names for the helpers the shared placement rule speaks of (js/placement.js, guide "placement").
+const PLACE_HELPERS = 'Placement helpers in run_js: game.placeOn(obj, [x, z] or surface), game.stack(top, bottom), game.beside(obj, target, { side, gap, on }), game.scatter(make, { count, area, only, avoid }), game.tagSurface(obj, type). Ready-made blocks at real sizes, to use before building your own: game.kit.house / tree / terrace / road / dock / boat / fence / lampPost / bench / well ({ at: [x, z] }), guide: kit; worked examples: guides example-harbour-village, example-campsite, example-market-square. look returns a "placement" list; look with fix_placement: true fixes floating and sunk objects. Guide: placement.';
+
 const undoStack = [];
 let chatMode = null; // game mode of this chat: null = not decided yet; 'scene', 'auto' or a mode id (js/modes.js)
 
 const agent = new Agent( {
 	tools,
 	settings: () => settings,
-	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.split_rule, modeInstructions( chatMode ), characterInstructions( chatMode ) ].filter( Boolean ).join( '\n' ) ),
+	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.plan_rule, coreText?.place_rule, coreText?.place_rule && PLACE_HELPERS, coreText?.layout_rule, coreText?.split_rule, modeInstructions( chatMode ), characterInstructions( chatMode ) ].filter( Boolean ).join( '\n' ) ),
 	vp,
 	ui: {
 		user: ( t ) => ( t ? addBubble( 'user', t ) : null ), // empty: the bubble is already there (mode card)
@@ -236,10 +313,14 @@ const agent = new Agent( {
 		info: ( t ) => addBubble( 'info', t ),
 		error: ( t ) => addBubble( 'err', t ),
 		toolStart, toolEnd,
+		planAsked: () => addBubble( 'info', 'Asked the model for its plan first.' ),
 		context: setContext,
 		busy: ( on ) => { setBusy( on ); $( 'qaUndo' ).disabled = on || ! undoStack.length; },
-		turnStart: () => { undoStack.push( vp.snapshot() ); if ( undoStack.length > 20 ) undoStack.shift(); clearFollowups(); },
-		turnEnd: ( run ) => showFollowups( run ),
+		turnStart: () => { vp.findingKinds = {}; undoStack.push( vp.snapshot() ); if ( undoStack.length > 20 ) undoStack.shift(); clearFollowups(); },
+		roundEnd: ( run ) => saveRun( run ),
+		// A server that reads under 400 tokens a second (big models partly in RAM) gets smaller look pictures: about half the tokens.
+		readSpeed: ( v ) => { const slow = v < 400; toolOpts.lookWidth = slow ? 640 : undefined; toolOpts.lookHeight = slow ? 400 : undefined; },
+		turnEnd: ( run ) => { saveRun( run, true ).then( ( saved ) => { showFollowups( run, saved ); reportFindings( run, saved ); } ); },
 	},
 } );
 agent.runTags = () => ( chatMode === 'character' ? characterRunTags() : {} ); // mature runs are not shareable; picture builds keep their reference
@@ -476,7 +557,7 @@ async function undo() {
 
 }
 
-function newChat() { if ( agent.busy ) return; if ( demo ) { endDemo(); agent.server = null; probe(); } setMode( null ); agent.reset(); vp.clear(); vp.progress = ''; undoStack.length = 0; $( 'qaUndo' ).disabled = true; setContext( 0, agent.server?.ctx || 0 ); showEmpty(); }
+function newChat() { if ( agent.busy ) return; if ( demo ) { endDemo(); agent.server = null; probe(); } setMode( null ); agent.reset(); vp.clear(); vp.progress = ''; vp.layout = null; undoStack.length = 0; $( 'qaUndo' ).disabled = true; setContext( 0, agent.server?.ctx || 0 ); showEmpty(); }
 
 function saveScene() {
 
@@ -493,6 +574,8 @@ const FIXED_FOLLOWUPS = [
 	{ label: 'Refine the environment', text: 'Continue to refine the environment: more detail, props and variety (see the modeling guide for clean props), and keep what already works.' },
 	{ label: 'Better characters', text: 'Rebuild the characters with better geometry, following the modeling guide: real proportions, lathe and bevelled shapes, joints at the right pivots. Check from three sides with look.', when: () => sceneHasGroups() },
 	{ label: 'Better lighting', text: 'Improve the lighting and mood: stronger key light, softer fill, fog or sky that suits the scene. Check it with look.' },
+	{ label: 'Fix placement', text: 'Fix placement. Call look and read its "placement" list, then call look with fix_placement: true for the floating and sunk ones. Move what is under or inside another object beside it with game.beside, and what stands on the wrong surface with game.placeOn or game.scatter (only: "grass"). Make the same change in the script that builds them, then look again from two angles.' },
+	{ label: 'Fix flicker', text: 'Fix flicker (z-fighting). Call look and read its "flicker" list, then call look with fix_flicker: true and look again from two angles. Where a script builds those objects or sets the camera, make the same change in the script: overlays 1 cm above the surface under them, camera far no bigger than the scene needs, a small shadow bias.' },
 	{ label: 'Playtest and fix', text: 'Playtest it: press play, try the controls with the game tool, then fix every bug you find.', when: () => vp.game.scripts.size > 0 },
 	{ label: 'Make it a game', text: 'Turn this into a small playable game: a player to control, a goal, and a score. Use the make-a-game guide.', when: () => vp.game.scripts.size === 0 },
 	{ label: 'Add sound', text: 'Add sound with the Web Audio API: short effects for the main actions and a quiet background loop.', when: () => vp.game.scripts.size > 0 },
@@ -516,6 +599,54 @@ function followupChip( label, text, kind ) {
 	b.onpointerup = b.onpointerleave = () => clearTimeout( timer );
 	b.onclick = ( e ) => { if ( sent ) return; if ( e.ctrlKey || e.metaKey ) return fire(); $( 'input' ).value = text; $( 'input' ).focus(); autosize(); };
 	return b;
+
+}
+
+// Save the chat: each run is written to the runs folder as it goes (server: /api/runs/save, scrubbed like a share
+// card), at most every 3 seconds and once more when the turn ends. Off with Settings > Save each chat.
+const savedRuns = new WeakMap(); // run -> { id, at, folder }
+async function saveRun( run, last = false ) {
+
+	if ( settings.saveRuns === false || demo || ! run?.rounds?.length ) return null;
+	let s = savedRuns.get( run );
+	if ( ! s ) savedRuns.set( run, s = { id: runFolderId( run ), at: 0, folder: null } );
+	if ( ! last && performance.now() - s.at < 3000 ) return s;
+	s.at = performance.now();
+	try {
+
+		const r = await ( await fetch( '/api/runs/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { id: s.id, run, plan: vp.progress || '', model: settings.model || agent.server?.model || '', three: vp.THREE.REVISION } ) } ) ).json();
+		if ( r.ok ) s.folder = r.folder; else if ( r.off ) s.off = true;
+
+	} catch { /* saving the chat never gets in the way of the run */ }
+	return s;
+
+}
+const runFolderId = ( run ) => new Date( run.started || Date.now() ).toISOString().replace( /[:.]/g, '-' ).slice( 0, 19 ) + '-' + String( run.request || 'run' ).toLowerCase().replace( /[^a-z0-9]+/g, '-' ).replace( /^-|-$/g, '' ).slice( 0, 40 );
+
+/** Tell the server which kinds of findings the checks made in this run; a kind seen in three runs comes back as a proposed lesson. */
+async function reportFindings( run, saved ) {
+
+	const kinds = vp.findingKinds || {};
+	if ( ! saved?.folder || ! Object.keys( kinds ).length ) return;
+	try {
+
+		const r = await ( await fetch( '/api/findings', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { id: saved.id, kinds, model: settings.model || agent.server?.model || '' } ) } ) ).json();
+		for ( const l of r.proposed || [] ) addBubble( 'info', `Proposed lesson, because the checks reported the same problem in ${ l.runs } runs: "${ l.text }" It is under Lessons and is not used until you prove it there.` ).classList.add( 'lesson-proposed' );
+
+	} catch { /* never in the way of the run */ }
+
+}
+
+/** "Chat saved · Open run folder" under a finished turn. */
+function savedRow( saved ) {
+
+	const row = el( 'div', 'followup-row saved-run' );
+	const b = el( 'button', 'linkbtn' );
+	b.type = 'button'; b.title = saved.folder;
+	b.append( el( 'i', 'pi pi-folder-open' ), el( 'span', '', 'Open run folder' ) );
+	b.onclick = async () => { try { const r = await ( await fetch( '/api/runs/open', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { id: saved.id } ) } ) ).json(); if ( ! r.ok ) addBubble( 'err', r.error || 'Could not open the run folder.' ); } catch ( e ) { addBubble( 'err', String( e.message || e ) ); } };
+	row.append( el( 'span', 'muted', 'Chat saved.' ), b );
+	return row;
 
 }
 
@@ -561,7 +692,7 @@ function shareRow( run ) {
 
 }
 
-function showFollowups( run ) {
+function showFollowups( run, saved = null ) {
 
 	clearFollowups();
 	if ( settings.followups === false || ! run || ( ! run.ok && ! run.rounds?.length ) ) return;
@@ -574,6 +705,7 @@ function showFollowups( run ) {
 	for ( const f of FIXED_FOLLOWUPS ) if ( ! f.when || f.when() ) row.append( followupChip( f.label, f.text, 'fixed' ) );
 	followupsEl.append( row );
 	if ( run.ok && run.rounds?.length && ! demo ) followupsEl.append( shareRow( run ) );
+	if ( saved?.folder ) followupsEl.append( savedRow( saved ) );
 	log.append( followupsEl );
 	scrollDown();
 	// The model's own suggestions: skipped in harness runs (keeps timings comparable) and when switched off.
@@ -594,9 +726,11 @@ async function send() {
 
 	if ( agent.busy ) { agent.stop(); return; }
 	hideSlash();
-	const text = $( 'input' ).value.trim();
-	if ( ! text ) return;
+	let text = $( 'input' ).value.trim();
+	if ( ! text && ! attachments.count ) return;
+	if ( ! text ) text = 'Build from the attached reference.';
 	$( 'input' ).value = '';
+	await takeAttachments( /^\//.test( text ) );
 	autosize();
 	const m = text.match( /^\/([\w.-]+)\s*([\s\S]*)$/ );
 	if ( m ) {
@@ -642,6 +776,34 @@ async function send() {
 
 }
 
+// ------------------------------------------------------------ attachments
+// Documents and pictures for the next message (js/attachments.js): button, drop on the panel, or Ctrl+V.
+const pictureRule = async () => ( ( await fetch( '/humanoit/mature' ).then( ( r ) => r.json() ).catch( () => ( {} ) ) ).on ? 'Pictures are off while mature mode is on.' : '' );
+const attachments = createAttachments( { host: document.querySelector( '.composer' ), input: $( 'input' ), button: $( 'attachBtn' ), drop: $( 'panel' ), shrink: shrinkPicture, picturesOff: pictureRule } );
+
+/** Hand the attached files to the next agent.run. In Character mode a picture takes that mode's own picture path. */
+async function takeAttachments( keep = false ) {
+
+	if ( keep || ! attachments.count ) return; // a /command keeps them for the message after it
+	const list = attachments.take();
+	if ( chatMode === 'character' ) {
+
+		const pic = list.find( ( a ) => a.kind === 'image' );
+		if ( pic ) await useReference( pic.url ).catch( ( e ) => addBubble( 'err', e.message || 'The picture could not be used.' ) ); // the pane's rules apply (mature mode, picture lock)
+		agent.nextAttachments = list.filter( ( a ) => a.kind !== 'image' );
+
+	} else {
+
+		if ( agent.server?.vision === false && list.some( ( a ) => a.kind === 'image' ) ) addBubble( 'info', 'This model does not take pictures, so only the text and documents are sent.' );
+		agent.nextAttachments = list.filter( ( a ) => a.kind !== 'image' || agent.server?.vision !== false );
+
+	}
+	const b = el( 'div', 'bubble attached' );
+	b.append( icon( 'pi-file-import' ), el( 'span', null, 'Attached: ' + list.map( ( a ) => a.name ).join( ', ' ) ) );
+	clearEmpty(); log.append( b );
+
+}
+
 // ------------------------------------------------------------ game modes
 // A game build whose prompt names no camera gets a card first (no model call until the pick); a prompt that names
 // one gets the mode as a chip. The mode goes into the system prompt (modes.js modeInstructions) and the camera check.
@@ -655,6 +817,7 @@ function setMode( id ) {
 	$( 'modeChip' ).hidden = ! m || id === 'scene';
 	if ( m ) { $( 'modeName' ).textContent = m.name; $( 'modeIcon' ).className = 'pi ' + m.icon; }
 	$( 'modeMenu' ).hidden = true;
+	$( 'charTab' )?.classList.toggle( 'on', id === 'character' ); // the Character button beside the view tabs
 
 }
 
@@ -801,6 +964,7 @@ function buildSettings( rebuildPresets = false ) {
 	$( 'vision' ).checked = settings.vision !== 'off';
 	$( 'effects' ).checked = !! settings.effects;
 	$( 'modelFollowups' ).checked = settings.modelFollowups !== false;
+	$( 'saveRuns' ).checked = settings.saveRuns !== false;
 	$( 'label' ).value = settings.label || '';
 	const sel = $( 'ctxPreset' );
 	if ( rebuildPresets || ! sel.options.length ) {
@@ -812,15 +976,15 @@ function buildSettings( rebuildPresets = false ) {
 
 			const c = prof?.context?.[ p.id ];
 			const extra = c ? ` · ${ c.tok_s } tok/s · ${ c.viewport_free_gb } GB for the viewport` : prof ? ' · not measured' : '';
-			sel.append( new Option( p.label + ( Number.isFinite( p.tokens ) ? ` (${ Math.round( p.tokens / 1024 ) }K)` : ' (server)' ) + extra, p.id ) );
+			sel.append( new Option( p.label + ( p.id === 'auto' ? ' (the server\'s window)' : Number.isFinite( p.tokens ) ? ` (${ Math.round( p.tokens / 1024 ) }K)` : ' (server, no cap)' ) + ( p.id === 'auto' ? '' : extra ), p.id ) );
 
 		}
 
 	}
 
-	sel.value = CTX_PRESETS.some( ( p ) => p.id === settings.contextPreset ) ? settings.contextPreset : DEFAULT_PRESET;
-	const b = contextBudget( settings.contextPreset, agent?.server?.ctx || 0 );
-	$( 'ctxNote' ).textContent = b ? `compacts at ${ Math.round( b * 0.75 / 1024 ) }K` : '';
+	sel.value = CTX_PRESETS.some( ( p ) => p.id === settings.contextPreset ) ? settings.contextPreset : 'auto';
+	const b = contextBudget( settings.contextPreset, agent?.server?.ctx || 0 ), k = ( n ) => Math.round( n / 1024 ) + 'K', ctx = agent?.server?.ctx || 0;
+	$( 'ctxNote' ).textContent = [ ctx ? `server window ${ k( ctx ) }` : 'server window not reported', b ? `using ${ k( b ) }, compacts at ${ k( b * 0.75 ) }` : '' ].filter( Boolean ).join( ' · ' );
 
 }
 
@@ -828,8 +992,9 @@ $( 'thinking' ).onchange = () => { settings.thinking = $( 'thinking' ).checked; 
 $( 'rounds' ).onchange = () => { settings.rounds = Math.max( 1, + $( 'rounds' ).value || 30 ); persist(); };
 $( 'vision' ).onchange = () => { settings.vision = $( 'vision' ).checked ? 'auto' : 'off'; persist(); };
 $( 'modelFollowups' ).onchange = () => { settings.modelFollowups = $( 'modelFollowups' ).checked; persist(); };
+$( 'saveRuns' ).onchange = () => { settings.saveRuns = $( 'saveRuns' ).checked; persist(); };
 $( 'effects' ).onchange = () => { settings.effects = $( 'effects' ).checked; settings.stepDelay = settings.effects ? 250 : 0; applyEffects(); persist(); };
-$( 'ctxPreset' ).onchange = () => { settings.contextPreset = $( 'ctxPreset' ).value; persist(); buildSettings(); };
+$( 'ctxPreset' ).onchange = () => { settings.contextPreset = $( 'ctxPreset' ).value; settings.contextChosen = true; persist(); buildSettings(); };
 $( 'label' ).onchange = () => { settings.label = $( 'label' ).value.trim(); persist(); refreshChip(); if ( log.querySelector( '.empty' ) ) showEmpty(); };
 const picker = createPicker( {
 	host: document.querySelector( '.composer' ), anchor: $( 'modelChip' ), settings, persist, profiles: () => profileData,
@@ -838,7 +1003,7 @@ const picker = createPicker( {
 
 loadProfiles();
 $( 'modelChip' ).addEventListener( 'click', () => loadProfiles() );
-const toggleSettings = () => { $( 'settings' ).hidden = ! $( 'settings' ).hidden; $( 'about' ).hidden = true; };
+const toggleSettings = () => { $( 'settings' ).hidden = ! $( 'settings' ).hidden; $( 'about' ).hidden = true; if ( ! $( 'settings' ).hidden ) buildSettings(); }; // fresh numbers: the server's window is known only after the probe
 $( 'aboutBtn' ).onclick = () => { $( 'about' ).hidden = ! $( 'about' ).hidden; $( 'settings' ).hidden = true; };
 $( 'status' ).onclick = toggleSettings;
 document.addEventListener( 'pointerdown', ( e ) => {
@@ -889,11 +1054,14 @@ $( 'playBtn' ).onclick = () => { vp.play( ! vp.game.playing ); syncPlay(); if ( 
 setInterval( syncPlay, 400 );
 $( 'exportBtn' ).onclick = () => quick( 'game', { action: 'export', title: 'my three.js scene' } );
 
-// HUD: object count and camera, so a screenshot shows what is there.
+// HUD: object count, three.js and panel version (from the server, so an old build says so on screen).
+let panelVersion = '';
+fetch( '/api/health' ).then( ( r ) => r.json() ).then( ( h ) => { panelVersion = h.version || ''; } ).catch( () => {} );
 setInterval( () => {
 
+	renderPlan(); // also after undo, /continue or a new chat
 	const n = sceneSummary( vp, 0 ).count;
-	$( 'hud' ).textContent = `${ n } object${ n === 1 ? '' : 's' } · three.js r${ vp.THREE.REVISION }`;
+	$( 'hud' ).textContent = `${ n } object${ n === 1 ? '' : 's' } · three.js r${ vp.THREE.REVISION }${ panelVersion ? ' · panel ' + panelVersion : '' }`;
 
 }, 500 );
 
@@ -934,7 +1102,7 @@ function exportRun() {
 
 const testPrompts = createTestPrompts( { view: $( 'view' ), agent, vp, settings, setMode, newChat, getMode: () => chatMode, sceneCount: () => sceneSummary( vp, 0 ).count,
 	onRunStart: () => testPrompts.show( false ) } ); // watch the build in the viewport; come back to Test prompts for the numbers
-window.panel = { testPrompts, settings, setMode, agent, vp, tools, run: ( t ) => agent.run( t ), probe, export: exportRun, undo, skills: () => skillList, system: () => buildSystem( skillList ) };
+window.panel = { testPrompts, attachments, settings, setMode, agent, vp, tools, run: ( t ) => agent.run( t ), probe, export: exportRun, undo, skills: () => skillList, system: () => buildSystem( skillList ) };
 
 buildSettings();
 refreshChip();

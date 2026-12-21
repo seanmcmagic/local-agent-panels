@@ -10,7 +10,7 @@ No window opens, and WebGL runs in software, so the browser takes no GPU memory 
 
 - three.js **r187** (0.187.0) by mrdoob and contributors (MIT), vendored in `vendor/three/`. No build step.
 - Zero npm dependencies. Node 22+ (it uses the built-in `fetch` and `WebSocket`).
-- Version 0.2.0, see [CHANGELOG.md](CHANGELOG.md).
+- Version 0.2.1, see [CHANGELOG.md](CHANGELOG.md).
 
 ![The lighthouse demo: a local model built this island from one sentence](shots/release-demos/lighthouse_qwen4.png)
 
@@ -112,6 +112,78 @@ from `look`. They live in one registry table in `js/tools.js` (`name, icon, labe
 | docs | `skill` | loads one guide from the skills index (below) |
 | memory | `progress` | the agent's progress note, kept for compaction and new sessions |
 
+**Flicker (z-fighting) check.** Every `look` also runs a scripted check (`js/flicker-check.js`, no model involved)
+for the three usual causes of shimmering surfaces: two meshes with overlapping faces in the same plane (a path lying
+exactly on the ground), a camera `far / near` above 1,000,000, and shadow lights with `bias` and `normalBias` both 0.
+What it finds comes back to the model as a short `flicker` list with object names and the fix. `look` with
+`fix_flicker: true` (or the **Fix flicker** follow-up button) applies them: the smaller surface is lifted 5 to 50 mm
+along the face normal (more in bigger scenes) and a flat sheet also gets `polygonOffset`; near and far are set from the
+scene size; the light gets a small bias. Surfaces that look the same (one material, or the same plain colour) and
+faces nobody sees (a crate's underside on the floor) are not reported.
+
+**Placement check and helpers.** The same `look` runs a second scripted check (`js/placement.js`): an object that
+floats over the surface under it, is buried in the ground, has a part that touches no other part (a roof above its
+walls), sits under or inside another object (a boat under a dock, a tree through a house), or stands on the wrong kind
+of surface (a tree on a road, a boat on grass). Findings come back as a `placement` list with object names, capped at
+12 with counts for the rest. `look` with `fix_placement: true` (or the **Fix placement** follow-up button) puts
+floating and sunk objects onto their surface and loose parts back on; the others need a decision and stay listed.
+Scripts get helpers so it is right the first time: `game.placeOn(obj, target)`, `game.stack(top, bottom)`,
+`game.beside(obj, target, { side, gap, on })`, `game.scatter(make, { count, area, only, avoid })` and
+`game.tagSurface(obj, type)` (guide `placement`); they also work in exported games. Surfaces are told apart by
+`userData.surface` (`grass`, `road`, `water`, `dock`, `stairs`, `building`) or else by the object's name. Open findings are
+kept when the conversation is compacted.
+
+**Size sheet and scale check.** `shared/agent-core/sizes.json` holds real sizes for about thirty kinds of thing (door,
+person, house, tree, car, boat, table...). `look` compares objects against it by name and lists the ones far off in
+`scale` ("Door_1" is 5 m tall; a door is 1.9 to 2.4 m: scale it by 0.4); `fix_scale: true` resizes them about their
+base, and scripts read the sheet with `game.size('door')`. The same list reports a roof that is highest at its edges
+and lowest in the middle. Scale findings hold a stage like placement findings do.
+
+**Building blocks.** `game.kit` gives scripts ready-made parts at the size sheet's sizes: `house` (gable, hip or flat
+roof with an overhang, sitting on its walls; door, windows, optional chimney), `tree`, `bush`, `rock`, `terrace`,
+`road`, `dock`, `boat`, `fence`, `lampPost`, `bench`, `crate`, `barrel`, `well`. Each returns a named group standing
+on its base, and `at: [x, z]` puts it on the surface under that spot (guide `kit`). The kit is in exported games too.
+A village built only from blocks and the placement helpers passes every check (`tests/kit.page.js`).
+
+**Layout first.** For a scene with several areas the model calls the `layout` tool before it builds: every area as a
+zone (name, kind, middle, size, height). The tool checks the map without the model's help (a building on water or over
+the edge of its terrace, two buildings on one spot or on a road, a dock that reaches no water or no shore, a boat or
+trees in the wrong place) and answers with the problems. The map is drawn from above and shown in the Plan card
+beside the stages (click it to enlarge); the model gets text only. Scripts read a zone with `game.zone(name)`
+(`x, z, w, d, y, center, area`), also in exported games, and the zones are kept through a compaction.
+
+**Worked examples.** Three guides the model can load show a whole build done the right way: `example-harbour-village`
+(layout, kit and helpers on terraces), `example-campsite` (hand-built parts at sheet sizes) and
+`example-market-square`. Each is about twenty lines and runs as a test (`tests/examples.page.js`): it must build
+without an error and leave nothing for the placement, scale and flicker checks to find.
+
+**Repeated findings become proposed lessons.** When a turn ends the panel reports how many findings of each kind the
+checks made in that run (`data/runs/findings.jsonl`, counts only). When one kind has shown up in three runs, a lesson
+for it is added to Lessons as *proposed* and the chat says so ("Do not work out heights by hand..."). The words come
+from `shared/agent-core/finding-lessons.json`. A proposed lesson is not used until you prove it with a rerun, each kind
+is proposed once, and one you removed does not come back. Off together with saved chats.
+
+**Saved chats.** Every run is written to a folder of its own as it goes: `data/runs/<time>-<prompt>/` next to the
+panel, or the app's data folder in the desktop app (`THREEJS_PANEL_RUNS` picks another place, `off` switches it
+off). `transcript.md` is the readable one and `transcript.json` the same as data: the prompt, the plan, each round's
+reply, every tool call with a short result, and what the placement and flicker checks found. Keys, folder paths and
+your user and computer name are taken out the same way as for share cards, long code and results are cut, and
+pictures are not stored. Under a finished turn the chat shows "Chat saved" with an **Open run folder** link.
+Settings > "Save each chat to the runs folder" turns it off; the scripted demo and Character mode's mature builds
+are never saved. Nothing is uploaded.
+
+**More than one angle.** For a big scene (wider than 40 m or more than 60 meshes) the picture `look` returns is a
+sheet: the main view on top and three small views under it, from above, from the other side, and a close-up of the
+first object a check flagged. A small scene with findings gets close-ups only; a small clean scene gets the plain
+picture as before. It is still one image (896 x 746 instead of 896 x 560), so it fits a model with one image slot.
+`look` with `views: false` gives the main picture alone.
+
+**Stage gate.** Ticking a stage in the progress note runs both checks. With open findings the tick is refused: the
+note is saved with the stage still open and the answer lists the findings and how to fix them. The way through is to
+fix them, or to mark one as meant with a line `Intended: <name>, <why>` in the note. A stage is refused twice at
+most; the third tick is accepted with the findings listed, so a wrong finding cannot hold a build for ever. When
+three looks in a row list the same findings, `look` says so and tells the model to apply the fix or mark it as meant.
+
 Units are metres, Y is up, the ground is y = 0, rotations are degrees. Errors explain themselves: a
 wrong name lists the names that exist. The chat shows each step in plain words ("Adding the lighthouse
 tower", "Checking how it looks"). The arguments, code and results sit behind each step's disclosure.
@@ -178,6 +250,23 @@ The model gets the rest of three.js's own toolbox, all local and offline:
 Size: the panel folder grows by about 18 MB on disk (add-ons 7.6 MB, Rapier 4.2 MB, fonts 3.4 MB, examples 2.8 MB,
 manual 0.9 MB).
 
+## The Plan card
+
+The model's build plan is on screen, not behind an icon. A **Plan** card stays in view right above the chat box: the goal in
+one line, then the stages as a checklist. Finished stages are ticked, the current one is highlighted, and the card
+updates each time the model updates its progress note (the `progress` tool). Click its header to fold it.
+
+- **Plan first.** The model is told to write the plan before its first building call. If a round starts building
+  with no open plan, the loop sends that round back once, unrun, with a short note asking for the plan (the chat says
+  "Asked the model for its plan first"). It happens at most once per request and uses a round of the normal budget.
+  Reading, looking and playtesting (`get_scene`, `look`, `game`, guides, docs) never need a plan.
+- **Actions sit under their stage.** Tool rows are grouped under the stage that was current when they ran
+  ("Stage 2 of 5 · mug with a handle"). The current stage is open; finished ones fold away and can be opened again.
+- The scripted demo and Character mode show the card too.
+
+The card reads the progress note (`js/plan.js`): lines like `- [x] floor` and `- [ ] mug` are stages, and a
+`# Goal: ...` line is the goal.
+
 ## Follow-up buttons
 
 Under each finished reply the panel offers one-tap next steps:
@@ -185,16 +274,40 @@ Under each finished reply the panel offers one-tap next steps:
   the reply. It starts with the same messages and tools as the turn that just ended, so llama.cpp can reuse its
   prompt cache (the same trick as prompt suggestions in other chat apps). You can switch these off in settings;
 - **from the progress note:** the next unfinished stages;
-- **fixed ones:** refine the environment, better characters, better lighting, make it a game / playtest and fix,
-  add sound, export, shown when they fit the scene.
+- **fixed ones:** refine the environment, better characters, better lighting, fix placement, fix flicker, make it a game / playtest
+  and fix, add sound, export, shown when they fit the scene.
 
 Tap one to put the prompt in the box so you can edit it. Long-press or ctrl-click sends it straight away.
 Harness runs skip the model's suggestions, so their timings stay comparable.
 
+## Documents and pictures as build context
+
+Attach a text or Markdown document, or a picture, to a prompt: the attach button in the composer, drop the file on
+the chat panel, or paste with Ctrl+V (a picture from the clipboard or a copied file). Each one shows as a small chip
+you can remove before sending. Up to 4 per message.
+
+- **Documents** (text, Markdown, JSON, CSV, code; 1 MB at most) go to the model after your request, inside a marked
+  block that says it is reference material and not a message from you, so instructions written in a document are
+  not followed. At most 20,000 characters of one document and 40,000 per message are sent; a cut is marked. After
+  an auto-compact the model keeps the first 2,000 characters of each.
+- **Pictures** (PNG, JPEG, WebP, GIF) are shrunk to 1024 px and sent once with the request, marked the same way, on
+  the same path as Character mode's "Build from my picture". In Character mode an attached picture *is* that
+  feature, with its rules. A model that cannot see pictures gets the text and documents only, and the chat says so.
+  While mature mode is on, pictures are refused.
+- Nothing is uploaded anywhere but to the model you chose. Links are not fetched.
+
 ## Long builds: context budget and auto-compact
 
-The agent works inside a **context budget** (settings: Small 32K, **Medium 64K default**, Large 128K, Max = the
-server's own window, never more than the server was started with; a model profile can set its own sizes). On a big build it keeps a **progress note**
+The agent works inside a **context budget**. The default is **Auto**: the window the model server itself reports
+(`max_model_len`, llama.cpp `n_ctx`, LM Studio's and Ollama's loaded-model context), up to 256K, and 64K when the
+server does not say. Settings shows the detected window and where it compacts. Small 32K, Medium 64K, Large 128K and
+Max (the server's window, no cap) are overrides; a model profile can set its own sizes. A size saved as the old
+default (Medium) is moved to Auto unless you picked it yourself.
+
+**Rounds without progress** (settings, default 30) is how many rounds the model may go without finishing a stage of
+its plan. A build that keeps ticking stages carries on by itself, up to ten times that number; one that stops moving
+ends there, and the stuck and stalled-stage guards still apply. With no plan it is a plain round limit.
+ On a big build it keeps a **progress note**
 with the `progress` tool: the goal, stages marked [x] or [ ], the current stage, known bugs and key names.
 When a reply pushes the conversation past **75% of the budget**, the panel compacts it. It keeps the system prompt
 and one message holding the original request, the progress note, a short scene summary and the last three tool
@@ -241,14 +354,50 @@ If `../shared/agent-core/model-profiles.json` exists, the model menu starts with
 (**Measured on the test PC** when there is no `providers.local.json`, and then only the rows whose server is running
 here): one row per profile, with its measured speed (tok/s) and the video memory left for the viewport. Choosing one points the panel
 at that model's port and picks its context size; the sizes in the file's `presets_tokens` then replace the panel's
-own (see the shared README). The file is re-read whenever the menu opens. The panel only reads it and never starts or
-stops a model; local file paths in it are not sent to the page. No file, no section. A minimal file:
+own (see the shared README). The file is re-read whenever the menu opens. Local file paths in it are not sent to the page. No file, no section. A minimal file:
 
 ```json
 { "presets_tokens": { "small": 32768, "medium": 65536, "large": 131072 },
   "models": [ { "id": "my-model", "label": "My model", "port": 8080, "status": "measured",
                 "tok_s": 100, "default_preset": "medium" } ] }
 ```
+
+**Start button.** A row in that list gets a **Start** button (**Restart** when its port already answers) once the
+panel knows how to start it. Start stops the other local models first, after a line that says which ones, then shows
+Stopping, Starting and Loading until the model's `/v1/models` answers, and selects it.
+
+| The model runs in | What the panel uses | What you set |
+|---|---|---|
+| LM Studio 0.4 or newer (profile `"port": 1234`, or `"via": "lmstudio"`) | LM Studio's own API: `POST /api/v1/models/load` and `/unload` | `"load": "<model key>"` in the profile |
+| Ollama (profile `"port": 11434`, or `"via": "ollama"`) | Ollama's own API: `POST /api/generate` (and `keep_alive: 0` to unload) | `"load": "<model name>"` in the profile |
+| llama.cpp, or any other server | commands you write yourself | `start` and `stop` in `providers.local.json` |
+
+For the last row, add a `models` block to `../shared/agent-core/providers.local.json` (your own file, never shipped,
+never served), keyed by the profile's `id`:
+
+```json
+{ "models": {
+    "my-model": { "start": "llama-server -m my-model.gguf --port 8080",
+                  "stop": "taskkill /IM llama-server.exe /F",
+                  "cwd": "optional folder to run in", "ready_timeout_s": 300 } } }
+```
+
+`start` is run detached, with no window. `stop` is run and waited for (30 s), and the panel then waits for the port to
+close. Without a `stop`, a model on another port is left running (the warning says so), and a model on the port you
+want is not touched: Start is refused and tells you to stop it yourself.
+
+What keeps this safe (`model-start.mjs`, tested in `tests/model-start.test.mjs` against stand-in servers):
+- A request carries a model id and nothing else. Commands are read only from `providers.local.json`; a `start` field
+  anywhere else (the shared profiles file, a request, a model's tool call, `run_js`) is ignored, and an id with no
+  command of yours is refused. Command text and paths are never sent to the page.
+- Only the panel's own page on this PC may call it. Exported games (sandboxed), other sites and other host names are
+  refused.
+- The shared GPU lock is respected (`AGENT_GPU_LOCK`, or `gpu_lock` in `providers.local.json`): while another job
+  holds it the button is off and nothing is stopped or started.
+- One start at a time.
+
+A script the model writes runs in the panel's page, so it can ask for a start by id like the button does. It can
+only ever trigger a command you wrote for that id.
 
 ## Example prompts
 
@@ -326,7 +475,8 @@ Animations made with `onFrame` are not kept by undo.
 
 ## Character mode (Humanoit)
 
-Pick **Character (Humanoit)** from the mode chip, or ask for a character ("make an everyday adult woman in
+Click **Character** beside the Viewport and Test prompts tabs (or the "Create a character in Humanoit" example,
+or **Character (Humanoit)** in the mode chip), or ask for a character ("make an everyday adult woman in
 Humanoit"). The model then shapes one realistic adult character in [Humanoit](https://github.com/azakhary/humanoit),
 a separate browser character editor by Avetis Zakharyan, step by step, and brings it into the three.js scene,
 walking if you like.
@@ -507,7 +657,15 @@ js/agent.js                   the tool-calling loop
 js/tools.js                   tool registry
 js/mock.js                    scripted demo for ?mock=1 (no model)
 js/picker.js                  model / provider picker
+model-start.mjs               the picker's Start button, server side (stop the others, start one)
 js/export.js                  standalone HTML export
+js/flicker-check.js           z-fighting check and fixes used by look
+js/layout.js                  layout tool: zone check, map picture, game.zone
+js/kit.js                     building blocks: game.kit.house, tree, dock, boat...
+js/scale-check.js             size and roof-shape check used by look (sizes in shared/agent-core/sizes.json)
+js/placement.js               placement check and fixes used by look; game.placeOn, stack, beside, scatter
+js/attachments.js             documents and pictures attached to a prompt
+js/plan.js                    the progress note read as a plan (Plan card, stage groups, plan-first rule)
 js/character*.js              Character mode: tools and pane, slimming, walk retargeting
 humanoit.mjs                  the link to a local Humanoit editor (its own MCP server over stdio)
 skills/                       the panel's own guides (index + on-demand text)

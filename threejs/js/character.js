@@ -154,7 +154,7 @@ let pane = null;
 
 const CSS = `
 .charpane { width: 34%; min-width: 300px; max-width: 520px; flex: none; display: flex; flex-direction: column; border-left: 1px solid var(--line); background: var(--base); color: var(--ink2); font-size: 13px; }
-.charpane[hidden] { display: none; }
+.charpane[hidden], .charpane [hidden] { display: none !important; } /* inline display:flex would beat the hidden attribute */
 .charpane .ch-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--line); }
 .charpane .ch-head b { color: var(--ink); font-weight: 600; }
 .charpane .ch-dot { width: 8px; height: 8px; border-radius: 50%; background: #e5a50a; }
@@ -171,6 +171,9 @@ const CSS = `
 .charpane a { color: var(--accent); }
 .charpane .ch-sec { border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 6px; }
 .charpane .ch-sec b { color: var(--ink); }
+.charpane .ch-setup { color: var(--ink2); line-height: 1.5; }
+.charpane .ch-setup-title { color: var(--ink); font-weight: 600; font-size: 15px; margin-bottom: 4px; }
+.charpane .ch-setup .setup-steps { margin: 10px 0 2px; }
 .charpane .ch-thumb { max-width: 120px; max-height: 150px; border-radius: 6px; }
 .charpane .ch-pill { font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); }
 .charpane .ch-pill.on { border-color: #d29922; color: #d29922; }
@@ -206,10 +209,21 @@ function makePane( settings = () => ( {} ) ) {
 	const cap = el( 'div', 'ch-cap', '' );
 	// Pairing
 	const pair = el( 'div' ); pair.style.cssText = 'display:flex;flex-direction:column;gap:8px';
-	const line = el( 'textarea' ); line.placeholder = 'Paste the line from Humanoit: Settings > AI assistant (MCP) > turn on the three Allow switches > Enable MCP > Copy instructions';
+	// Not set up yet: what to install and where, in the first-run screen's style (panel.css .setup-*).
+	const setup = el( 'div', 'ch-setup' );
+	const steps = el( 'ol', 'setup-steps' );
+	const s1 = el( 'li', null, 'Open the Humanoit editor and install its Companion on this PC. In the editor: Settings > Integrations > Companion.' );
+	const links = el( 'div', 'setup-links' ), get = el( 'a', 'setup-btn setup-link' );
+	get.append( el( 'i', 'pi pi-external-link' ), el( 'span', null, 'Open humanoit.dev/editor' ) ); get.href = EDITOR_URL; get.target = '_blank'; get.rel = 'noopener';
+	links.append( get ); s1.append( links );
+	steps.append( s1,
+		el( 'li', null, 'In Humanoit, start a New Project. Then open Settings > AI assistant (MCP), turn on the three Allow switches, click Enable MCP, then Copy instructions.' ),
+		el( 'li', null, 'Paste the line below and click Pair with Humanoit.' ) );
+	setup.append( el( 'div', 'ch-setup-title', 'Set up Humanoit' ), el( 'div', null, 'Humanoit is a separate, free character editor. It is not part of this panel: you install it yourself.' ), steps );
+	const line = el( 'textarea' ); line.placeholder = 'Paste the line from Humanoit here';
 	const go = el( 'button', 'primary', 'Pair with Humanoit' );
 	const err = el( 'div', 'ch-note' );
-	pair.append( el( 'div', 'ch-note', 'Humanoit runs in its own browser tab. Keep it open beside this panel: this pane shows a picture of the character after every change the model makes.' ), line, go, err );
+	pair.append( setup, line, go, err, el( 'div', 'ch-note', 'Humanoit runs in its own browser tab. Keep it open beside this panel: this pane shows a picture of the character after every change the model makes.' ) );
 	// Projects folder (where Humanoit writes exports)
 	const proj = el( 'div' ); proj.style.cssText = 'display:flex;flex-direction:column;gap:6px';
 	const dir = el( 'input' ); dir.placeholder = 'Your Humanoit Projects folder, e.g. Documents\\Humanoit Projects in your user folder';

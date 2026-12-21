@@ -60,11 +60,92 @@ export async function testLookWarnings() {
 	const foggy = await read( { camera_position: [ 30, 10, 40 ], camera_target: [ 0, 5, 0 ] } );
 	vp.scene.fog = fogSaved;
 	const has = ( r, w ) => ( r.warnings || [] ).some( ( x ) => x.includes( w ) );
+	const framing = ( r ) => ( r.warnings || [] ).filter( ( x ) => ! x.startsWith( 'Flicker' ) ); // the fixture's sun has no shadow bias: testFlicker covers that
 	const out = {
 		far: { share: far.subject_share, warned: has( far, 'fills only' ) },
-		hero: { share: hero.subject_share, warnings: hero.warnings || [] },
+		hero: { share: hero.subject_share, warnings: framing( hero ) },
 		foggy: { warned: has( foggy, 'fog hides' ) },
 	};
-	return { ...out, ok: out.far.warned && ! hero.warnings && out.foggy.warned };
+	return { ...out, ok: out.far.warned && ! out.hero.warnings.length && out.foggy.warned };
+
+}
+
+/**
+ * Flicker (z-fighting) check and fix, on a fixture scene: a path lying exactly on the ground, a crate standing on it
+ * (must NOT be reported), a camera far plane of 1e7 and a shadow light with zero bias.
+ *   node harness/run.mjs --eval "(await import('/tests/framing.page.js')).testFlicker()"
+ */
+export async function testFlicker() {
+
+	const vp = window.__vp, T = vp.THREE;
+	const { findFlicker } = await import( '/js/flicker-check.js' );
+	vp.clear();
+	const mesh = ( name, geo, color, at, side ) => { const m = new T.Mesh( geo, new T.MeshStandardMaterial( { color, side: side ?? T.FrontSide } ) ); m.name = name; m.position.set( ...at ); vp.scene.add( m ); return m; };
+	const ground = mesh( 'ground', new T.BoxGeometry( 40, 1, 40 ), '#4c8a3a', [ 0, - 0.5, 0 ] ); // top face at y = 0
+	const path = mesh( 'path', new T.PlaneGeometry( 3, 30 ), '#c9b48a', [ 0, 0, 0 ], T.DoubleSide ); path.rotation.x = - Math.PI / 2; // exactly on the ground
+	const marks = mesh( 'path_marks', new T.PlaneGeometry( 0.3, 20 ), '#ffffff', [ 0, 0, 0 ], T.DoubleSide ); marks.rotation.x = - Math.PI / 2; // and a stripe on the path
+	mesh( 'crate', new T.BoxGeometry( 1, 1, 1 ), '#8a5a2b', [ 5, 0.5, 0 ] ); // underside on the ground: not visible, not a finding
+	mesh( 'wall_a', new T.BoxGeometry( 6, 3, 0.3 ), '#999999', [ 10, 1.5, 10 ] ); mesh( 'wall_b', new T.BoxGeometry( 0.3, 3, 6 ), '#999999', [ 12.85, 1.5, 12.85 ] ); // same colour, overlapping tops: no visible flicker
+	const sun = new T.DirectionalLight( '#ffffff', 2 ); sun.name = 'sun'; sun.position.set( 5, 12, 4 ); sun.castShadow = true; vp.scene.add( sun ); // bias 0, normalBias 0
+	vp.camera.position.set( 14, 6, 18 ); vp.controls.target.set( 0, 0, 0 ); vp.controls.update();
+	vp.camera.near = 0.05; vp.camera.far = 1e7; vp.camera.updateProjectionMatrix();
+
+	const tools = buildTools( vp, {} ), look = tools.find( ( t ) => t.name === 'look' );
+	const read = async ( a ) => JSON.parse( ( await look.run( a ) ).text );
+	const before = await read( { frame: false } );
+	const kinds = ( r ) => findFlicker( T, { roots: vp.contentRoots(), cameras: [ vp.camera ], renderer: vp.renderer } ).findings.map( ( f ) => `${ f.kind }:${ f.objects.join( '+' ) }` ).sort();
+	const found = kinds();
+	const fixed = await read( { frame: false, fix_flicker: true } );
+	const after = await read( { frame: false } );
+	const added = buildTools( vp, {} ).find( ( t ) => t.name === 'add_object' );
+	const lightMade = added ? JSON.parse( ( await added.run( { type: 'directional_light', name: 'tool_sun', position: [ 3, 9, 2 ] } ) ).text ) : null;
+	const toolSun = vp.scene.getObjectByName( 'tool_sun' );
+	const out = {
+		found,
+		look_lists: before.flicker || [], look_warns: ( before.warnings || [] ).some( ( w ) => w.includes( 'Flicker' ) ),
+		fixed: fixed.flicker_fixed || [],
+		after: { flicker: after.flicker || [], path_y: + path.position.y.toFixed( 4 ), marks_y: + marks.position.y.toFixed( 4 ), ground_y: ground.position.y, path_offset: path.material.polygonOffset,
+			near: vp.camera.near, far: vp.camera.far, bias: sun.shadow.bias, normalBias: sun.shadow.normalBias },
+		tool_light: toolSun ? { bias: toolSun.shadow.bias, normalBias: toolSun.shadow.normalBias, error: lightMade?.error } : null,
+	};
+	const want = [ 'camera_range:__camera', 'coplanar:path+ground', 'coplanar:path_marks+ground', 'coplanar:path_marks+path', 'shadow_bias:sun' ];
+	const a = out.after;
+	const ok = JSON.stringify( found ) === JSON.stringify( want ) && out.look_lists.length === 5 && out.look_warns
+		&& out.look_lists.some( ( l ) => /"path" lies in the same plane as "ground": lift "path"/.test( l ) )
+		&& a.flicker.length === 0 && a.path_y >= 0.003 && a.path_y <= 0.05 && a.marks_y > a.path_y + 0.002 && a.ground_y === - 0.5 && a.path_offset === true
+		&& a.far <= 2000 && a.far / a.near <= 1e5 && a.bias < 0 && a.normalBias > 0
+		&& ( ! out.tool_light || out.tool_light.bias < 0 );
+	if ( ! ok ) throw new Error( 'flicker: ' + JSON.stringify( out ) );
+	return { ...out, ok };
+
+}
+
+/**
+ * The viewport's own grid must not show through a ground plane at y = 0 (it used to sit at y = 0 and flicker with it).
+ *   node harness/run.mjs --eval "(await import('/tests/framing.page.js')).testGridUnderGround()"
+ */
+export async function testGridUnderGround() {
+
+	const vp = window.__vp, T = vp.THREE;
+	vp.clear();
+	const g = new T.Mesh( new T.PlaneGeometry( 16, 16 ), new T.MeshBasicMaterial( { color: '#4f8a3d' } ) ); g.name = 'ground'; g.rotation.x = - Math.PI / 2; vp.scene.add( g );
+	const grid = vp.scene.getObjectByName( '__grid' );
+	vp.camera.position.set( 17, 12.5, 21.8 ); vp.controls.target.set( 0, 1.6, 0 ); vp.controls.update(); vp.frame();
+	const offColour = async () => { // green pixels that are not the ground's own green: grid lines showing through
+
+		const im = new Image(); im.src = vp.capture( { width: 800, height: 500, type: 'image/png' } ); await im.decode();
+		const c = document.createElement( 'canvas' ); c.width = 800; c.height = 500;
+		const x = c.getContext( '2d' ); x.drawImage( im, 0, 0 );
+		const d = x.getImageData( 0, 0, 800, 500 ).data;
+		let off = 0;
+		for ( let i = 0; i < d.length; i += 4 ) if ( d[ i + 1 ] > d[ i ] + 25 && d[ i + 1 ] > d[ i + 2 ] + 25 && ( Math.abs( d[ i ] - 79 ) > 12 || Math.abs( d[ i + 1 ] - 138 ) > 12 || Math.abs( d[ i + 2 ] - 61 ) > 12 ) ) off ++;
+		return off;
+
+	};
+	const withGrid = await offColour();
+	grid.visible = false; const without = await offColour(); grid.visible = true;
+	const out = { grid_y: grid.position.y, off_colour_with_grid: withGrid, off_colour_without: without, ok: withGrid <= without + 150 };
+	if ( ! out.ok ) throw new Error( 'grid shows through the ground: ' + JSON.stringify( out ) );
+	return out;
 
 }

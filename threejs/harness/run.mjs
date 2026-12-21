@@ -34,6 +34,10 @@ import { createServer, listen, addJob } from '../server.mjs';
 const HERE = path.dirname( fileURLToPath( import.meta.url ) );
 const ROOT = path.resolve( HERE, '..' );
 
+// Harness runs keep their own log (out/<run>/log.json): no saved chats and no file-manager windows unless asked for.
+process.env.THREEJS_PANEL_RUNS ??= 'off';
+process.env.THREEJS_PANEL_NO_OPEN ??= '1';
+
 function args() {
 
 	const a = process.argv.slice( 2 ), o = {};

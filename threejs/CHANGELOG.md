@@ -1,5 +1,65 @@
 # Changelog
 
+## 0.2.1 (2026-12-20)
+
+- **Character mode is easy to find:** a Character button beside the Viewport and Test prompts tabs, and a
+  "Create a character in Humanoit" example on the empty chat. Both open the Humanoit pane. While Humanoit is not
+  connected the pane lists what to install and where, in three steps. The pairing box now hides once connected.
+- Test prompts: the Dataset count no longer reads "NaN" when the dataset is not set up.
+- **Flicker (z-fighting) check:** every `look` now reports overlapping surfaces in the same plane, a camera range that
+  is too wide and shadow lights without bias, as a short list the model can act on. `look` with `fix_flicker: true`
+  and a new **Fix flicker** follow-up button apply the fixes. Lights added with `add_object` get a shadow bias, the
+  viewport grid sits 6 cm under y = 0 so a ground plane covers it, and the build-basics guide tells the model to keep
+  overlays 1 cm above the surface under them.
+- **Placement check and helpers:** every `look` also lists objects that float, are sunk, have a loose part, sit under
+  or inside another object (a boat under a dock) or stand on the wrong surface (a tree on a road). `look` with
+  `fix_placement: true` and a **Fix placement** follow-up button fix the simple ones. New script helpers
+  `game.placeOn`, `game.stack`, `game.beside`, `game.scatter` (with "only on grass" and footprints to avoid) and
+  `game.tagSurface`, also in exported games, and a `placement` guide. Ticking a stage runs the checks and returns only
+  new findings; open findings survive a compaction.
+- **Stage gate:** a stage cannot be ticked while the placement or flicker check has open findings. The model fixes
+  them or marks one as meant (`Intended: <name>, <why>`); after two refusals the tick is accepted with the findings
+  listed. `look` points out when it has listed the same findings three times running.
+- **`look` shows more than one angle:** big scenes get small views from above and from the other side, and objects
+  flagged by the checks get a close-up, all in the one picture the model already receives.
+- **Saved chats:** every run is written to `data/runs/` as it goes (`transcript.md` and `transcript.json`: prompt,
+  plan, replies, tool calls with short results, check findings), with keys, paths and names taken out, and an
+  **Open run folder** link under the turn. Can be switched off in Settings.
+- The tuned-model list can be put in your own order and relabelled per computer (`order` and `label` in
+  `model-profiles.local.json`); the first one is the daily pick.
+- A model that calls `look` three times in a row without changing the scene is told to finish or change something,
+  and `look` says when the framing is already fine.
+- **Size sheet and scale check:** `look` lists objects far from the real size their name says (a 5 m door) and roofs
+  built upside down, `fix_scale: true` resizes them, and `game.size('door')` gives the usual size in scripts.
+- **Building blocks:** `game.kit` has a house with a correct roof, trees, terraces, roads, a dock, a boat and more, at
+  real sizes and standing on their base; `at: [x, z]` puts one on the surface under that spot (guide `kit`).
+- **Layout first:** a `layout` tool checks a map of zones before anything is built and the Plan card shows the map;
+  scripts build from it with `game.zone(name)`.
+- **Worked examples:** three short example builds as guides (harbour village, campsite, market square), each run as
+  a test that must come out with no findings.
+- **Repeated findings become proposed lessons:** a kind of finding the checks report in three runs adds a proposed
+  lesson to Lessons, once.
+- Framing: a sea or ground far wider than the scene on it no longer pushes the camera away.
+- `look` costs less to read: its object list is the top-level objects only (40 at most), and a model server that
+  reads slowly gets a smaller picture.
+- The viewport status line names the panel version ("0 objects · three.js r187 · panel 0.2.1"), read from the
+  server, so an old build says so on screen.
+- Composer: Send and the other buttons are no longer clipped with a long mode or model name; the two chips shrink
+  with an ellipsis instead.
+- **Start button per model** in the picker's tuned list: stops the other local models (after a warning) and starts
+  the chosen one, with Stopping / Starting / Loading until it answers. LM Studio and Ollama through their own
+  load and unload APIs; anything else through `start` / `stop` commands you write in `providers.local.json`. A
+  request can only name a model id; the GPU lock is respected (README, Picking the model).
+- **Documents and pictures as build context:** attach text, Markdown or a picture with the composer button, by
+  dropping it on the chat, or with Ctrl+V. Removable chips before sending; sent to the model as marked reference
+  material (not instructions) with a size cap (README, Documents and pictures as build context).
+- **Plan card:** the model's plan stays in view right above the chat box (goal, stages as a live checklist), tool rows are
+  grouped under their stage, and a run that starts building without a plan is sent back once to write it.
+- **Context and rounds:** the context budget now follows the window the model server reports (Auto, up to 256K)
+  instead of a fixed 64K, and Settings shows it. Rounds means rounds without a finished stage, so a long plan no
+  longer stops every 30 rounds.
+- `node tests/run-all.mjs` runs every no-GPU test of the panel.
+
 ## 0.2.0 (2026-12-20)
 
 - **Character mode (Humanoit):** the model shapes a realistic adult character in a local Humanoit editor through

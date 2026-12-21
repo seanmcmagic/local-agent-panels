@@ -22,6 +22,8 @@ for things that glow (lamps, windows, lava), `opacity` < 1 for glass and water.
 - noon: position [5, 12, 4], intensity 2.5, #ffffff
 - golden hour: position [-10, 4, 6], intensity 3, #ffc58a
 - night: intensity 0.3, #8fa8ff, plus `point_light`s (intensity 10-40) at lamps and windows.
+A shadow light you make yourself in `run_js` needs `light.shadow.bias = -0.0004` and `light.shadow.normalBias = 0.02`,
+or its shadows come out striped.
 Point lights for lamps, fires and windows: color warm (#ffb060), intensity 5-30, put them just in front of the glowing part.
 
 **Sky and fog** need run_js:

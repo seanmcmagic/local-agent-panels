@@ -8,6 +8,14 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { buildStandaloneHTML } from './export.js';
 import { findHero, modeFraming } from './framing-check.js';
+import { findFlicker, fixFlicker } from './flicker-check.js';
+import { findPlacement, fixPlacement, placementHelpers } from './placement.js';
+import { parsePlan, untick } from './plan.js';
+import { makeKit } from './kit.js';
+import { checkLayout, drawLayout, zoneApi } from './layout.js';
+import { findScale, fixScale, sizeOf } from './scale-check.js';
+// The size sheet (shared/agent-core/sizes.json): what the scale check measures against and game.size() answers from.
+export const SIZES = await fetch( '/shared/agent-core/sizes.json' ).then( ( r ) => ( r.ok ? r.json() : null ) ).catch( () => null );
 import { MODES, modeFromNote } from './modes.js';
 const MODE_GUIDES = Object.fromEntries( MODES.map( ( m ) => [ m.id, m.guide ] ) );
 import { makePad, makeInput } from './gamepad.js';
@@ -153,6 +161,7 @@ function makeLight( type, a ) {
 
 		l.castShadow = true;
 		l.shadow.mapSize.set( 2048, 2048 );
+		l.shadow.bias = - 0.0004; l.shadow.normalBias = 0.02; // no shadow acne (js/flicker-check.js uses the same numbers)
 		if ( l.isDirectionalLight ) Object.assign( l.shadow.camera, { left: - 12, right: 12, top: 12, bottom: - 12, far: 60 } );
 
 	}
@@ -259,6 +268,88 @@ function cameraPose( vp ) {
 
 // ------------------------------------------------------------------- tools
 
+/**
+ * The extra views of a look, for one picture (vp.captureViews): the main view on top and a row of three small ones
+ * under it. A big scene gets a view from above and one from the other side; objects the checks flagged get a close-up.
+ * Returns null when the main view alone is enough (a small scene with nothing flagged).
+ */
+export function lookTiles( vp, flagged = [], { width = 896, height = 560, bigSpan = 40, bigCount = 60 } = {} ) {
+
+	const T = vp.THREE, roots = vp.contentRoots().filter( ( o ) => ! o.isLight && ! o.isCamera );
+	const solid = roots.filter( ( o ) => o.userData.shape !== 'plane' );
+	// What the extra views frame: everything but a sea or ground far bigger than what stands on it
+	let boxes = ( solid.length ? solid : roots ).map( ( o ) => new T.Box3().setFromObject( o ) ).filter( ( b ) => ! b.isEmpty() && b.getSize( new T.Vector3() ).length() < 2000 );
+	const union = ( l ) => l.reduce( ( u, b ) => u.union( b ), new T.Box3() ), spanOf = ( b ) => { const s = b.getSize( new T.Vector3() ); return Math.max( s.x, s.z ); };
+	for ( let i = 0; i < 2 && boxes.length > 3; i ++ ) {
+
+		const biggest = boxes.reduce( ( a, b ) => ( spanOf( b ) > spanOf( a ) ? b : a ) ), rest = boxes.filter( ( b ) => b !== biggest );
+		if ( spanOf( union( rest ) ) < spanOf( union( boxes ) ) * 0.5 ) boxes = rest; else break;
+
+	}
+	const box = union( boxes );
+	if ( box.isEmpty() ) return null;
+	const size = box.getSize( new T.Vector3() ), c = box.getCenter( new T.Vector3() ), span = Math.max( size.x, size.z );
+	let count = 0; for ( const o of roots ) o.traverse( ( m ) => { if ( m.isMesh ) count ++; } );
+	const big = span > bigSpan || count > bigCount, small = [];
+	const k = 1 / ( 2 * Math.tan( T.MathUtils.degToRad( vp.camera.fov ) / 2 ) );
+	if ( big ) {
+
+		small.push( { label: 'from above', position: [ c.x, box.max.y + Math.max( size.x / 1.6, size.z ) * k * 1.15, c.z + 0.01 ], target: [ c.x, c.y, c.z ] } );
+		const d = vp.camera.position.clone().sub( vp.controls.target ).setY( 0 ); if ( d.lengthSq() < 1e-6 ) d.set( 1, 0, 1 ); // the other side: opposite the main camera
+		d.normalize().multiplyScalar( - Math.max( span, size.y ) * k * 1.5 );
+		small.push( { label: 'other side', position: [ c.x + d.x, c.y + d.length() * 0.45, c.z + d.z ], target: [ c.x, c.y, c.z ] } );
+
+	}
+	const dir = vp.camera.position.clone().sub( vp.controls.target ).setY( 0 ); if ( dir.lengthSq() < 1e-6 ) dir.set( 1, 0, 1 ); dir.normalize();
+	for ( const name of [ ...new Set( flagged ) ] ) {
+
+		if ( small.length >= 3 ) break;
+		const o = vp.scene.getObjectByName( name ); if ( ! o ) continue;
+		const b = new T.Box3().setFromObject( o ); if ( b.isEmpty() ) continue;
+		const s = b.getSize( new T.Vector3() ), oc = b.getCenter( new T.Vector3() ), dist = Math.max( s.length() * k * 1.8, 2 );
+		small.push( { label: 'close-up: ' + name, position: [ oc.x + dir.x * dist, oc.y + dist * 0.45, oc.z + dir.z * dist ], target: oc.toArray() } );
+
+	}
+	if ( ! small.length ) return null;
+	const w = Math.floor( width / 3 ), h = Math.round( w * height / width );
+	const tiles = [ { x: 0, y: 0, w: width, h: height, label: 'main view' }, ...small.map( ( s, i ) => ( { ...s, x: i * w, y: height, w, h } ) ) ];
+	return { tiles, width, height: height + h, views: tiles.map( ( t ) => t.label ), big };
+
+}
+
+const LOOK_OBJECTS = 40;
+
+/** Lines of the progress note that say a finding is meant: "Intended: Boat_3, it is sinking". */
+/**
+ * The scripted checks (flicker and placement) as one list of open findings, each with a stable key.
+ * `fresh` holds the ones not seen at an earlier check of this viewport.
+ */
+export function sceneChecks( vp, { remember = true } = {} ) {
+
+	vp.finishPops?.(); // objects still growing in would be measured at a fraction of their size
+	const flicker = findFlicker( vp.THREE, { roots: vp.contentRoots(), cameras: [ vp.camera ], renderer: vp.renderer } );
+	const placement = findPlacement( vp.THREE, { roots: vp.contentRoots(), intended: intendedLines( vp.progress ) } );
+	const scale = findScale( vp.THREE, { roots: vp.contentRoots(), sizes: SIZES, intended: intendedLines( vp.progress ) } );
+	const all = [ ...scale.findings.map( ( f ) => ( { key: `${ f.kind }:${ f.objects[ 0 ] }`, line: `${ f.problem }: ${ f.fix }` } ) ), ...placement.findings.map( ( f ) => ( { key: `${ f.kind }:${ f.objects[ 0 ] }`, line: `${ f.problem }: ${ f.fix }` } ) ),
+		...flicker.findings.map( ( f, i ) => ( { key: `${ f.kind }:${ f.objects.join( '+' ) }`, line: 'flicker: ' + flicker.lines[ i ] } ) ) ];
+	noteKinds( vp, [ ...scale.findings, ...placement.findings, ...flicker.findings ] );
+	const seen = vp.checkSeen ??= new Set();
+	const fresh = all.filter( ( f ) => ! seen.has( f.key ) );
+	if ( remember ) { for ( const k of [ ...seen ] ) if ( ! all.some( ( f ) => f.key === k ) ) seen.delete( k ); for ( const f of all ) seen.add( f.key ); }
+	return { all, fresh };
+
+}
+
+/** How many findings of each kind the checks have made in this run, at most at one time (reset when a turn starts): what "repeated findings" counts. */
+function noteKinds( vp, findings ) {
+
+	const now = {}; for ( const f of findings ) now[ f.kind ] = ( now[ f.kind ] || 0 ) + 1;
+	const k = vp.findingKinds ??= {}; for ( const [ kind, n ] of Object.entries( now ) ) k[ kind ] = Math.max( k[ kind ] || 0, n );
+
+}
+
+export const intendedLines = ( note ) => String( note || '' ).split( /\r?\n/ ).filter( ( l ) => /^\s*(?:[-*]\s*)?intended\b/i.test( l ) ).join( '\n' );
+
 /** Run JavaScript with the same scope run_js gives the model. */
 export async function runCode( vp, code, print = ( ...a ) => console.log( ...a ) ) {
 
@@ -303,6 +394,9 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 
 		},
 	}, addonDeps( vp ) );
+	if ( ! game.zone ) Object.assign( game, zoneApi( () => vp.layout?.zones ) ); // game.zone('Terrace_1'): the layout's zones (js/layout.js)
+	game.size ??= ( word ) => { const s = sizeOf( SIZES, word ); return s ? { measure: s.measure, min: s.min, max: s.max, typical: s.typical, ...( s.note ? { note: s.note } : {} ) } : null; }; // the size sheet: game.size('door')
+	if ( game.placeScene !== vp.scene ) { const place = placementHelpers( THREE, vp.scene ); Object.assign( game, place, { placeScene: vp.scene, kit: makeKit( THREE, vp.scene, place ) } ); } // game.kit.house(...): js/kit.js // game.placeOn, stack, beside, scatter (js/placement.js)
 	const src = rewriteImports( String( code || '' ) ); // import lines from the official examples work as they are
 	try {
 
@@ -686,6 +780,10 @@ export function buildTools( vp, opts = {} ) {
 					frame: { type: 'boolean', description: 'Frame every object (default true). False keeps the current camera.' },
 					camera_position: { ...vec3, description: 'Optional: put the camera here (metres).' },
 					camera_target: { ...vec3, description: 'Optional: point the camera at this point.' },
+					fix_flicker: { type: 'boolean', description: 'Apply the fixes from the flicker list of an earlier look (lift overlays, camera near/far, shadow bias).' },
+					views: { type: 'boolean', description: 'False for the main picture alone. By default a big scene also gets small views from above and from the other side, and each flagged object a close-up, all in the one picture.' },
+					fix_scale: { type: 'boolean', description: 'Resize the objects in the scale list to their usual real size.' },
+					fix_placement: { type: 'boolean', description: 'Apply the fixes from the placement list that need no decision: floating and sunk objects go onto the surface under them, loose parts back onto their object.' },
 				},
 			},
 			run( a ) {
@@ -698,15 +796,49 @@ export function buildTools( vp, opts = {} ) {
 
 				} else if ( a.frame !== false ) vp.frame();
 
-				const image = vp.capture( { width: opts.lookWidth || 896, height: opts.lookHeight || 560 } );
-				const objs = sceneSummary( vp ).objects.map( ( o ) => ( { name: o.name, world_box: o.world_box, color: o.color } ) ).filter( ( o ) => o.world_box );
+				vp.finishPops?.(); // measure and check objects at their full size, not while they grow in
+				// Flicker (z-fighting): surfaces in the same plane, a camera range too wide, shadow lights without bias.
+				const fctx = { roots: vp.contentRoots(), cameras: [ vp.camera ], renderer: vp.renderer };
+				const flickerFixed = a.fix_flicker ? fixFlicker( vp.THREE, fctx ).fixed : null;
+				const flicker = findFlicker( vp.THREE, fctx );
+				// Placement: floating, sunk, loose parts, under or inside another object, on the wrong kind of surface.
+				const pctx = { roots: vp.contentRoots(), intended: intendedLines( vp.progress ) };
+				const placementFixed = a.fix_placement ? fixPlacement( vp.THREE, pctx ).fixed : null;
+				const placement = findPlacement( vp.THREE, pctx );
+				// Scale: an object far from the size its name says (a 4 m door), and roofs that open upward.
+				const sctx = { roots: vp.contentRoots(), sizes: SIZES, intended: pctx.intended };
+				const scaleFixed = a.fix_scale ? fixScale( vp.THREE, sctx ).fixed : null;
+				const scale = findScale( vp.THREE, sctx );
+				noteKinds( vp, [ ...scale.findings, ...placement.findings, ...flicker.findings ] );
+				// Better eyes: one picture with the main view, and under it views from above and the other side (big scenes) and close-ups of what the checks flagged.
+				const lw = opts.lookWidth || 896, lh = opts.lookHeight || 560;
+				const flagged = [ ...scale.findings.map( ( f ) => f.objects[ 0 ] ), ...placement.findings.map( ( f ) => f.objects[ 0 ] ), ...flicker.findings.filter( ( f ) => f.kind === 'coplanar' ).map( ( f ) => f.objects[ 0 ] ) ];
+				const sheet = a.views === false || opts.lookViews === false ? null : lookTiles( vp, flagged, { width: lw, height: lh } );
+				const image = sheet ? vp.captureViews( sheet.tiles, { width: sheet.width, height: sheet.height } ) : vp.capture( { width: lw, height: lh } );
+				// The object list is for finding things in the picture, not an inventory: top-level objects only, 40 at most
+				// (measured: 172 objects made every look cost about 8,400 tokens to read; get_scene has the full list).
+				const top = new Set( vp.contentRoots().map( ( o ) => o.name ).filter( Boolean ) );
+				const allObjs = sceneSummary( vp, 400 ).objects.filter( ( o ) => o.world_box && top.has( o.name ) ).map( ( o ) => ( { name: o.name, world_box: o.world_box, color: o.color } ) );
+				const objs = allObjs.slice( 0, LOOK_OBJECTS );
 				const backdrop = a.frame !== false && ! a.camera_position && ! a.camera_target ? vp.backdrops?.() || [] : [];
 				const note = backdrop.length ? { framing: `left ${ backdrop.join( ', ' ) } out of the framing: it wraps around the scene like a sky, so the camera stays inside it` } : {};
 				const sv = vp.subjectView?.(), warnings = [];
 				if ( sv && sv.share < 0.25 ) warnings.push( `The subject fills only ${ Math.round( sv.share * 100 ) }% of the picture. For the hero shot put the camera low (2-4 m) and closer, so subject_share is 0.4 to 0.6.` );
 				if ( sv && sv.share > 0.85 ) warnings.push( `The subject fills ${ Math.round( sv.share * 100 ) }% of the picture and is probably cut off at the edges: move the camera back until subject_share is 0.4 to 0.6.` );
+				if ( sv && sv.share >= 0.25 && sv.share <= 0.85 && ! sv.fog_hides ) note.framing_check = 'ok: the subject is well in the picture, no need to move the camera again';
 				if ( sv && sv.fog_hides ) warnings.push( `The fog hides the subject: the camera is ${ sv.distance } m away. Move closer, or push scene.fog.near and far out (far at least 3x the camera distance).` );
-				return { text: JSON.stringify( { camera: cameraPose( vp ), ...note, ...( sv ? { subject_share: sv.share } : {} ), ...( warnings.length ? { warnings } : {} ), objects: objs } ), image };
+				if ( ! flicker.ok ) warnings.push( `Flicker (z-fighting): ${ flicker.findings.length } cause${ flicker.findings.length > 1 ? 's' : '' }, listed in "flicker". Call look with fix_flicker: true to apply the fixes; if a script builds these objects or sets the camera, make the same change in the script.` );
+				if ( ! placement.ok ) warnings.push( `Placement: ${ placement.findings.length } object${ placement.findings.length > 1 ? 's are' : ' is' } in the wrong place, listed in "placement". Call look with fix_placement: true for the floating and sunk ones, move the others with game.beside or game.placeOn, and make the same change in the script that builds them. If one is meant, add a line "Intended: <name>, <why>" to your progress note.` );
+				// The same list three looks running: the model is going in circles (measured in a live run: 15 looks on one finding).
+				if ( ! scale.ok ) warnings.push( `Scale: ${ scale.findings.length } object${ scale.findings.length > 1 ? 's do' : ' does' } not fit real sizes, listed in "scale". Call look with fix_scale: true to resize them, and use the same sizes in the script (game.size('door') gives the usual size).` );
+				const sig = [ ...scale.findings.map( ( f ) => f.kind + f.objects[ 0 ] ), ...placement.findings.map( ( f ) => f.kind + f.objects[ 0 ] ), ...flicker.findings.map( ( f ) => f.kind + f.objects.join() ) ].join( '|' ), rep = vp.lookRepeat ??= { sig: '', n: 0 };
+				if ( sig && sig === rep.sig ) rep.n ++; else { rep.sig = sig; rep.n = sig ? 1 : 0; }
+				if ( rep.n >= 3 ) warnings.push( `The last ${ rep.n } looks listed the same findings. Looking again will not change them: apply the fix written after each one, or if it is meant add the line "Intended: <name>, <why>" to your progress note, then go on with the plan.` );
+				if ( sheet ) note.picture = `one picture: the main view on top; under it, left to right: ${ sheet.views.slice( 1 ).join( ', ' ) }`;
+				return { text: JSON.stringify( { camera: cameraPose( vp ), ...note, ...( sv ? { subject_share: sv.share } : {} ), ...( warnings.length ? { warnings } : {} ), ...( flickerFixed?.length ? { flicker_fixed: flickerFixed } : {} ), ...( flicker.ok ? {} : { flicker: flicker.lines } ),
+					...( placementFixed?.length ? { placement_fixed: placementFixed.slice( 0, 20 ) } : {} ), ...( placement.ok ? {} : { placement: placement.lines } ),
+					...( scaleFixed?.length ? { scale_fixed: scaleFixed } : {} ), ...( scale.ok ? {} : { scale: scale.lines } ), objects: objs,
+					...( allObjs.length > objs.length ? { objects_more: `${ allObjs.length - objs.length } more top-level objects not listed: get_scene has them all` } : {} ) } ), image };
 
 			},
 		},
@@ -919,15 +1051,64 @@ export function buildTools( vp, opts = {} ) {
 		},
 
 		{
+			name: 'layout',
+			icon: 'pi-map',
+			label: () => 'Laying out the scene',
+			description: 'Plan a scene with several areas as zones on a map before building: land and water first, then what stands on them. Returns what cannot work (a house on water, two houses on one spot). The user sees the map in the Plan card. Scripts read a zone with game.zone(name): { x, z, w, d, y, center, area } (area fits game.scatter).',
+			parameters: { type: 'object', properties: { zones: { type: 'array', description: 'Every zone: name, kind (grass, water, sand, plaza, road, building, dock, trees, boat), x and z of its middle, w (along x) and d (along z) in metres, y = height of its top for land and water.',
+				items: { type: 'object', properties: { name: { type: 'string' }, kind: { type: 'string' }, x: { type: 'number' }, z: { type: 'number' }, w: { type: 'number' }, d: { type: 'number' }, y: { type: 'number' } }, required: [ 'name', 'kind', 'x', 'z', 'w', 'd' ] } } }, required: [ 'zones' ] },
+			run( a ) {
+
+				const r = checkLayout( a.zones );
+				if ( ! r.zones.length ) return { text: JSON.stringify( { ok: false, problems: r.problems.length ? r.problems : [ 'no zones given' ] } ) };
+				vp.layout = { zones: r.zones, map: drawLayout( r.zones ), problems: r.problems.length };
+				return { text: JSON.stringify( { ok: ! r.problems.length, zones: r.zones.length, ...( r.problems.length ? { problems: r.problems.slice( 0, 12 ), next: 'Send layout again with these fixed, then build.' }
+					: { next: 'Build each zone where the layout says: game.zone(name) gives its x, z, w, d, y and area.' } ) } ) };
+
+			},
+		},
+
+		{
 			name: 'progress',
 			icon: 'pi-list-check',
 			label: () => 'Updating the build plan',
-			description: 'Replace your progress note (markdown): the goal, stages with [x] done / [ ] not done, the current stage, known bugs, key object and script names. Keep it short. It is what you continue from if the conversation is compacted.',
+			description: 'Replace your progress note (markdown): the goal, stages with [x] done / [ ] not done, the current stage, known bugs, key object and script names. Keep it short. It is what you continue from if the conversation is compacted. Ticking a stage runs the placement and flicker checks: with open findings the stage stays open until they are fixed or marked "Intended: <name>, <why>".',
 			parameters: { type: 'object', properties: { text: { type: 'string', description: 'The whole note.' } }, required: [ 'text' ] },
 			run( a ) {
 
+				const old = parsePlan( vp.progress || '' ), before = old.done;
 				vp.progress = String( a.text || '' ).slice( 0, 8000 );
-				return { text: JSON.stringify( { ok: true, saved_chars: vp.progress.length } ) };
+				// A stage was ticked: run the scripted checks and hand back only what is new since the last check.
+				let check = null;
+				const now = parsePlan( vp.progress );
+				if ( now.done > before ) {
+
+					const c = sceneChecks( vp );
+					// Stage gate: a stage with open findings is not ticked. The way out is to fix them, or to say in the note
+					// that one is meant ("Intended: <name>, <why>"). After two refusals of the same stage the tick is accepted
+					// with the findings still listed, so a wrong finding cannot hold a build for ever.
+					const newly = now.stages.map( ( s, i ) => ( s.done && ! old.stages[ i ]?.done ? i : - 1 ) ).filter( ( i ) => i >= 0 );
+					if ( c.all.length && opts.stageGate !== false && newly.length ) {
+
+						const gate = vp.stageGate ??= { key: '', n: 0 }, key = newly.join( ',' ) + '/' + now.stages.length;
+						if ( gate.key !== key ) { gate.key = key; gate.n = 0; }
+						if ( ++ gate.n <= 2 ) {
+
+							vp.progress = untick( vp.progress, newly );
+							return { text: JSON.stringify( { ok: false, saved_chars: vp.progress.length, stage_not_ticked: newly.map( ( i ) => now.stages[ i ].text ),
+								findings: c.all.slice( 0, 12 ).map( ( f ) => f.line ), ...( c.all.length > 12 ? { more: c.all.length - 12 } : {} ),
+								how: 'The note is saved with this stage still open. Fix the findings (look with fix_placement: true and fix_flicker: true, or game.placeOn, game.stack, game.beside), or for one that is meant add a line "Intended: <name>, <why>" to the note. Then tick the stage again.' } ) };
+
+						}
+						return { text: JSON.stringify( { ok: true, saved_chars: vp.progress.length, stage_check: { accepted_with_open: c.all.length, findings: c.all.slice( 0, 12 ).map( ( f ) => f.line ), note: 'Ticked with these still open. Name them under "Known bugs" in the note.' } } ) };
+
+					}
+					check = c.fresh.length ? { new_findings: c.fresh.slice( 0, 12 ).map( ( f ) => f.line ), ...( c.fresh.length > 12 ? { more: c.fresh.length - 12 } : {} ), open_in_all: c.all.length,
+						next: 'Fix these before the next stage: look with fix_placement / fix_flicker, or game.placeOn, game.stack, game.beside. A finding that is meant: add "Intended: <name>, <why>" to this note.' }
+						: { new_findings: [], open_in_all: c.all.length };
+
+				}
+				return { text: JSON.stringify( { ok: true, saved_chars: vp.progress.length, ...( check ? { stage_check: check } : {} ) } ) };
 
 			},
 		},

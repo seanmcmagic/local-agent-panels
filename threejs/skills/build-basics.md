@@ -26,6 +26,20 @@ relative to the group, so moving or copying the group moves the whole thing. Bui
 **Names.** Unique and descriptive: `house_1_roof`, `tree_3_trunk`. A wrong name gives an error that lists the real names.
 
 **Scale of things.** Door 2 m tall; person 1.75 m; table 0.75 m; house 5-8 m wide; tree 4-8 m; lighthouse 12-20 m.
+`game.size('door')` gives the usual size of a thing (min, max, typical, in metres). `look` lists what is far off its real
+size in `scale`, and `fix_scale: true` resizes it.
+
+**No two surfaces in one place (they flicker).** A path, road, rug, pond or marking never lies at the same height as the
+ground under it: put it 0.01 m higher (a plane on ground at y = 0 goes at y = 0.01), and each layer on top another
+0.01 m. The same for posters, windows and stripes on a wall: 0.005 m off the face. Leave the camera's `near` and `far`
+alone unless the scene needs more (never `far = 1e6` "to be safe"). `look` lists what flickers and can fix it
+(`fix_flicker: true`).
+
+**Never work out a height by hand.** On terraces, slopes and anything stacked, build the object and put it down with
+`game.placeOn(obj)` (onto what is under it), `game.stack(roof, walls)`, `game.beside(boat, 'Dock_1', { on: 'Water' })`
+or `game.scatter(make, { only: 'grass', avoid: [...] })` (guide `placement`). `look` lists what floats, is sunk, sits
+under or inside something else or stands on the wrong surface, and `fix_placement: true` fixes the simple ones. Call
+`look` after every stage.
 
 **Order of work.** 1) ground, 2) big shapes, 3) details, 4) light, 5) `look`, 6) fix what looks wrong, 7) short reply.
 Batch several `add_object` calls in one turn: it is faster.

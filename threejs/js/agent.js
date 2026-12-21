@@ -3,7 +3,20 @@
 // Requests go to the page's own server (/llm/...), which forwards them to the chosen backend,
 // so the browser never needs CORS from llama.cpp or Strata.
 
-import { toolSchemas, sceneSummary } from './tools.js';
+import { toolSchemas, sceneSummary, sceneChecks } from './tools.js';
+import { attachmentContent, attachmentRecap } from './attachments.js';
+import { planMissing, parsePlan } from './plan.js';
+
+/** What a look found (placement and flicker lists), kept whole for the saved transcript: the short result cuts them off. */
+function lookFindings( name, text ) {
+
+	if ( name !== 'look' && name !== 'progress' ) return {};
+	try { const j = JSON.parse( text ), f = {}; for ( const k of [ 'placement', 'flicker', 'scale', 'findings' ] ) if ( Array.isArray( j[ k ] ) && j[ k ].length ) f[ k ] = j[ k ]; if ( j.stage_check?.new_findings?.length ) f.new_at_stage = j.stage_check.new_findings; return Object.keys( f ).length ? { findings: f } : {}; } catch { return {}; }
+
+}
+
+/** Open flicker and placement findings, kept through a compaction so the model does not forget them. */
+function openFindings( vp ) { try { return sceneChecks( vp, { remember: false } ).all.slice( 0, 12 ).map( ( f ) => f.line ); } catch { return []; } }
 import { contextBudget, shouldCompact, compactMessages, compactNotice, fillText, stageStall, stallVars } from '/shared/agent-core/compact.mjs';
 
 export const SYSTEM = [
@@ -159,7 +172,11 @@ export class Agent {
 	compacted( kind ) {
 
 		const sum = this.vp ? sceneSummary( this.vp, 120 ) : null;
-		const state = sum ? JSON.stringify( { objects: sum.objects.map( ( o ) => ( { name: o.name, type: o.shape || o.type, position: o.position, world_box: o.world_box } ) ), object_count: sum.count, scripts: [ ...( this.vp.game?.scripts?.keys() || [] ) ] } ) : '';
+		// What must not be lost comes first: the state is cut at 8,000 characters and a big scene's object list alone is longer.
+		const state = sum ? JSON.stringify( { ...( ( open ) => ( open.length ? { open_findings: open } : {} ) )( openFindings( this.vp ) ),
+			...( this.vp.layout?.zones?.length ? { layout: this.vp.layout.zones.map( ( z ) => `${ z.name } ${ z.kind } x ${ z.x } z ${ z.z } w ${ z.w } d ${ z.d } y ${ z.y }` ) } : {} ),
+			scripts: [ ...( this.vp.game?.scripts?.keys() || [] ) ], object_count: sum.count,
+			objects: sum.objects.map( ( o ) => ( { name: o.name, type: o.shape || o.type, position: o.position, world_box: o.world_box } ) ) } ) : '';
 		return compactMessages( { system: this.system(), request: this.requests.join( '\n\nThen: ' ), progress: this.vp?.progress || '', state, recent: this.recent, text: this.coreText, kind } );
 
 	}
@@ -215,6 +232,20 @@ export class Agent {
 			info.ctx = info.ctx || props.default_generation_settings?.n_ctx || 0;
 
 		} catch { /* not llama.cpp: leave vision unknown */ }
+		// LM Studio and Ollama say the loaded model's window on their own APIs.
+		if ( ! info.ctx ) try {
+
+			const lm = await this.api( '/api/v1/models', null, { root: true } );
+			const all = ( lm.models || [] ).flatMap( ( m ) => ( m.loaded_instances || [] ).map( ( i ) => ( { id: i.id, key: m.key, ctx: i.config?.context_length } ) ) );
+			info.ctx = ( all.find( ( x ) => x.id === info.model || x.key === info.model ) || all[ 0 ] )?.ctx || 0;
+
+		} catch { /* not LM Studio */ }
+		if ( ! info.ctx ) try {
+
+			const ps = await this.api( '/api/ps', null, { root: true } );
+			info.ctx = ( ( ps.models || [] ).find( ( m ) => m.name === info.model || m.model === info.model ) || ( ps.models || [] )[ 0 ] )?.context_length || 0;
+
+		} catch { /* not Ollama */ }
 
 		this.server = info;
 		return info;
@@ -226,7 +257,9 @@ export class Agent {
 	 * @param {object} [o]
 	 * @param {string} [o.display]  what the chat shows (defaults to text)
 	 */
-	async run( text, { display, image } = {} ) {
+	async run( text, { display, image, attachments = this.nextAttachments || [] } = {} ) {
+
+		this.nextAttachments = null; // set by the composer: documents and pictures for the next request (js/attachments.js)
 
 		if ( this.busy ) throw new Error( 'already running' );
 		const s = this.settings();
@@ -235,14 +268,14 @@ export class Agent {
 		this.ui.busy( true );
 		this.ui.user( display ?? text );
 		if ( this.messages[ 0 ]?.role === 'system' ) this.messages[ 0 ].content = this.system();
-		if ( ! s.continuing ) this.requests.push( text );
+		if ( ! s.continuing ) this.requests.push( text + attachmentRecap( attachments ) );
 		this.lastError = null; this.progressRound = this.progressRound ?? 0;
 		const notes = this.pendingNotes.splice( 0 );
 		const said = notes.length ? `(${ notes.join( ' ' ) })\n\n${ text }` : text;
 		// A reference picture the user attached (Character mode "Build from my picture"): sent once, with the request.
-		this.messages.push( { role: 'user', content: image ? [ { type: 'text', text: said }, { type: 'text', text: 'Reference picture from the user (build the character by eye from it):' }, { type: 'image_url', image_url: { url: image } } ] : said } );
+		this.messages.push( { role: 'user', content: image ? [ { type: 'text', text: said }, { type: 'text', text: 'Reference picture from the user (build the character by eye from it):' }, { type: 'image_url', image_url: { url: image } } ] : attachmentContent( said, attachments ) } );
 		this.ui.turnStart?.();
-		const run = { request: text, started: new Date().toISOString(), rounds: [], ok: false, ...( this.runTags?.() || {} ) };
+		const run = { request: text, ...( attachments.length ? { attachments: attachments.map( ( a ) => ( { name: a.name, kind: a.kind, ...( a.kind === 'text' ? { chars: a.text.length } : {} ) } ) ) } : {} ), started: new Date().toISOString(), rounds: [], ok: false, ...( this.runTags?.() || {} ) };
 		const stall = {}; // stage-stall guard state for this request (shared/agent-core LESSONS #10)
 		this.log.push( run );
 		const t0 = performance.now();
@@ -250,7 +283,20 @@ export class Agent {
 
 		try {
 
-			for ( let i = 0; i < s.rounds; i ++ ) {
+			// "Rounds" counts rounds without a newly finished stage: a build whose plan keeps moving carries on by
+			// itself (27 stages need more than 30 rounds), up to a hard ceiling. No plan: it is the plain round limit.
+			const ceiling = Math.max( s.rounds * 10, 300 );
+			let ticked = parsePlan( this.vp?.progress || '' ).done, quietSince = 0;
+			const more = ( i ) => {
+
+				const now = parsePlan( this.vp?.progress || '' ).done;
+				if ( now > ticked ) { quietSince = i; if ( i >= s.rounds ) run.extended = i; }
+				ticked = now;
+				return i - quietSince < s.rounds && i < ceiling;
+
+			};
+			for ( let i = 0; more( i ); i ++ ) {
+
 
 				if ( this.stopFlag ) { this.ui.info( 'Stopped.' ); break; }
 				const body = {
@@ -288,6 +334,7 @@ export class Agent {
 				this.used = ( u.prompt_tokens || 0 ) + ( u.completion_tokens || 0 );
 				if ( u.prompt_tokens ) this.ui.context( this.used, budget );
 
+				if ( resp.timings?.prompt_n > 500 && resp.timings.prompt_per_second > 0 ) this.ui.readSpeed?.( this.readSpeed = resp.timings.prompt_per_second );
 				const m = resp.choices?.[ 0 ]?.message || {};
 				const calls = m.tool_calls || [];
 				const keep = { role: 'assistant', content: m.content ?? '' };
@@ -297,6 +344,18 @@ export class Agent {
 				rnd.content = content;
 				if ( content ) this.ui.agent( content );
 				if ( ! calls.length ) { run.ok = true; break; }
+
+				// Plan first: a round that starts building with no open plan goes back once, unrun, so the user sees the
+				// plan before the actions. Once per request; it uses a round of the same budget.
+				if ( ! run.plan_nudged && ! s.noPlanFirst && this.coreText?.plan_first && planMissing( this.vp?.progress || '', calls.map( ( c ) => c.function?.name ) ) ) {
+
+					run.plan_nudged = run.rounds.length;
+					rnd.plan_first = true;
+					for ( const c of calls ) this.messages.push( { role: 'tool', tool_call_id: c.id || c.function?.name, content: this.say( 'plan_first' ) } );
+					this.ui.planAsked?.();
+					continue;
+
+				}
 
 				const images = [];
 				for ( const c of calls ) {
@@ -332,10 +391,22 @@ export class Agent {
 					if ( ! /^Tool failed/.test( out.text ) ) this.lastError = null;
 					if ( name === 'progress' ) this.progressRound = run.rounds.length;
 
-					rnd.tools.push( { name, args, s: + ( ( performance.now() - t2 ) / 1000 ).toFixed( 3 ), result: shortJSON( out.text, 600 ), image: !! out.image } );
+					rnd.tools.push( { name, args, s: + ( ( performance.now() - t2 ) / 1000 ).toFixed( 3 ), result: shortJSON( out.text, 600 ), image: !! out.image, ...lookFindings( name, out.text ) } );
 					this.recent.push( `${ name }: ${ shortJSON( out.text, 600 ) }` );
 					if ( this.recent.length > 6 ) this.recent.shift();
 					this.messages.push( { role: 'tool', tool_call_id: c.id || name, content: out.text } );
+
+				}
+
+				// Look after look with nothing built in between: each one costs a picture's worth of reading and changes nothing
+				// (measured: 12 in a row chasing the framing number). From the third on, say so in the tool result.
+				const onlyLooks = calls.length > 0 && calls.every( ( c ) => c.function?.name === 'look' );
+				run.lookStreak = onlyLooks ? ( run.lookStreak || 0 ) + 1 : 0;
+				if ( run.lookStreak >= 3 && this.coreText?.look_loop ) {
+
+					const last = this.messages.at( - 1 );
+					if ( last?.role === 'tool' ) last.content += '\n' + this.say( 'look_loop', { n: run.lookStreak } );
+					rnd.look_loop = run.lookStreak;
 
 				}
 
@@ -347,6 +418,8 @@ export class Agent {
 					] } );
 
 				}
+
+				this.ui.roundEnd?.( run );
 
 				// The model forgets to tick stages. Every 6 rounds without a progress update, remind it in the
 				// last tool result; before compacting, update the note for it (it is what we continue from).
@@ -395,7 +468,7 @@ export class Agent {
 
 			}
 
-			if ( ! run.ok && ! this.stopFlag ) this.ui.info( `Stopped after ${ s.rounds } tool rounds.` );
+			if ( ! run.ok && ! this.stopFlag && ! run.stage_stall_stopped ) this.ui.info( run.rounds.length > s.rounds ? `Stopped after ${ s.rounds } rounds without a finished stage (${ run.rounds.length } rounds in all).` : `Stopped after ${ run.rounds.length } tool rounds.` );
 
 		} catch ( e ) {
 

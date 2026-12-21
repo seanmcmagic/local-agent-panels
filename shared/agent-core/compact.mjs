@@ -2,7 +2,9 @@
 // runs in a browser page or in Node. Python / C# panels port the same steps (see README.md)
 // and read their text from prompts.json, so every panel compacts the same way.
 
+export const AUTO_CAP = 262144; // "Auto" never plans for more than this, however big the server's window is
 export const PRESETS = [
+	{ id: 'auto', label: 'Auto', tokens: null },          // the server's own context window (up to AUTO_CAP); Medium when the server does not say
 	{ id: 'small', label: 'Small', tokens: 32768 },
 	{ id: 'medium', label: 'Medium', tokens: 65536 },   // default: room for a whole game build, keeps VRAM for the viewport
 	{ id: 'large', label: 'Large', tokens: 131072 },
@@ -11,9 +13,10 @@ export const PRESETS = [
 export const DEFAULT_PRESET = 'medium';
 export const COMPACT_AT = 0.75;
 
-/** The working budget: the preset, never more than the server's own window. */
+/** The working budget: the preset, never more than the server's own window. "auto" follows the server's window. */
 export function contextBudget( presetId, serverCtx ) {
 
+	if ( presetId === 'auto' ) return serverCtx > 0 ? Math.min( serverCtx, AUTO_CAP ) : PRESETS.find( ( x ) => x.id === 'medium' ).tokens;
 	const server = serverCtx > 0 ? serverCtx : Infinity;
 	const asNumber = + presetId; // a plain token count works too (tests use small ones)
 	const p = PRESETS.find( ( x ) => x.id === presetId ) || ( asNumber > 0 ? { tokens: asNumber } : PRESETS.find( ( x ) => x.id === DEFAULT_PRESET ) );

@@ -24,6 +24,50 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 	const providers = () => [ ...BUILTIN, ...settings.providers ];
 	const status = new Map();   // provider id -> { state: 'ok'|'off'|'wait', models: [], error }
 	let tab = 'model', query = '';
+	// Start button (server: model-start.mjs). The page only ever sends a model id; what runs is set on the server.
+	let startInfo = { models: [], gpu: {} }, startJob = null; // startJob: { id, state: 'confirm'|'stopping'|'starting'|'loading'|'ready'|'failed', plan, error }
+	const START_LABEL = { stopping: 'Stopping…', starting: 'Starting…', loading: 'Loading…', ready: 'Ready' };
+	const post = ( url, body ) => fetch( url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( body ) } ).then( ( r ) => r.json() ).catch( ( e ) => ( { ok: false, error: String( e.message || e ) } ) );
+	const loadStart = () => fetch( '/api/model-start' ).then( ( r ) => r.json() ).then( ( d ) => { if ( Array.isArray( d.models ) ) { startInfo = d; if ( ! pop.hidden ) render(); } } ).catch( () => {} );
+	const working = () => !! startJob && [ 'stopping', 'starting', 'loading' ].includes( startJob.state );
+	async function askStart( m ) {
+
+		const plan = await post( '/api/model-start/plan', { id: m.id } );
+		if ( ! plan.ok ) { startJob = { id: m.id, state: 'failed', error: plan.error || 'It could not be started.' }; return render(); }
+		if ( plan.will_stop?.length || plan.stays_on?.length ) { startJob = { id: m.id, state: 'confirm', plan }; return render(); } // warn before stopping anything
+		return runStart( m );
+
+	}
+	async function runStart( m, prof ) {
+
+		const r = await post( '/api/model-start', { id: m.id, confirm: true } );
+		if ( ! r.ok ) { startJob = { id: m.id, state: 'failed', error: r.error || 'It could not be started.' }; return render(); }
+		startJob = { id: m.id, state: r.state };
+		render();
+		while ( working() && startJob.id === m.id ) {
+
+			await new Promise( ( z ) => setTimeout( z, 800 ) );
+			const s = await fetch( '/api/model-start/status?id=' + encodeURIComponent( m.id ) ).then( ( x ) => x.json() ).catch( () => null );
+			if ( ! s || s.state === startJob.state ) continue;
+			startJob = { id: m.id, state: s.state === 'idle' ? 'failed' : s.state, error: s.error };
+			if ( startJob.state === 'ready' ) { await refreshAll(); chooseProfile( m, prof || profiles(), { keepOpen: true } ); }
+			render();
+
+		}
+
+	}
+	function chooseProfile( m, prof, { keepOpen = false } = {} ) {
+
+		const base = `http://127.0.0.1:${ m.port }/v1`;
+		settings.profile = m.id;
+		settings.base = base;
+		settings.model = '';
+		settings.contextPreset = m.default_preset || prof?.default_preset || settings.contextPreset;
+		persist();
+		if ( ! keepOpen ) close();
+		onSelect?.( { model: m.label, provider: { id: 'profile', name: m.engine, base }, profile: m } );
+
+	}
 
 	const pop = el( 'div', 'popover model-pop' );
 	pop.hidden = true;
@@ -125,19 +169,31 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 		main.append( el( 'span', 'pname', m.label ), el( 'span', 'pmeta', meta || 'not measured yet' ) );
 		b.append( main, el( 'span', 'provtag', ( live ? '● ' : '' ) + ':' + m.port ), el( 'i', 'pi pi-check check' + ( active ? ' on' : '' ) ) );
 		b.title = `${ m.label } · ${ m.engine } · port ${ m.port }${ live ? ' (running)' : ' (not running)' }\n${ m.status || '' }${ m.notes ? '\n' + m.notes : '' }`;
-		b.onclick = () => {
-
-			settings.profile = m.id;
-			settings.base = base;
-			settings.model = '';
-			settings.contextPreset = m.default_preset || prof.default_preset || settings.contextPreset;
-			persist();
-			close();
-			onSelect?.( { model: m.label, provider: { id: 'profile', name: m.engine, base }, profile: m } );
-
-		};
+		b.onclick = () => chooseProfile( m, prof );
 		row.append( b );
-		return row;
+		const info = startInfo.models.find( ( x ) => x.id === m.id ), mine = startJob?.id === m.id ? startJob : null;
+		if ( ! info?.can_start ) return row;
+		// Start: stops the other local models (after a warning) and starts this one.
+		const go = el( 'button', 'modelstart' + ( mine && START_LABEL[ mine.state ] ? ' busy' : '' ), ( mine && START_LABEL[ mine.state ] ) || ( live ? 'Restart' : 'Start' ) );
+		go.disabled = working() || !! startInfo.gpu?.held;
+		go.title = startInfo.gpu?.held ? `The GPU is in use by ${ startInfo.gpu.holder || 'another job' }.` : live ? 'Stop this model and start it again' : 'Stop the other local models and start this one';
+		go.onclick = ( e ) => { e.stopPropagation(); go.disabled = true; askStart( m ); };
+		row.append( go );
+		if ( ! mine || ( mine.state !== 'confirm' && mine.state !== 'failed' ) ) return row;
+		const wrap = el( 'div', 'modelstart-wrap' ), note = el( 'div', 'modelstart-note' + ( mine.state === 'failed' ? ' err' : '' ) );
+		if ( mine.state === 'failed' ) note.append( el( 'span', null, mine.error ) );
+		else {
+
+			const names = ( l ) => l.map( ( x ) => `${ x.name } (${ x.where })` ).join( ', ' );
+			const p = mine.plan, text = [ p.will_stop?.length ? `This stops ${ names( p.will_stop ) }. Anything it is doing is lost.` : '', p.stays_on?.length ? `${ names( p.stays_on ) } keeps running: no stop command is set for it.` : '' ].filter( Boolean ).join( ' ' );
+			const yes = el( 'button', 'modelstart yes', p.will_stop?.length ? 'Stop and start' : 'Start anyway' ), no = el( 'button', 'modelstart', 'Cancel' );
+			yes.onclick = ( e ) => { e.stopPropagation(); runStart( m, prof ); };
+			no.onclick = ( e ) => { e.stopPropagation(); startJob = null; render(); };
+			note.append( el( 'span', null, text ), yes, no );
+
+		}
+		wrap.append( row, note );
+		return wrap;
 
 	}
 
@@ -322,7 +378,7 @@ export function createPicker( { host, anchor, settings, persist, onSelect, profi
 
 	}
 
-	function open() { pop.hidden = false; anchor.setAttribute( 'aria-expanded', 'true' ); render(); refreshAll(); }
+	function open() { pop.hidden = false; anchor.setAttribute( 'aria-expanded', 'true' ); render(); refreshAll(); loadStart(); }
 	function close() { pop.hidden = true; anchor.setAttribute( 'aria-expanded', 'false' ); }
 	function toggle() { pop.hidden ? open() : close(); }
 
