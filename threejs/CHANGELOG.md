@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0 (2026-12-23)
+
+- **3D print mode (needs Sculta):** a "3D print" button beside Character. The model designs one real-size part in millimetres (eleven recipes such as box
+  with lid, hook, bracket, stand and knob, or its own shape), checks it (closed, fits your printer, flat on the bed, thinnest wall, supports) and
+  saves an STL. One tool, `make_part`, only in this mode, and one guide, `print-parts`. Your printer's size goes in Settings.
+- **Stop puts everything back:** objects return to where they stood when Play started, and an exported game or app always starts from there, even when
+  it is made while the game runs. Before, a hero that a test run had moved stayed there. Changes made with modify_object during play are kept.
+- **Finished games in two calls:** `game.look("golden")` (sun, shadows that follow the player, sky, fog, glow and colour; eight looks) and
+  `game.shell({ title, start })` (title, difficulty, how to play, pause, HUD, win and lose for mouse, keyboard and gamepad). In the panel and in
+  exported games. Guide: `finished-game`.
+- Games with heavy models or HDR skies export again: mesh and sky data is stored compactly (about a quarter of the size, same values), up to 280 MB, and a
+  scene that is too big says so. Before, anything over 50 MB failed with only "Failed to fetch".
+- The controls check presses A to get through a game's start, difficulty and "Try again" menus before it tests the controls, and says so when a menu does not close. Before, it tested the stick behind an open menu and blamed the game.
+- **Gamepad in menus:** start, pause and game-over screens made of real buttons can be used with the pad (d-pad or stick, A, B,
+  Menu), in the panel and in exported games. The press that starts the game no longer also jumps.
+- **Gamepad, more:** pads without a known layout, rumble, `pad.active` for "A to start" prompts, `pad.lost` for pausing.
+- **Optional Android apps:** with the Android SDK and a JDK installed and the switch in Settings on, the model can pack the open game
+  as an Android app and install it on a connected phone or tablet (one tool, `android`, and one guide, `android-apps`).
+
 ## 0.2.2 (2026-12-21)
 
 - **WebGPU renderer, experimental and off by default:** open the panel with `?renderer=webgpu` to draw with

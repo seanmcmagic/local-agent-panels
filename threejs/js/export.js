@@ -5,8 +5,10 @@
 // Rapier (4 MB), fonts and the physics helper are embedded only when a script uses them.
 
 import { PAD_SRC, INPUT_SRC } from './gamepad.js';
+import { vfxUsed, vfxPath } from './vfx.js';
 import { rewriteImports, addonSpecs, relativeImports, joinPath, RAPIER_URL } from './addons.js';
 
+const LOOK_ADDONS = [ 'EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass', 'ShaderPass' ].map( ( n ) => `postprocessing/${ n }.js` ); // game.look (js/starter.js) loads these
 const BASE_ADDONS = [ 'controls/OrbitControls.js', 'environments/RoomEnvironment.js' ];
 
 async function text( url ) {
@@ -29,7 +31,9 @@ export async function collectAddons( scripts ) {
 	for ( const s of scripts ) {
 
 		const u = addonSpecs( s.code );
+		if ( /\bgame\s*\.\s*look\s*\(/.test( s.code ) ) for ( const a of LOOK_ADDONS ) want.add( a );
 		for ( const a of u.addons ) want.add( a );
+		for ( const n of vfxUsed( s.code ) ) want.add( vfxPath( n ) ); // game.vfx: only the effects named in the scripts
 		for ( const f of u.fonts ) fonts.add( f );
 		rapier ||= u.rapier; physics ||= u.physics; water ||= !! u.water;
 
@@ -41,7 +45,7 @@ export async function collectAddons( scripts ) {
 		const p = queue.shift();
 		if ( files.has( p ) ) continue;
 		let t;
-		try { t = await text( 'vendor/three/addons/' + p ); } catch { missing.push( p ); continue; }
+		try { t = await text( ( p.startsWith( 'vfx00/' ) ? 'vendor/' : 'vendor/three/addons/' ) + p ); } catch { missing.push( p ); continue; }
 		files.set( p, t );
 		if ( t.includes( RAPIER_URL ) ) rapier = true;
 		for ( const rel of relativeImports( t ) ) queue.push( joinPath( p, rel ) );
@@ -52,18 +56,41 @@ export async function collectAddons( scripts ) {
 
 }
 
+// Numbers of meshes and HDR skies as base64 instead of decimal text: a third of the size or less, and exactly the same values.
+const PACK_FROM = 2000; // shorter lists stay readable
+function pack( list, type ) {
+
+	const T = globalThis[ type ];
+	if ( ! Array.isArray( list ) || list.length < PACK_FROM || ! /^(Uint8|Uint8Clamped|Int8|Uint16|Int16|Uint32|Int32|Float32)Array$/.test( type || '' ) || ! T ) return list;
+	const b = new Uint8Array( T.from( list ).buffer ), out = [];
+	for ( let i = 0; i < b.length; i += 24576 ) out.push( btoa( String.fromCharCode( ...b.subarray( i, i + 24576 ) ) ) ); // (24576 divides by 3: the pieces join without padding)
+	return { b64: out.join( '' ), type };
+
+}
+const lists = ( json, f ) => {
+
+	for ( const g of json.geometries || [] ) { const d = g.data; if ( ! d ) continue; if ( d.index?.array ) d.index.array = f( d.index.array, d.index.type ); for ( const a of [ ...Object.values( d.attributes || {} ), ...Object.values( d.morphAttributes || {} ).flat() ] ) if ( a?.array ) a.array = f( a.array, a.type ); }
+	for ( const i of json.images || [] ) for ( const u of [ i.url ].flat() ) if ( u?.data ) u.data = f( u.data, u.type );
+	return json;
+
+};
+const unpack = ( v ) => { if ( ! v?.b64 ) return v; const s = atob( v.b64 ), b = new Uint8Array( s.length ); for ( let i = 0; i < s.length; i ++ ) b[ i ] = s.charCodeAt( i ); return new globalThis[ v.type ]( b.buffer ); };
+
 export async function buildStandaloneHTML( vp, { title = 'three.js game' } = {} ) {
 
 	vp.finishPops();
 	const core = await text( 'vendor/three/three.core.js' );
 	const mod = await text( 'vendor/three/three.module.js' );
-	const scene = vp.toJSON();
+	const scene = lists( vp.atStart( () => vp.toJSON() ), pack );
+	const sceneText = JSON.stringify( scene ), mb = Math.round( sceneText.length / 1e6 );
+	if ( mb > 280 ) throw new Error( `This scene is ${ mb } MB, too big for a game file (limit 280 MB). Use fewer or lighter models: downloaded trees and scans are the usual cause.` );
 	const cam = { position: vp.camera.position.toArray(), target: vp.controls.target.toArray(), fov: vp.camera.fov };
 	// Import lines become game.addon() calls here, so the export runs exactly what ran in the panel.
 	const scripts = [ ...vp.game.scripts ].map( ( [ name, code ] ) => ( { name, code: rewriteImports( code ) } ) );
 	const need = await collectAddons( scripts );
 	if ( need.missing.length ) throw new Error( `export: add-on files not found: ${ need.missing.join( ', ' ) }` );
-	const helpers = [ await text( 'js/addons.js' ), need.physics ? await text( 'js/physics.js' ) : '', await text( 'js/placement.js' ), await text( 'js/kit.js' ), await text( 'js/deck.js' ), await text( 'vendor/zzfx/ZzFX.js' ) ];
+	const helpers = [ await text( 'js/addons.js' ), need.physics ? await text( 'js/physics.js' ) : '', await text( 'js/placement.js' ), await text( 'js/kit.js' ), await text( 'js/deck.js' ), await text( 'vendor/zzfx/ZzFX.js' ), await text( 'js/starter.js' ) ];
+	const vfx = [ ...need.files.keys() ].some( ( p ) => p.startsWith( 'vfx00/' ) ) ? await text( 'js/vfx.js' ) : '';
 	const rapier = need.rapier ? await text( 'vendor/rapier/rapier.js' ) : '';
 	const fonts = await Promise.all( [ ...need.fonts ].map( async ( f ) => [ f, await text( `vendor/three/fonts/${ f }.typeface.json` ) ] ) );
 	const env = vp.scene.environmentIntensity;
@@ -74,7 +101,7 @@ export async function buildStandaloneHTML( vp, { title = 'three.js game' } = {} 
 <title>${ safeTitle }</title>
 <style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%}</style>
 </head><body>
-<!-- Made with the three.js Local Agent Panel. three.js r${ vp.THREE.REVISION } and its add-ons (MIT, three.js authors) are embedded below${ need.rapier ? ', with Rapier 0.21 (Apache-2.0, Dimforge: https://rapier.rs)' : '' }. -->
+<!-- Made with the three.js Local Agent Panel. three.js r${ vp.THREE.REVISION } and its add-ons (MIT, three.js authors) are embedded below${ need.rapier ? ', with Rapier 0.21 (Apache-2.0, Dimforge: https://rapier.rs)' : '' }${ vfx ? ', and effects from the 00GameDevs VFX Library (MIT, 00GameDevs)' : '' }. -->
 <script type="text/plain" id="three-core">${ embed( core ) }</script>
 <script type="text/plain" id="three-module">${ embed( mod ) }</script>
 ${ [ ...need.files ].map( ( [ p, t ] ) => `<script type="text/plain" data-addon="${ attr( p ) }">${ embed( t ) }</script>` ).join( '\n' ) }
@@ -82,11 +109,13 @@ ${ [ ...need.files ].map( ( [ p, t ] ) => `<script type="text/plain" data-addon=
 <script type="text/plain" id="helper-placement">${ embed( helpers[ 2 ] ) }</script>
 <script type="text/plain" id="helper-kit">${ embed( helpers[ 3 ] ) }</script>
 <script type="text/plain" id="helper-deck">${ embed( helpers[ 4 ] ) }</script>
+<script type="text/plain" id="helper-starter">${ embed( helpers[ 6 ] ) }</script>
 <script type="text/plain" id="helper-zzfx">${ embed( helpers[ 5 ] ) }</script>
+${ vfx ? `<script type="text/plain" id="helper-vfx">${ embed( vfx ) }</script>` : '' }
 ${ need.physics ? `<script type="text/plain" id="helper-physics">${ embed( helpers[ 1 ] ) }</script>` : '' }
 ${ need.rapier ? `<script type="text/plain" id="rapier">${ embed( rapier ) }</script>` : '' }
 ${ fonts.map( ( [ f, t ] ) => `<script type="application/json" data-font="${ attr( f ) }">${ embed( t ) }</script>` ).join( '\n' ) }
-<script type="application/json" id="scene">${ embed( JSON.stringify( scene ) ) }</script>
+<script type="application/json" id="scene">${ embed( sceneText ) }</script>
 <script type="application/json" id="game">${ embed( JSON.stringify( { cam, scripts, env, mode: vp.game.mode || null, zones: vp.layout?.zones || [] } ) ) }</script>
 <script type="module">
 const src = ( id ) => document.getElementById( id ).textContent;
@@ -119,14 +148,14 @@ const renderer = new THREE.WebGLRenderer( { antialias: true } );
 renderer.setPixelRatio( Math.min( devicePixelRatio, 2 ) );
 renderer.shadowMap.enabled = true;
 document.body.append( renderer.domElement );
-const scene = await new THREE.ObjectLoader().parseAsync( JSON.parse( src( 'scene' ) ) );
+const scene = await new THREE.ObjectLoader().parseAsync( ( ${ lists } )( JSON.parse( src( 'scene' ) ), ${ unpack } ) );
 scene.environment = new THREE.PMREMGenerator( renderer ).fromScene( new RoomEnvironment(), 0.04 ).texture;
 scene.environmentIntensity = data.env ?? 0.6;
 const camera = new THREE.PerspectiveCamera( data.cam.fov, innerWidth / innerHeight, 0.05, 5000 );
 camera.position.fromArray( data.cam.position );
 const controls = new OrbitControls( camera, renderer.domElement );
 const state = { composer: null, phys: null }; // post-processing and physics set by the scripts (game.composer, game.physics())
-window.__game = { THREE, scene, camera, renderer, mode: data.mode || null, state }; // for automated playtests (harness/run.mjs --page)
+window.__game = { THREE, scene, camera, renderer, mode: data.mode || null, state, inMenu: () => !! padFn( frameNo ).inMenu }; // for automated playtests (harness/run.mjs --page)
 controls.target.fromArray( data.cam.target );
 controls.update();
 const resize = () => { renderer.setSize( innerWidth, innerHeight, false ); state.composer?.setSize?.( innerWidth, innerHeight ); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
@@ -149,7 +178,9 @@ attachAddonApi( game, { THREE, renderer, state, createPhysics, importAddon,
 Object.assign( game, ( await import( blob( src( 'helper-placement' ) ) ) ).placementHelpers( THREE, scene ) ); // game.placeOn, stack, beside, scatter
 game.kit = ( await import( blob( src( 'helper-kit' ) ) ) ).makeKit( THREE, scene, game ); // game.kit.house(...)
 { const z = await import( blob( src( 'helper-zzfx' ) ) ).catch( () => ( {} ) ); Object.assign( game, ( await import( blob( src( 'helper-deck' ) ) ) ).makeDeck( THREE, scene, game, { zzfx: z.zzfx, ZZFX: z.ZZFX } ) ); } // game.sfx, game.burst, game.trail
+if ( document.getElementById( 'helper-vfx' ) ) Object.assign( game, ( await import( blob( src( 'helper-vfx' ) ) ) ).makeVfx( THREE, scene, { load: importAddon } ) ); // game.vfx
 { const zs = data.zones || [], out = ( z ) => ( { ...z, center: [ z.x, z.z ], area: [ z.x - z.w / 2, z.z - z.d / 2, z.x + z.w / 2, z.z + z.d / 2 ] } ); game.zones = () => zs.map( out ); game.zone = ( n ) => { const z = zs.find( ( q ) => q.name === n ); if ( ! z ) throw new Error( 'no zone named ' + n ); return out( z ); }; }
+{ const s = await import( blob( src( 'helper-starter' ) ) ); s.attachStarter( game, s.makeStarter( THREE, { scene, camera, renderer, game } ) ); window.__game.api = game; } // game.look, game.shell, game.hud, game.win, game.lose
 game.size = () => null; // the size sheet is a building aid: not shipped with the game
 const AsyncFunction = Object.getPrototypeOf( async function () {} ).constructor;
 for ( const s of data.scripts ) {
@@ -163,6 +194,7 @@ const timer = new THREE.Timer();
 renderer.setAnimationLoop( ( t ) => {
 	timer.update( t ); frameNo ++; const dt = timer.getDelta(), now = timer.getElapsed(); frameDt = dt;
 	if ( state.phys ) { try { state.phys.step( dt ); } catch ( e ) { console.error( 'physics step failed: ' + e.message ); } }
+	try { padFn.tick( frameNo, document.body ); } catch ( e ) { console.error( 'gamepad: ' + e.message ); } // the pad drives the game's menus
 	for ( const h of hooks ) { try { h( now, dt ); } catch ( e ) { hooks.delete( h ); console.error( e ); } }
 	if ( controls.enabled ) controls.update(); // update() re-aims at controls.target and would undo the game's camera script
 	if ( state.composer ) { try { state.composer.render( dt ); } catch ( e ) { console.error( 'post-processing off: ' + e.message ); state.composer = null; } }

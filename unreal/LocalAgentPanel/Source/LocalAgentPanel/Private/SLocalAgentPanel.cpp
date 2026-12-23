@@ -28,6 +28,16 @@
 #include "Dom/JsonObject.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Widgets/Layout/SScaleBox.h"
+#include "Input/DragAndDrop.h"
+#include "DesktopPlatformModule.h"
+#include "IDesktopPlatform.h"
+#include "HAL/PlatformApplicationMisc.h"
+#if PLATFORM_WINDOWS
+#include "Windows/AllowWindowsPlatformTypes.h"
+#include <windows.h>
+#include "Windows/HideWindowsPlatformTypes.h"
+#endif
 #include "HAL/PlatformProcess.h"
 
 #define LOCTEXT_NAMESPACE "LocalAgentPanel"
@@ -240,6 +250,112 @@ TSharedRef<SWidget> SLocalAgentPanel::MakeIconButton(TCHAR Glyph, const FText& T
 		];
 }
 
+// ---- pictures attached to a prompt. The rules (4 per message, 20 MB, shrink, the sentences) live in Python:
+// Content/Python/agent_core/attachments.py, shared with the Blender panel. The tab only sends commands.
+static bool IsPictureFile(const FString& Path)
+{
+	const FString Ext = FPaths::GetExtension(Path).ToLower();
+	return Ext == TEXT("png") || Ext == TEXT("jpg") || Ext == TEXT("jpeg") || Ext == TEXT("webp") || Ext == TEXT("gif") || Ext == TEXT("bmp");
+}
+
+/** Slate reads only text from the clipboard, so ask Windows whether a picture or copied files are on it. */
+static bool ClipboardHasPicture()
+{
+#if PLATFORM_WINDOWS
+	return ::IsClipboardFormatAvailable(CF_DIB) || ::IsClipboardFormatAvailable(CF_BITMAP) || ::IsClipboardFormatAvailable(CF_HDROP);
+#else
+	return false;
+#endif
+}
+
+FReply SLocalAgentPanel::OnAttach()
+{
+	IDesktopPlatform* Desktop = FDesktopPlatformModule::Get();
+	TArray<FString> Files;
+	if (Desktop && Desktop->OpenFileDialog(FSlateApplication::Get().FindBestParentWindowHandleForDialogs(AsShared()),
+		TEXT("Attach a picture"), FString(), FString(), TEXT("Pictures|*.png;*.jpg;*.jpeg;*.webp;*.gif;*.bmp"),
+		EFileDialogFlags::Multiple, Files))
+	{
+		for (const FString& F : Files)
+		{
+			FPanelState::Get().Commands.Add(TEXT("attach_file:") + FPaths::ConvertRelativePathToFull(F));
+		}
+	}
+	return FReply::Handled();
+}
+
+FReply SLocalAgentPanel::OnDragOver(const FGeometry& Geometry, const FDragDropEvent& Event)
+{
+	const TSharedPtr<FExternalDragOperation> Op = Event.GetOperationAs<FExternalDragOperation>();
+	return Op.IsValid() && Op->HasFiles() && Op->GetFiles().ContainsByPredicate(IsPictureFile) ? FReply::Handled() : FReply::Unhandled();
+}
+
+FReply SLocalAgentPanel::OnDrop(const FGeometry& Geometry, const FDragDropEvent& Event)
+{
+	const TSharedPtr<FExternalDragOperation> Op = Event.GetOperationAs<FExternalDragOperation>();
+	if (!Op.IsValid() || !Op->HasFiles())
+	{
+		return FReply::Unhandled();
+	}
+	for (const FString& F : Op->GetFiles())
+	{
+		FPanelState::Get().Commands.Add(TEXT("attach_file:") + F);   // Python says so when it is not a picture
+	}
+	return FReply::Handled();
+}
+
+void SLocalAgentPanel::RebuildTray()
+{
+	if (!Tray.IsValid())
+	{
+		return;
+	}
+	Tray->ClearChildren();
+	const TArray<FString>& Paths = FPanelState::Get().Attachments;
+	for (int32 i = 0; i < Paths.Num(); ++i)
+	{
+		const FString Name = FPaths::GetCleanFilename(Paths[i]);
+		TSharedRef<SHorizontalBox> Chip = SNew(SHorizontalBox);
+		if (const FSlateBrush* B = ImageBrush(Paths[i]))
+		{
+			Chip->AddSlot().AutoWidth().VAlign(VAlign_Center)
+			[
+				SNew(SBox).WidthOverride(22).HeightOverride(22).Clipping(EWidgetClipping::ClipToBounds)
+				[
+					SNew(SScaleBox).Stretch(EStretch::ScaleToFill)[SNew(SImage).Image(B)]
+				]
+			];
+		}
+		Chip->AddSlot().AutoWidth().VAlign(VAlign_Center).Padding(6, 0, 2, 0)
+		[
+			SNew(SBox).MaxDesiredWidth(110)
+			[
+				SNew(STextBlock).Text(FText::FromString(Name)).Font(LAP::Font(8)).ColorAndOpacity(LAP::Text2)
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+			]
+		];
+		Chip->AddSlot().AutoWidth().VAlign(VAlign_Center)
+		[
+			SNew(SButton).ButtonStyle(&IconStyle).ContentPadding(FMargin(4, 0))
+			.ToolTipText(FText::FromString(TEXT("Remove ") + Name))
+			.OnClicked_Lambda([i]() { FPanelState::Get().Commands.Add(FString::Printf(TEXT("attach_remove:%d"), i)); return FReply::Handled(); })
+			[
+				SNew(STextBlock).Text(FText::FromString(TEXT("\u00D7"))).Font(LAP::Font(10)).ColorAndOpacity(LAP::Muted)
+			]
+		];
+		Tray->AddSlot().Padding(0, 0, 6, 4)
+		[
+			SNew(SBorder).BorderImage(&LinkBrush).Padding(FMargin(4, 3, 2, 3)).ToolTipText(FText::FromString(Name + TEXT(" (picture)")))[Chip]
+		];
+	}
+	Tray->SetVisibility(Paths.Num() ? EVisibility::Visible : EVisibility::Collapsed);
+	if (TrayNote.IsValid())
+	{
+		TrayNote->SetText(FText::FromString(FPanelState::Get().AttachNote));
+		TrayNote->SetVisibility(FPanelState::Get().AttachNote.IsEmpty() ? EVisibility::Collapsed : EVisibility::Visible);
+	}
+}
+
 void SLocalAgentPanel::Construct(const FArguments& InArgs)
 {
 	TSharedRef<SHorizontalBox> Bar = SNew(SHorizontalBox)
@@ -247,6 +363,8 @@ void SLocalAgentPanel::Construct(const FArguments& InArgs)
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0, 0, 0)
 		[
 			SNew(SContextRing).Fraction_Lambda([]() { return LAP::ContextFraction(); })
+			// below 280 px the ring makes room, so the attach button and send both stay in the bar
+			.Visibility_Lambda([this]() { return PanelWidth() < 280.f ? EVisibility::Collapsed : EVisibility::Visible; })
 			.ToolTipText(LOCTEXT("CtxTip", "Context window used"))
 		]
 		+ SHorizontalBox::Slot().AutoWidth().VAlign(VAlign_Center).Padding(4, 0)
@@ -307,6 +425,10 @@ void SLocalAgentPanel::Construct(const FArguments& InArgs)
 		]
 		+ SHorizontalBox::Slot().FillWidth(0.01f)[SNew(SSpacer)];
 
+	Bar->AddSlot().AutoWidth().VAlign(VAlign_Center)
+	[
+		MakeIconButton(LAP::Ico::PlusCircle, LOCTEXT("AttachTip", "Attach a picture (or drop it here, or paste with Ctrl+V)"), [this]() { return OnAttach(); })
+	];
 	for (const LAP::FAction& A : LAP::BarActions)
 	{
 		const FString Prompt = A.Prompt;
@@ -444,6 +566,16 @@ void SLocalAgentPanel::Construct(const FArguments& InArgs)
 				})
 				[
 					SNew(SVerticalBox)
+					// attached pictures: a chip each (thumbnail, name, remove), then the last note in plain words
+					+ SVerticalBox::Slot().AutoHeight().Padding(8, 8, 8, 0)
+					[
+						SAssignNew(Tray, SWrapBox).UseAllottedSize(true).Visibility(EVisibility::Collapsed)
+					]
+					+ SVerticalBox::Slot().AutoHeight().Padding(12, 4, 12, 0)
+					[
+						SAssignNew(TrayNote, STextBlock).AutoWrapText(true).Font(LAP::Font(8)).ColorAndOpacity(LAP::Warn)
+						.Visibility(EVisibility::Collapsed)
+					]
 					+ SVerticalBox::Slot().AutoHeight()
 					[
 						SNew(SBox).MinDesiredHeight(42).MaxDesiredHeight(140)
@@ -472,11 +604,11 @@ void SLocalAgentPanel::Construct(const FArguments& InArgs)
 FReply SLocalAgentPanel::Send(const FString& Text)
 {
 	FString T = Text.TrimStartAndEnd();
-	if (T.IsEmpty() || FPanelState::Get().bBusy)
+	if ((T.IsEmpty() && FPanelState::Get().Attachments.Num() == 0) || FPanelState::Get().bBusy)
 	{
 		return FReply::Handled();
 	}
-	FPanelState::Get().Commands.Add(TEXT("send:") + T);
+	FPanelState::Get().Commands.Add(TEXT("send:") + T);   // pictures alone may be sent: Python adds the sentence
 	return FReply::Handled();
 }
 
@@ -488,7 +620,7 @@ FReply SLocalAgentPanel::OnSendOrStop()
 		return FReply::Handled();
 	}
 	FString T = Input->GetText().ToString();
-	if (!T.TrimStartAndEnd().IsEmpty())
+	if (!T.TrimStartAndEnd().IsEmpty() || FPanelState::Get().Attachments.Num() > 0)
 	{
 		Input->SetText(FText::GetEmpty());
 		Send(T);
@@ -505,6 +637,24 @@ FReply SLocalAgentPanel::OnKey(const FGeometry&, const FKeyEvent& Key)
 			OnSendOrStop();
 		}
 		return FReply::Handled();
+	}
+	// Ctrl+V: a picture on the clipboard, picture files copied in Explorer, or a picture's path is attached;
+	// anything else is left to the text box.
+	if (Key.GetKey() == EKeys::V && (Key.IsControlDown() || Key.IsCommandDown()))
+	{
+		if (ClipboardHasPicture())
+		{
+			FPanelState::Get().Commands.Add(TEXT("attach_paste"));
+			return FReply::Handled();
+		}
+		FString Clip;
+		FPlatformApplicationMisc::ClipboardPaste(Clip);
+		Clip = Clip.TrimStartAndEnd().TrimQuotes();
+		if (Clip.Len() < 600 && !Clip.Contains(TEXT("\n")) && IsPictureFile(Clip) && FPaths::FileExists(Clip))
+		{
+			FPanelState::Get().Commands.Add(TEXT("attach_file:") + Clip);
+			return FReply::Handled();
+		}
 	}
 	return FReply::Unhandled();
 }
@@ -823,6 +973,17 @@ TSharedRef<SWidget> SLocalAgentPanel::MakeRow(int32 Index)
 			if (const FSlateBrush* B = ImageBrush(M.ImagePath))
 			{
 				Box->AddSlot().AutoHeight().Padding(17, 8, 0, 2).HAlign(HAlign_Left)[SNew(SImage).Image(B)];
+				// copy the picture shown here (a viewport look, or a picture that was attached) to the clipboard
+				const FString Path = M.ImagePath;
+				Box->AddSlot().AutoHeight().Padding(13, 2, 0, 0).HAlign(HAlign_Left)
+				[
+					SNew(SButton).ButtonStyle(&IconStyle).ContentPadding(FMargin(4, 2))
+					.ToolTipText(LOCTEXT("CopyPicTip", "Copy this picture to the clipboard"))
+					.OnClicked_Lambda([Path]() { FPanelState::Get().Commands.Add(TEXT("copy_picture:") + Path); return FReply::Handled(); })
+					[
+						SNew(STextBlock).Text(LOCTEXT("CopyPic", "Copy picture")).Font(LAP::Font(8)).ColorAndOpacity(LAP::AccentInk)
+					]
+				];
 			}
 		}
 		return SNew(SBorder).BorderImage(bErr ? &ActErrBrush : &ActBrush).Padding(FMargin(10, 7))[Box];
@@ -838,6 +999,7 @@ void SLocalAgentPanel::RebuildNow()
 	{
 		return;
 	}
+	RebuildTray();
 	Chat->ClearChildren();
 	const int32 N = FPanelState::Get().Messages.Num();
 	if (N == 0)

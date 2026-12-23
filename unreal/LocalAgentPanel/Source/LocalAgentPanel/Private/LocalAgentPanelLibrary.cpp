@@ -61,6 +61,14 @@ void ULocalAgentPanelLibrary::SetSetup(const FString& Json)
 	}
 }
 
+void ULocalAgentPanelLibrary::SetAttachments(const TArray<FString>& Paths, const FString& Note)
+{
+	FPanelState& S = FPanelState::Get();
+	S.Attachments = Paths;
+	S.AttachNote = Note;
+	S.Touch();
+}
+
 void ULocalAgentPanelLibrary::SetStatus(const FString& Status, const FString& Model)
 {
 	FPanelState& S = FPanelState::Get();

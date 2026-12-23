@@ -86,6 +86,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 		const now = gameTime;
 		for ( const m of mixers ) m.update( dt );
 		if ( game.playing && ! game.frozen && game.phys ) try { game.phys.step( dt ); } catch ( e ) { console.error( 'physics step failed: ' + ( e.message || e ) ); }
+		if ( game.playing && ! game.frozen ) try { game.padTick?.(); } catch ( e ) { console.error( 'gamepad: ' + ( e.message || e ) ); } // the pad drives the game's menus
 		if ( ! game.frozen ) for ( const h of hooks ) {
 
 			try { h( now, dt ); } catch ( e ) { hooks.delete( h ); console.error( 'onFrame callback removed after an error: ' + ( e.message || e ) ); }
@@ -136,9 +137,21 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 	window.addEventListener( 'keyup', ( e ) => game.keys.delete( e.key.toLowerCase() ) );
 	window.addEventListener( 'blur', () => game.keys.clear() );
 
+	// Where every object stood when Play started. Stop puts them back, and an export always uses these places: a test run
+	// must not change the game (a hero that a playtest walked off the map stayed there, and shipped that way).
+	const pose = ( o ) => [ o.position.clone(), o.quaternion.clone(), o.scale.clone(), o.visible ];
+	const poses = () => { const m = new Map(); for ( const r of scene.children ) if ( ! r.userData.helper && ! isRuntimeObject( r ) ) r.traverse( ( o ) => m.set( o, pose( o ) ) ); return m; };
+	const setPoses = ( m ) => { for ( const [ o, [ p, q, s, v ] ] of m || [] ) { o.position.copy( p ); o.quaternion.copy( q ); o.scale.copy( s ); o.visible = v; if ( o.matrixAutoUpdate ) o.updateMatrix(); } };
+	let startPoses = null;
+	/** An edit made with a tool while the game runs is meant to stay. */
+	function keepPose( o, a ) { if ( startPoses?.has( o ) ) { if ( a.position || a.rotation || a.scale != null || a.on_ground || a.parent ) startPoses.set( o, pose( o ) ); if ( a.visible != null ) startPoses.get( o )[ 3 ] = o.visible; } }
+	/** Run f with everything where it was before Play. */
+	function atStart( f ) { if ( ! startPoses ) return f(); const now = poses(); setPoses( startPoses ); try { return f(); } finally { setPoses( now ); } }
+
 	function play( on ) {
 
 		if ( game.playing === on ) return;
+		if ( on ) { finishPops(); startPoses = poses(); }
 		game.playing = on;
 		controls.enabled = ! on;
 		game.phys?.play( on );
@@ -148,7 +161,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 		}
 
-		if ( ! on ) { game.keys.clear(); game.frozen = false; }
+		if ( ! on ) { setPoses( startPoses ); startPoses = null; game.keys.clear(); game.frozen = false; document.querySelectorAll( '.pad-sel' ).forEach( ( e ) => e.classList.remove( 'pad-sel' ) ); }
 
 	}
 
@@ -161,6 +174,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 		game.composer?.dispose?.();
 		game.composer = null;
 		game.phys?.reset();
+		game.resetStarter?.(); // game.look and game.shell (js/starter.js)
 
 	}
 
@@ -569,6 +583,6 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 	}
 
-	return { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, subjectView, capture, captureViews, clear, toJSON, contentRoots, onFrame, added, finishPops, snapshot, restore, game, play, resetCallbacks };
+	return { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, subjectView, capture, captureViews, clear, toJSON, contentRoots, onFrame, added, finishPops, snapshot, restore, game, play, atStart, keepPose, resetCallbacks };
 
 }

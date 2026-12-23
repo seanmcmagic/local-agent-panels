@@ -50,6 +50,9 @@ Files in a user's own asset folders are never fetched, copied or distributed by 
 The three.js panel includes ZzFX by Frank Force (https://github.com/KilledByAPixel/ZzFX), MIT, in
 threejs/vendor/zzfx with its licence. It generates the built-in game sounds.
 
+The three.js panel includes VFX modules by 00GameDevs (https://00gamedevs.com), MIT, in threejs/vendor/vfx00
+with their licence and notices. They are the ready-made effects behind game.vfx.
+
 The three.js panel can run Sculta (https://github.com/wrong-nebula/sculta, GPL-3.0-or-later) when the user has
 installed it. Sculta is optional and is not bundled: no Sculta code, binary, reference text or grammar is included
 here. The panel only starts the user's own copy and reads what it prints; `threejs/skills/sculta-props.md` is

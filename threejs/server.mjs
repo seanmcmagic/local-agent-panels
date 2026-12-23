@@ -13,6 +13,7 @@ import { loadDocs, loadRecipes, searchDocs, getDoc, trimDoc } from './docs-searc
 import { createHumanoitLink, handleHumanoit, createMatureStore, filterLlmBody } from './humanoit.mjs';
 import { humanoitDir, humanoitGuide } from './humanoit-guides.mjs';
 import { createSculta, handleSculta } from './sculta.mjs';
+import { createAndroid, handleAndroid } from './android.mjs';
 import { createAssets, handleAssets } from './assets.mjs';
 import { loadProviders, gpuInfo, tierFor, demoRoute, gpuLock, localProfiles } from '../shared/agent-core/first-run.mjs';
 import { createModelStarter, handleModelStart } from './model-start.mjs';
@@ -26,7 +27,7 @@ import { createKeyStore, cloudPresetFor, adaptBody } from './cloud-keys.mjs';
 import { refHtml, thumbBytes, loadTests, testItem, dataset, datasetQuery, readResults, addResult, thumbPath, resultFile, DATASET, DATA } from './testlib.mjs';
 
 const ROOT = path.dirname( fileURLToPath( import.meta.url ) );
-const VERSION = '0.2.2'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
+const VERSION = '0.3.0'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
 let DOCS = null; // official three.js r188 docs, loaded on first use
 const AGENT_CORE = path.join( ROOT, '..', 'shared', 'agent-core' );
 const EXPORTS = path.resolve( process.env.THREEJS_PANEL_EXPORTS || path.join( ROOT, 'exports' ) );
@@ -49,6 +50,8 @@ const MATURE = createMatureStore( path.join( DATA, 'character-mature.local.json'
 const HUMANOIT = createHumanoitLink( { log: ( l ) => console.log( l ), mature: () => MATURE.on } );
 // Sculta (sculta.mjs): an optional modelling tool the user installs; found by SCULTA_PATH, Settings or PATH.
 const SCULTA = createSculta( { file: path.join( DATA, 'sculta.local.json' ), log: ( l ) => console.log( l ) } );
+// Android apps (android.mjs): optional, needs the Android SDK and a JDK that the user installed.
+const ANDROID = createAndroid( { data: DATA, exportsDir: EXPORTS, log: ( l ) => console.log( l ) } );
 // Saved chats: one folder per run (transcript.json + transcript.md), scrubbed like share cards. THREEJS_PANEL_RUNS=off switches it off.
 const runsDir = () => ( process.env.THREEJS_PANEL_RUNS === 'off' ? null : path.resolve( process.env.THREEJS_PANEL_RUNS || path.join( DATA, 'runs' ) ) );
 const SHARES = path.resolve( process.env.THREEJS_PANEL_SHARES || path.join( ROOT, 'shares' ) );
@@ -102,12 +105,13 @@ function shortDescription( d ) {
 
 // Short how-to guides the model loads by name: listed in one names-only line of the skills index (agent.js), so
 // adding one costs a word of prompt, not a sentence.
-const DECK = new Set( [ 'sfx', 'vfx-bursts', 'errors', 'why-invisible', 'many-things' ] );
+const DECK = new Set( [ 'finished-game', 'sfx', 'vfx-bursts', 'vfx-effects', 'errors', 'why-invisible', 'many-things' ] );
 
 function listSkills() {
 
 	const out = new Map();
 	const sculta = SCULTA.available(); // its guide is listed only when the tool is installed
+	const an = ANDROID.status(), android = an.available && an.on;
 	for ( const src of SKILL_SOURCES ) {
 
 		if ( ! fs.existsSync( src.dir ) ) continue;
@@ -123,7 +127,8 @@ function listSkills() {
 
 				const { meta } = parseSkill( file );
 				const name = meta.name || base;
-				if ( name === 'sculta-props' && ! sculta ) continue;
+				if ( ( name === 'sculta-props' || name === 'print-parts' ) && ! sculta ) continue;
+				if ( name === 'android-apps' && ! android ) continue;
 				// Humanoit's workflows are their own group: named in the index, described only in Character mode's instructions
 				if ( ! out.has( name ) ) out.set( name, { name, description: shortDescription( meta.description ), source: src.source === 'panel' && /^humanoit-/.test( name ) ? 'humanoit' : src.source === 'panel' && DECK.has( name ) ? 'deck' : src.source, file } );
 
@@ -414,8 +419,20 @@ export function createServer() {
 				const slug = ( url.searchParams.get( 'name' ) || 'game' ).toLowerCase().replace( /[^a-z0-9]+/g, '-' ).replace( /^-|-$/g, '' ).slice( 0, 60 ) || 'game';
 				fs.mkdirSync( EXPORTS, { recursive: true } );
 				const file = path.join( EXPORTS, slug + '.html' );
-				fs.writeFileSync( file, await readBody( req, 50 * 1024 * 1024 ) );
+				fs.writeFileSync( file, await readBody( req, 300 * 1024 * 1024 ) );
 				return send( res, 200, { ok: true, file: 'exports/' + slug + '.html', url: '/exports/' + slug + '.html' } );
+
+			}
+
+			// A part for a 3D printer (make_part), saved beside the exported games.
+			if ( p === '/api/export-stl' && req.method === 'POST' ) {
+
+				const slug = ( url.searchParams.get( 'name' ) || 'part' ).toLowerCase().replace( /[^a-z0-9]+/g, '-' ).replace( /^-|-$/g, '' ).slice( 0, 60 ) || 'part';
+				const body = await readBody( req, 100 * 1024 * 1024 );
+				if ( body.length < 84 || body.length !== 84 + body.readUInt32LE( 80 ) * 50 ) return send( res, 400, { error: 'not an STL file' } );
+				fs.mkdirSync( EXPORTS, { recursive: true } );
+				fs.writeFileSync( path.join( EXPORTS, slug + '.stl' ), body );
+				return send( res, 200, { ok: true, file: 'exports/' + slug + '.stl', url: '/exports/' + slug + '.stl' } );
 
 			}
 
@@ -547,6 +564,7 @@ export function createServer() {
 			if ( p === '/api/results/file' ) { const f = resultFile( url.searchParams.get( 'rid' ), url.searchParams.get( 'name' ) || '' ); return f ? serveFile( res, f ) : send( res, 404, { error: 'not found' } ); }
 
 			if ( p === '/api/assets' || p.startsWith( '/api/assets/' ) ) return await handleAssets( ASSETS, req, res, url, { send, readBody, serveFile, local: LOCAL_HOST, exportsDir: EXPORTS } );
+			if ( p === '/api/android' || p.startsWith( '/api/android/' ) ) return await handleAndroid( ANDROID, req, res, url, { send, readBody, local: LOCAL_HOST } );
 			if ( p === '/api/sculta' || p.startsWith( '/api/sculta/' ) ) return await handleSculta( SCULTA, req, res, url, { send, readBody, local: LOCAL_HOST } );
 			if ( p === '/api/skills' ) return send( res, 200, { skills: listSkills().map( ( { file, ...k } ) => k ) } );
 			if ( p.startsWith( '/api/skills/' ) ) {

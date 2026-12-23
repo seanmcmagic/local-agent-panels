@@ -72,6 +72,24 @@ export async function testSculta() {
 		syncSculta( true, { tools, agent, vp, settings: () => ( {} ), grammar: true } );
 		need( !! tools.find( ( t ) => t.name === 'make_prop' ).parameters.properties.brief && tools.filter( ( t ) => t.name === 'make_prop' ).length === 1, 'brief is not offered when grammars work' );
 
+		// 5. A loose piece of the finished model is reported with the answer, so the model can fix its program at once.
+		const pot = new THREE.Mesh( new THREE.BoxGeometry( 0.1, 0.1, 0.1 ) ), knob = new THREE.Mesh( new THREE.BoxGeometry( 0.02, 0.02, 0.02 ) ); pot.name = 'pot'; knob.name = 'knob'; knob.position.y = 0.065;
+		const two = new THREE.Scene(); two.add( pot, knob );
+		let s2 = ''; for ( const c of new Uint8Array( await new GLTFExporter().parseAsync( two, { binary: true } ) ) ) s2 += String.fromCharCode( c );
+		answer = { ok: true, glb: btoa( s2 ), parts: [], warnings: [] };
+		const potOut = JSON.parse( ( await tools.find( ( t ) => t.name === 'make_prop' ).run( { name: 'Pot_1', program: 'p' } ) ).text );
+		need( /knob.*not attached: 5 mm/.test( potOut.not_attached?.[ 0 ] || '' ) && /not_attached/.test( potOut.next ), 'a loose knob is not reported: ' + JSON.stringify( potOut ) );
+
+		// 6. The switch in Settings: off takes the tool and its guide away although Sculta is there; on brings them back.
+		const stub = window.fetch;
+		window.fetch = async ( url, o ) => String( url ) === '/api/sculta' ? new Response( JSON.stringify( { available: true, version: '9.9', saved: '' } ) ) : String( url ) === '/api/skills' ? new Response( JSON.stringify( { skills: [ { name: 'kit', description: 'k' }, { name: 'sculta-props', description: 's' } ] } ) ) : stub( url, o );
+		const box = document.getElementById( 'scultaOn' ), has = () => [ tools.some( ( t ) => t.name === 'make_prop' ), window.panel.skills().some( ( k ) => k.name === 'sculta-props' ) ].join();
+		await window.panel.refreshSculta(); need( box.checked && ! box.disabled && has() === 'true,true', 'on by default: ' + has() );
+		box.checked = false; box.onchange(); await new Promise( ( r ) => setTimeout( r, 200 ) );
+		need( has() === 'false,false' && /Switched off/.test( document.getElementById( 'scultaNote' ).textContent ), 'switching off leaves the tool or guide: ' + has() );
+		need( JSON.parse( localStorage.getItem( 'threejs-panel-settings' ) || '{}' ).sculta === false || new URLSearchParams( location.search ).has( 'job' ), 'the choice is not saved' );
+		box.checked = true; box.onchange(); await new Promise( ( r ) => setTimeout( r, 200 ) ); need( has() === 'true,true', 'switching on again does not bring it back: ' + has() );
+
 	} finally { window.fetch = realFetch; syncSculta( false, { tools, agent, vp } ); }
 
 	need( ! tools.some( ( t ) => t.name === 'make_prop' ), 'make_prop stays after Sculta is gone' );

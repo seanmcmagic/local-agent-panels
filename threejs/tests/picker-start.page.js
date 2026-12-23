@@ -44,6 +44,7 @@ export async function testPickerStart() {
 		await until( () => { const t = btn()?.textContent; if ( t ) labels.add( t ); return t === 'Ready'; }, 12000 );
 		out.labels = [ ...labels ];
 		out.start_request = posts.find( ( [ u ] ) => u.endsWith( '/api/model-start' ) )?.[ 1 ] || null;
+		await until( () => window.panel.settings?.profile === first.id, 4000 ); // chosen just after "Ready" is drawn
 		out.selected = window.panel.settings?.profile ?? JSON.parse( JSON.stringify( window.panel.export?.().settings || {} ) ).profile ?? null;
 		out.picker_still_open = ! pop().hidden;
 

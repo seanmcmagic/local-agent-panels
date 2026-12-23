@@ -9,17 +9,19 @@ The panels follow the design of the agent panel in Artokun's
 [comfyui-mcp](https://github.com/artokun/comfyui-mcp) (MIT): a chat column on the left, each tool call a small card,
 the app's own viewport on the right.
 
-**v0.2.2.** v0.1.0 was the first public release and v0.1.1 added a [Windows desktop app](#desktop-app-windows) for
+**v0.3.0.** v0.1.0 was the first public release and v0.1.1 added a [Windows desktop app](#desktop-app-windows) for
 the three.js panel. v0.2.0 adds a first-run setup in every panel, Critique, Share this build and new tools in all four
 panels. v0.2.1 is a three.js panel release: a Plan card, checks that catch floating, sunk, wrong-sized and flickering
 objects, ready-made building blocks, a layout map and saved chats. v0.2.2 moves the three.js panel to three.js r188
 and adds an asset library (models, characters, animation, sounds), ready-made sounds and particles, optional props
-with Sculta and an experimental WebGPU renderer ([CHANGELOG.md](CHANGELOG.md)). Young software, tested on one Windows 11 machine. Read
+with Sculta and an experimental WebGPU renderer.
+v0.3.0 adds ready-made magic effects, finished-game helpers, better gamepad support, a 3D print mode, optional Android
+apps, and pictures in the message box of all four panels ([CHANGELOG.md](CHANGELOG.md)). Young software, tested on one Windows 11 machine. Read
 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) before you rely on it.
 
 | Panel | Folder | App | Status |
 |---|---|---|---|
-| three.js Local Agent Panel | [`threejs/`](threejs) | a local web page, three.js r187 | Works; easiest to try (Node 22+, no build step) |
+| three.js Local Agent Panel | [`threejs/`](threejs) | a local web page, three.js r188 | Works; easiest to try (Node 22+, no build step) |
 | three.js desktop app | [`threejs-desktop/`](threejs-desktop) | Windows app (Electron), same panel | New in 0.1.1; installer or portable exe, unsigned |
 | Blender Local MCP Panel | [`blender/addon_local/`](blender/addon_local) | Blender 5.3 | Works; 9 tested guides |
 | Unity Local MCP Panel | [`unity/`](unity) | Unity 6000.7.1f1 LTS (also 6000.6.8f1) | Works |
@@ -35,6 +37,12 @@ with Sculta and an experimental WebGPU renderer ([CHANGELOG.md](CHANGELOG.md)). 
 three.js panel by Qwen4-35B-A3B on one RTX 5080 (16 GB): 12 tool rounds, 22 tool calls, no errors, 27 s from
 pressing send to done. The clip adds a few seconds of typing at the start and a slow orbit at the end. Click it for
 the mp4.*
+
+![A small wizard calls down lightning in a dark arena, played inside the three.js panel](threejs/shots/release-demos/wizard_lightning.jpg)
+
+*A wizard arena written by the same kind of local model (Qwen4-35B-A3B) in the three.js panel. The game, the wizard and
+the arena are the model's own code; the lightning is one of the ready-made effects from
+[00GameDevs](threejs/vendor/vfx00/NOTICE.md) (MIT) that v0.3.0 includes.*
 
 ## Why local
 
@@ -90,8 +98,8 @@ Rather have an app than a browser tab? [`threejs-desktop/`](threejs-desktop) is 
 window, with its server built in, so you don't need Node installed.
 
 1. From the [Releases page](https://github.com/seanmcmagic/local-agent-panels/releases), download
-   `threejs-local-agent-panel-0.2.2-setup.exe` (an installer, recommended) or
-   `threejs-local-agent-panel-0.2.2-portable.exe` (a single file you don't install; it unpacks itself on every
+   `threejs-local-agent-panel-0.3.0-setup.exe` (an installer, recommended) or
+   `threejs-local-agent-panel-0.3.0-portable.exe` (a single file you don't install; it unpacks itself on every
    launch, so it takes about 20 seconds to open).
 2. **The exes are not code-signed, so Windows SmartScreen will warn you** ("Windows protected your PC"). Click
    **More info**, then **Run anyway**. The release notes list each file's SHA-256 if you want to check your download.
@@ -133,7 +141,7 @@ scene to Anthropic, so the panels show a consent card first.
 
 - [Artokun](https://github.com/artokun) for [comfyui-mcp](https://github.com/artokun/comfyui-mcp), whose agent panel
   these follow, and with whom the ComfyUI panel is co-built.
-- [three.js](https://threejs.org) r187 by mrdoob and contributors (MIT), vendored with its docs.
+- [three.js](https://threejs.org) r188 by mrdoob and contributors (MIT), vendored with its docs.
 - [PrimeIcons](https://github.com/primefaces/primeicons) (MIT), the icon font shared with the ComfyUI panel.
 - [Electron](https://www.electronjs.org/) (MIT, with Chromium's licences in `LICENSES.chromium.html`) and
   [electron-builder](https://www.electron.build/) (MIT), for the desktop app.

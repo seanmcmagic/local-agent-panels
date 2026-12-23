@@ -7,6 +7,8 @@ and Unreal will port them in that order. Nothing app-specific goes here.
 |---|---|
 | `compact.mjs` | context presets, the working budget, the 75% trigger, the compacted history, the plain-words notice (JS, no dependencies) |
 | `prompts.json` | every sentence the model or user sees from this, so Python and C# panels say exactly the same |
+| `attachments.py` | pictures attached to a prompt for the Python panels (Blender, Unreal): the tray, the limits (4 per message, 20 MB, shrunk to 1024 px), the OpenAI `image_url` parts marked as reference, the "this model does not take pictures" sentence. Same rules as `threejs/js/attachments.js` and Unity's `Attachments.cs`; keep the three in step |
+| `clipboard-image.ps1` | the clipboard's picture to a PNG file, a picture file onto the clipboard, and shrink. Editor UI toolkits read only text from the clipboard, so Blender, Unity and Unreal run this with Windows PowerShell (Windows only; elsewhere the attach button, drop and a pasted path still work). Test: `python attachments_test.py --clipboard` |
 
 **Read `LESSONS.md` first:** what broke in long local-model builds and what fixed it (cut-off replies, error loops, an
 unticked progress note, the game covering the panel, GPU spill).

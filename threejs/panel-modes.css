@@ -68,6 +68,7 @@
   background: rgba(24,24,27,.82); border: 1px solid var(--line); backdrop-filter: blur(6px); }
 .view-tabs button { border: 0; background: transparent; color: var(--muted); padding: 4px 10px; border-radius: 6px; cursor: pointer;
   font-size: var(--label); font-weight: 550; display: inline-flex; gap: 6px; align-items: center; }
+.view-tabs button[hidden] { display: none; }
 .view-tabs button.on { background: var(--hover); color: var(--ink); }
 .view-tabs button .pi { font-size: var(--caption); }
 
@@ -190,6 +191,12 @@
 .attach-x .pi { font-size: 10px; }
 .attach-note { padding: 6px 12px 0; font-size: var(--caption); color: var(--warn); }
 .composer.dropping { border-color: var(--accent); border-style: dashed; }
+.pic-copy { position: relative; display: inline-flex; flex: none; }
+.pic-copy-btn { position: absolute; left: 50%; bottom: 3px; transform: translateX(-50%); height: 18px; padding: 0 6px; font: inherit; font-size: 10px; white-space: nowrap; border: 1px solid var(--line); border-radius: 6px; background: rgba(24,24,27,.85); color: var(--ink); cursor: pointer; opacity: 0; transition: opacity .12s; }
+.pic-copy:hover .pic-copy-btn, .pic-copy-btn:focus-visible, .pic-copy-btn.done, .pic-copy-btn.failed { opacity: 1; }
+.pic-copy-btn.done { color: var(--ok, #65c5a2); } .pic-copy-btn.failed { color: var(--warn); }
+.attached-pic { width: 56px; height: 56px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); display: block; }
+.bubble.attached { flex-wrap: wrap; justify-content: flex-end; }
 .bubble.attached { align-self: flex-end; display: flex; gap: 6px; align-items: center; font-size: var(--caption); color: var(--muted); padding: 0 4px; background: transparent; }
 
 /* Plan card (stays in view above the chat) and the stage groups in the chat. Shape of the ComfyUI panel's plan tray. */

@@ -27,11 +27,12 @@ import blf
 import bpy
 import gpu
 from bpy.app.handlers import persistent
-from bpy.props import BoolProperty, EnumProperty, StringProperty
+from bpy.props import BoolProperty, CollectionProperty, EnumProperty, StringProperty
 from bpy.types import AddonPreferences, Operator, Panel
 from gpu_extras.batch import batch_for_shader
 
 from . import agent
+from . import agent_core as core
 from .agent import LOG, STATE
 
 TEXT_NAME = ".mcp_chat"
@@ -86,7 +87,6 @@ def model_label():
         ver = ".".join(w for w in parts[1:] if w.isdigit())
         return ("Claude " + parts[0].capitalize() + (" " + ver if ver else "")).strip()
     if STATE.get("demo"):
-        from . import agent_core as core
         return core.t("demo_label") or "Demo"
     return agent.short_model(STATE["model"])
 
@@ -154,6 +154,106 @@ def load_textures():
 
 def texture(name):
     return TEX.get(name)
+
+
+# ---- pictures attached to a prompt (shared/agent-core/attachments.py): thumbnails in the composer and the chat
+PIC = {}    # path -> (GPUTexture, w, h), or None when the file could not be read
+
+
+def picture_paths():
+    out = [a["path"] for a in (agent.TRAY.items if agent.TRAY else [])]
+    for entry in LOG[-80:]:
+        if entry[0] == "pics":
+            out += entry[1].split("\n")
+    return out
+
+
+def load_pictures():
+    """Small GPU textures for the attached pictures. Like load_textures, this must run outside drawing."""
+    for path in picture_paths():
+        if path in PIC:
+            continue
+        PIC[path] = None
+        try:
+            img = bpy.data.images.load(path, check_existing=False)
+        except Exception:
+            continue
+        try:
+            w, h = img.size
+            if not w or not h:
+                continue
+            k = 128 / max(w, h)
+            if k < 1:
+                img.scale(max(1, round(w * k)), max(1, round(h * k)))
+                w, h = img.size
+            px = [0.0] * (w * h * 4)
+            img.pixels.foreach_get(px)
+            for i in range(0, len(px), 4):
+                a = px[i + 3]
+                px[i] *= a
+                px[i + 1] *= a
+                px[i + 2] *= a
+            PIC[path] = (gpu.types.GPUTexture((w, h), format="RGBA16F",
+                                              data=gpu.types.Buffer("FLOAT", w * h * 4, px)), w, h)
+        except Exception as e:
+            print("mcp chat: picture:", e)
+        finally:
+            bpy.data.images.remove(img)
+    for path in [p for p in PIC if p not in picture_paths()][:-40]:   # keep the cache small
+        del PIC[path]
+
+
+def picture(path, x, y, size):
+    """A square thumbnail, centre-cropped. A grey card stands in while it loads or when it cannot be read."""
+    got = PIC.get(path)
+    if not got:
+        card(x, y, x + size, y + size, 4, HOVER, LINE)
+        return
+    tex, w, h = got
+    u, v = (min(1.0, h / w) / 2, min(1.0, w / h) / 2)
+    sh = _shader("IMAGE")
+    b = batch_for_shader(sh, "TRIS", {
+        "pos": [(x, y), (x + size, y), (x + size, y + size), (x, y), (x + size, y + size), (x, y + size)],
+        "texCoord": [(.5 - u, .5 - v), (.5 + u, .5 - v), (.5 + u, .5 + v), (.5 - u, .5 - v), (.5 + u, .5 + v),
+                     (.5 - u, .5 + v)]})
+    gpu.state.blend_set("ALPHA_PREMULT")
+    sh.bind()
+    sh.uniform_sampler("image", tex)
+    b.draw(sh)
+    gpu.state.blend_set("ALPHA")
+
+
+def paste_pictures(ctx):
+    """Ctrl+V: True when the clipboard held a picture, copied picture files or a picture's path (it is attached
+    and the key is used up); False lets Blender paste text as usual."""
+    att, tray = core.attachments, agent.TRAY
+    if not att or tray is None:
+        return False
+    if att.clipboard_kind():
+        tray.paste()
+        return True
+    paths = att.paths_in_text(ctx.window_manager.clipboard)
+    if paths:
+        tray.add(paths)
+        return True
+    return False
+
+
+def paths_from_draft():
+    """A picture's path left in the message box (dropped on the column, or pasted as text) becomes an attachment."""
+    att, tray = core.attachments, agent.TRAY
+    txt = bpy.data.texts.get(TEXT_NAME)
+    if not att or tray is None or txt is None:
+        return
+    draft = txt.as_string()
+    if draft == UI.get("draft_seen"):
+        return
+    UI["draft_seen"] = draft
+    paths = att.paths_in_text(draft)
+    if paths:
+        tray.add(paths)
+        keep = [l for l in draft.split("\n") if not att.paths_in_text(l)]
+        set_draft("\n".join(keep))
 
 
 def icon(name, x, y, size):
@@ -277,10 +377,17 @@ def _draw(ctx):
     dlines = wrap(draft, f_base, inner_w) if draft else [""]
     dlines = dlines[-8:]
     lh = 19 * s
-    comp_h = 12 * s + len(dlines) * lh + 8 * s + 38 * s
+    tray = agent.TRAY
+    pics = tray.items if tray else []
+    if tray and tray.note != UI.get("note_seen"):
+        UI["note_seen"], UI["note_t"] = tray.note, time.time()
+    note = tray.note if tray and tray.note and time.time() - UI.get("note_t", 0) < 8 else ""
+    nlines = wrap(note, f_cap, inner_w)[:2] if note else []
+    extra = (34 * s if pics else 0) + len(nlines) * 15 * s + (4 * s if nlines else 0)
+    comp_h = 12 * s + len(dlines) * lh + 8 * s + 38 * s + extra
     cx0, cy0, cx1, cy1 = P - 2 * s, 12 * s, W - P + 2 * s, 12 * s + comp_h
     card(cx0, cy0, cx1, cy1, 12 * s, SURF, FOCUS if draft else BORDER)
-    ty = cy1 - 12 * s - f_base
+    ty = cy1 - 12 * s - f_base - extra
     if draft:
         for i, line in enumerate(dlines):
             text(cx0 + 13 * s, ty - i * lh, line, f_base, TEXT)
@@ -293,6 +400,22 @@ def _draw(ctx):
     else:
         text(cx0 + 13 * s, ty, "Ask the local model…", f_base, MUTED)
     hit(cx0, cy0 + 38 * s, cx1, cy1, "focus")
+    # attached pictures: a chip each (thumbnail, name, remove), then the last problem in plain words
+    if pics:
+        gap = 6 * s
+        cw = min(150 * s, (cx1 - cx0 - 22 * s - gap * (len(pics) - 1)) / len(pics))
+        px0, py0 = cx0 + 11 * s, cy1 - 8 * s - 28 * s
+        for i, a in enumerate(pics):
+            card(px0, py0, px0 + cw, py0 + 28 * s, 8 * s, HOVER, LINE)
+            picture(a["path"], px0 + 3 * s, py0 + 3 * s, 22 * s)
+            room = cw - 29 * s - 20 * s
+            if room > 24 * s:
+                text(px0 + 29 * s, py0 + 9 * s, ellipsize(a["name"], f_cap, room), f_cap, TEXT2)
+            text(px0 + cw - 15 * s, py0 + 8 * s, "\u00d7", 13 * s, MUTED)
+            hit(px0 + cw - 20 * s, py0, px0 + cw, py0 + 28 * s, "rm_pic", i)
+            px0 += cw + gap
+    for i, l in enumerate(nlines):
+        text(cx0 + 13 * s, cy1 - 8 * s - (34 * s if pics else 0) - 12 * s - i * 15 * s, l, f_cap, WARN)
     # bottom row inside the composer
     by = cy0 + 9 * s
     x = cx0 + 9 * s
@@ -331,6 +454,10 @@ def _draw(ctx):
         icon("i-" + name, qx + 5 * s, by + 6 * s, 18 * s)
         if not STATE["busy"]:
             hit(qx, by, qx + 28 * s, by + 30 * s, "quick", prompt)
+    if tray is not None:    # attach a picture (also: Ctrl+V, a dropped file, a pasted path)
+        qx -= 28 * s
+        icon("i-plus-circle", qx + 5 * s, by + 6 * s, 18 * s)
+        hit(qx, by, qx + 28 * s, by + 30 * s, "attach")
 
     # ---- 3. transcript between header and composer, scrolls, newest at the bottom
     top, bottom = hy - 10 * s, cy1 + 10 * s
@@ -366,7 +493,6 @@ def _draw(ctx):
 def layout_setup(W, s, P):
     """The first-run "Connect a model" screen (shared/agent-core/providers.json + prompts.json firstrun_*), drawn
     in the empty chat when no model answers. Same steps and words as the three.js, Unity and Unreal panels."""
-    from . import agent_core as core
     fr = core.first_run
     prov = fr.providers() if fr else {"apps": [], "tiers": []}
     t = core.t
@@ -484,7 +610,6 @@ def layout_transcript(W, s, P):
         items.append(item)
     g = STATE.get("gpu_lock") or {}
     if g.get("held"):
-        from . import agent_core as core
         glines = wrap(core.t("gpu_wait", holder=g.get("holder") or "?", since=g.get("since") or "?"), 12 * s, W - 2 * P - 20 * s)
 
         def gpu_wait(y, cb, ct, glines=glines):
@@ -533,7 +658,6 @@ def share_item(W, s, P):
 def critique_item(W, s, P):
     """'Critique' under a finished run: a friendly review by the panel's local model (agent.critique_last), its three
     parts, and 'Add to proposed lessons' for the guide idea. Same words as the other panels (prompts.json critique_*)."""
-    from . import agent_core as core
     runs = STATE.get("runs") or []
     if STATE["busy"] or not LOG or not runs or not runs[-1].get("ok") or STATE.get("demo") or core.critique is None:
         return None
@@ -600,7 +724,6 @@ def _layout_transcript(W, s, P):
         return layout_setup(W, s, P)
     if (not LOG and not STATE.get("demo") and prefs().backend == "LOCAL" and not STATE.get("setup")
             and (STATE["online"] is None or STATE.get("detecting")) and not STATE.get("setup_retry")):
-        from . import agent_core as core
         look = core.t("firstrun_looking") or "Looking for a model…"
 
         def looking(y, cb, ct):
@@ -671,7 +794,30 @@ def _layout_transcript(W, s, P):
                      ERR if err else TEXT2)
                 if not err:
                     icon("check", x1 - 26 * s, y0 + 8 * s, 16 * s)
+                if tool == "look" and not err and core.attachments:   # copy the picture the model was shown
+                    done = UI["copied"][0] == ("look", idx) and time.time() < UI["copied"][1]
+                    lab = "Copied" if done else "Copy picture"
+                    lx = x1 - 34 * s - tw(lab, 11 * s)
+                    text(lx, y0 + 12 * s, lab, 11 * s, ACCENT)
+                    if visible(y0, y1, cb, ct):
+                        hit(lx - 6 * s, max(y0, cb), x1 - 30 * s, min(y1, ct), "copy_pic", (("look", idx), agent.look_path()))
             items.append((36 * s, tl))
+        elif kind == "pics":
+            paths = body.split("\n")
+
+            def pc(y, cb, ct, paths=paths, idx=idx):
+                size, x = 64 * s, W - P
+                for j, path in reversed(list(enumerate(paths))):
+                    x -= size
+                    card(x - 1, y + 21 * s, x + size + 1, y + 23 * s + size, 6 * s, LINE)
+                    picture(path, x, y + 22 * s, size)
+                    done = UI["copied"][0] == ("pic", idx, j) and time.time() < UI["copied"][1]
+                    lab = "Copied" if done else "Copy"
+                    text(x + (size - tw(lab, 11 * s)) / 2, y + 6 * s, lab, 11 * s, ACCENT if done else MUTED)
+                    if visible(y, y + size + 22 * s, cb, ct) and core.attachments:
+                        hit(x, max(y, cb), x + size, min(y + size + 22 * s, ct), "copy_pic", (("pic", idx, j), path))
+                    x -= 8 * s
+            items.append((64 * s + 28 * s, pc))
         elif kind == "file":
             name = os.path.basename(body)
             folder = os.path.dirname(body)
@@ -849,6 +995,17 @@ def do_action(action, arg):
             set_draft("")
     elif action == "stop":
         STATE["stop"] = True
+    elif action == "attach":
+        bpy.ops.mcp_local.attach_file("INVOKE_DEFAULT")
+    elif action == "rm_pic":
+        agent.TRAY.remove(arg)
+    elif action == "copy_pic":
+        key, path = arg
+        ok, msg = core.attachments.copy_picture(path)
+        if ok:
+            UI["copied"] = (key, time.time() + 1.5)
+        else:
+            agent.log("info", msg)
     elif action == "quick":
         agent.send(arg)
     elif action == "fill":
@@ -939,7 +1096,7 @@ class MCP_OT_chat_event(Operator):
     bl_idname = "mcp_local.chat_event"
     bl_label = "MCP chat input"
     bl_options = {"INTERNAL"}
-    kind: EnumProperty(items=[(k, k, "") for k in ("CLICK", "WHEEL_UP", "WHEEL_DOWN", "ENTER")])
+    kind: EnumProperty(items=[(k, k, "") for k in ("CLICK", "WHEEL_UP", "WHEEL_DOWN", "ENTER", "PASTE")])
 
     @classmethod
     def poll(cls, ctx):
@@ -955,8 +1112,56 @@ class MCP_OT_chat_event(Operator):
             UI["scroll"] = max(0.0, UI["scroll"] - 60 * s)
         elif self.kind == "ENTER":
             do_action("send", None)
+        elif self.kind == "PASTE" and not paste_pictures(ctx):
+            return {"PASS_THROUGH"}     # no picture on the clipboard: Blender pastes the text
         ctx.area.tag_redraw()
         return {"FINISHED"}
+
+
+class MCP_OT_attach_file(Operator):
+    """Attach a picture to the next message (reference for the model)"""
+    bl_idname = "mcp_local.attach_file"
+    bl_label = "Attach picture"
+    bl_options = {"INTERNAL"}
+    filepath: StringProperty(subtype="FILE_PATH", options={"SKIP_SAVE"})
+    directory: StringProperty(subtype="DIR_PATH", options={"SKIP_SAVE"})
+    files: CollectionProperty(type=bpy.types.OperatorFileListElement, options={"SKIP_SAVE"})
+    filter_image: BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
+    filter_folder: BoolProperty(default=True, options={"HIDDEN", "SKIP_SAVE"})
+
+    def paths(self):
+        names = [f.name for f in self.files if f.name]
+        if names and self.directory:
+            return [os.path.join(self.directory, n) for n in names]
+        return [self.filepath] if self.filepath else []
+
+    def invoke(self, ctx, event):
+        if self.paths():                    # a file dropped on the column (MCP_FH_pictures)
+            return self.execute(ctx)
+        ctx.window_manager.fileselect_add(self)
+        return {"RUNNING_MODAL"}
+
+    def execute(self, ctx):
+        if agent.TRAY is None:
+            return {"CANCELLED"}
+        agent.TRAY.add(self.paths())
+        for win in ctx.window_manager.windows:
+            a = chat_area(win.screen)
+            if a:
+                a.tag_redraw()
+        return {"FINISHED"}
+
+
+class MCP_FH_pictures(getattr(bpy.types, "FileHandler", object)):
+    """Picture files dropped on the chat column are attached to the next message"""
+    bl_idname = "MCP_FH_pictures"
+    bl_label = "Attach picture to the MCP chat"
+    bl_import_operator = "mcp_local.attach_file"
+    bl_file_extensions = ".png;.jpg;.jpeg;.webp;.gif;.bmp"
+
+    @classmethod
+    def poll_drop(cls, ctx):
+        return bool(ctx.area and ctx.area.type == "TEXT_EDITOR" and is_chat_space(ctx.space_data))
 
 
 class MCP_OT_open_chat(Operator):
@@ -996,7 +1201,6 @@ class MCP_OT_pick_model(Operator):
     model_id: StringProperty()
 
     def execute(self, ctx):
-        from . import agent_core as core
         m = next((x for x in core.profiles().get("models") or [] if x.get("id") == self.model_id), None)
         if not m:
             return {"CANCELLED"}
@@ -1028,7 +1232,6 @@ class MCP_PT_settings(Panel):
             if not backends.claude_available():
                 col.label(text="Claude Code isn't installed", icon="ERROR")
         else:
-            from . import agent_core as core
             models = core.profiles().get("models") or []
             probe_ports([m.get("port") for m in models])
             # Measured on the test PC: elsewhere only the ones running here are worth listing.
@@ -1051,7 +1254,6 @@ class MCP_PT_settings(Panel):
             col.prop(p, "server", text="Server")
             col.prop(p, "thinking")
             col.prop(p, "context_preset", text="Context")
-            from . import agent_core as core
             core.profiles()
             b = core.context_budget(p.context_preset, STATE["n_ctx"])
             col.label(text=f"Working context: {b // 1024}K tokens, compacts at 75%" if b else
@@ -1181,6 +1383,11 @@ def watch():
         except Exception as e:
             print("mcp chat: icons:", e)
     try:
+        paths_from_draft()
+        load_pictures()
+    except Exception as e:
+        print("mcp chat: pictures:", e)
+    try:
         p = prefs()
     except KeyError:
         return 0.15
@@ -1202,7 +1409,6 @@ def watch():
             STATE["checked"] = time.time()
             agent.check_online()
     # "Waiting for the GPU" (shared/agent-core first_run.gpu_lock): a small file read every 5 s
-    from . import agent_core as core
     if core.first_run and time.time() - UI.get("gpu_checked", 0) > 5:
         UI["gpu_checked"] = time.time()
         try:
@@ -1246,7 +1452,8 @@ def menu_entry(self, ctx):
 
 
 KEYMAPS = []
-CLASSES = (MCP_Prefs, MCP_OT_chat_event, MCP_OT_open_chat, MCP_OT_pick_model, MCP_PT_settings)
+CLASSES = (MCP_Prefs, MCP_OT_chat_event, MCP_OT_attach_file, MCP_OT_open_chat, MCP_OT_pick_model, MCP_PT_settings) \
+    + ((MCP_FH_pictures,) if hasattr(bpy.types, "FileHandler") else ())
 
 
 def register():
@@ -1258,7 +1465,7 @@ def register():
         km = kc.keymaps.new(name="Text", space_type="TEXT_EDITOR")
         for ev, kind, kw in (("LEFTMOUSE", "CLICK", {}), ("WHEELUPMOUSE", "WHEEL_UP", {}),
                              ("WHEELDOWNMOUSE", "WHEEL_DOWN", {}), ("RET", "ENTER", {}),
-                             ("NUMPAD_ENTER", "ENTER", {})):
+                             ("NUMPAD_ENTER", "ENTER", {}), ("V", "PASTE", {"ctrl": True})):
             kmi = km.keymap_items.new("mcp_local.chat_event", ev, "PRESS", **kw)
             kmi.properties.kind = kind
             KEYMAPS.append((km, kmi))

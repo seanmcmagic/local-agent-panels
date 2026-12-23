@@ -294,10 +294,46 @@ namespace ClaudePanel
                     SendInput();
                     e.StopImmediatePropagation();
                 }
+                // Ctrl+V: a picture on the clipboard, picture files copied in Explorer, or a picture's path is
+                // attached; anything else is left to the text field.
+                else if (e.keyCode == KeyCode.V && (e.ctrlKey || e.commandKey) && PastePictures())
+                {
+                    e.StopImmediatePropagation();
+#pragma warning disable CS0618
+                    e.PreventDefault();
+#pragma warning restore CS0618
+                }
+            }, TrickleDown.TrickleDown);
+            // the text field's own paste arrives as a command: swallow it when the key press attached a picture
+            _input.RegisterCallback<ExecuteCommandEvent>(e =>
+            {
+                if (e.commandName == "Paste" && Time.realtimeSinceStartup - _pastedAt < 0.5f) e.StopImmediatePropagation();
             }, TrickleDown.TrickleDown);
             _input.RegisterCallback<FocusInEvent>(_ => SetBorder(_composer, Blue));
             _input.RegisterCallback<FocusOutEvent>(_ => SetBorder(_composer, ComposerLine));
+            // attached pictures: a chip each (thumbnail, name, remove), then the last problem in plain words
+            _tray = Row();
+            _tray.style.flexWrap = Wrap.Wrap;
+            _tray.style.paddingLeft = 8; _tray.style.paddingRight = 8; _tray.style.paddingTop = 8;
+            _tray.style.display = DisplayStyle.None;
+            _trayNote = new Label("") { style = { color = Warn, fontSize = 11, whiteSpace = WhiteSpace.Normal, paddingLeft = 12, paddingRight = 12, paddingTop = 6, display = DisplayStyle.None } };
+            _composer.Add(_tray);
+            _composer.Add(_trayNote);
             _composer.Add(_input);
+            // drop picture files (from Explorer or the Project window) anywhere on the panel
+            root.RegisterCallback<DragUpdatedEvent>(e =>
+            {
+                if (DroppedPictures().Count > 0) DragAndDrop.visualMode = DragAndDropVisualMode.Copy;
+            });
+            root.RegisterCallback<DragPerformEvent>(e =>
+            {
+                var pics = DroppedPictures();
+                if (pics.Count == 0) return;
+                DragAndDrop.AcceptDrag();
+                Attachments.Add(pics);
+                DrawTray();
+                _input.Focus();
+            });
 
             var bar = Row();
             bar.style.paddingLeft = 7; bar.style.paddingRight = 7; bar.style.paddingTop = 4; bar.style.paddingBottom = 7;
@@ -328,6 +364,7 @@ namespace ClaudePanel
             bar.Add(chip);
 
             bar.Add(new VisualElement { style = { flexGrow = 1, minWidth = 4 } });
+            bar.Add(IconButton(PiPlusCircle, "Attach a picture (or drop it here, or paste with Ctrl+V)", PickPictures));
             foreach (var (icon, tip, prompt) in BarActions)
                 bar.Add(IconButton(icon, tip, () => Send(prompt)));
 
@@ -486,6 +523,110 @@ namespace ClaudePanel
             p.Stroke();
         }
 
+        // ------------------------------------------------------------------ attached pictures (Attachments.cs)
+        VisualElement _tray;
+        Label _trayNote;
+        float _pastedAt = -10f;
+        static readonly Dictionary<string, Texture2D> Thumbs = new Dictionary<string, Texture2D>();
+
+        static List<string> DroppedPictures() =>
+            (DragAndDrop.paths ?? new string[0]).Where(Attachments.IsImage).Select(System.IO.Path.GetFullPath).ToList();
+
+        void PickPictures()
+        {
+            var path = EditorUtility.OpenFilePanelWithFilters("Attach a picture", "", new[] { "Pictures", "png,jpg,jpeg,webp,gif,bmp" });
+            if (string.IsNullOrEmpty(path)) return;
+            Attachments.Add(new[] { path });
+            DrawTray();
+            _input.Focus();
+        }
+
+        /// <summary>True when Ctrl+V attached something (or said why it could not), so the text paste is skipped.</summary>
+        bool PastePictures()
+        {
+            var took = false;
+            if (Attachments.ClipboardKind().Length > 0) { Attachments.Paste(); took = true; }
+            else
+            {
+                var paths = Attachments.PathsInText(GUIUtility.systemCopyBuffer);
+                if (paths.Count > 0) { Attachments.Add(paths); took = true; }
+            }
+            if (took) { _pastedAt = Time.realtimeSinceStartup; DrawTray(); }
+            return took;
+        }
+
+        /// <summary>A square thumbnail of a picture file (png and jpg; other kinds show a plain tile).</summary>
+        static VisualElement Thumb(string path, float size, float radius)
+        {
+            if (!Thumbs.TryGetValue(path, out var tex) || tex == null)
+            {
+                tex = null;
+                try
+                {
+                    var t = new Texture2D(2, 2, TextureFormat.RGBA32, false) { hideFlags = HideFlags.HideAndDontSave };
+                    if (ImageConversion.LoadImage(t, System.IO.File.ReadAllBytes(path))) tex = t; else DestroyImmediate(t);
+                }
+                catch { /* unreadable: plain tile */ }
+                Thumbs[path] = tex;
+            }
+            var v = new Image { image = tex, scaleMode = ScaleMode.ScaleAndCrop };
+            v.style.width = v.style.height = size;
+            v.style.flexShrink = 0;
+            v.style.backgroundColor = Hover;
+            v.style.overflow = Overflow.Hidden;
+            Round(v, radius);
+            return v;
+        }
+
+        void DrawTray()
+        {
+            if (_tray == null) return;
+            _tray.Clear();
+            var items = Attachments.Tray;
+            _tray.style.display = items.Count > 0 ? DisplayStyle.Flex : DisplayStyle.None;
+            for (var i = 0; i < items.Count; i++)
+            {
+                var at = i;
+                var chip = Row();
+                chip.tooltip = items[i].Name + " (picture)";
+                Card(chip, Hover, Line, 8);
+                chip.style.height = 30; chip.style.marginRight = 6; chip.style.marginBottom = 4;
+                chip.style.paddingLeft = 4; chip.style.paddingRight = 2; chip.style.paddingTop = chip.style.paddingBottom = 0;
+                chip.style.maxWidth = 170;
+                chip.Add(Thumb(items[i].Path, 22, 4));
+                chip.Add(new Label(items[i].Name) { style = { color = Text2, fontSize = 11, marginLeft = 6, flexShrink = 1, overflow = Overflow.Hidden, textOverflow = TextOverflow.Ellipsis, whiteSpace = WhiteSpace.NoWrap } });
+                var x = new Button(() => { Attachments.Remove(at); DrawTray(); }) { text = "\u00d7", tooltip = "Remove " + items[i].Name };
+                Plain(x);
+                x.style.width = 20; x.style.height = 20; x.style.marginLeft = 2; x.style.color = Muted; x.style.fontSize = 14;
+                x.style.unityTextAlign = TextAnchor.MiddleCenter;
+                Round(x, 5);
+                Hoverable(x, null, Color.clear);
+                chip.Add(x);
+                _tray.Add(chip);
+            }
+            _trayNote.text = Attachments.Note ?? "";
+            _trayNote.style.display = string.IsNullOrEmpty(Attachments.Note) ? DisplayStyle.None : DisplayStyle.Flex;
+        }
+
+        /// <summary>A small text button that copies a picture file to the clipboard and says so.</summary>
+        static Button CopyButton(string label, System.Func<string> path)
+        {
+            Button b = null;
+            b = new Button(() =>
+            {
+                var (ok, said) = Attachments.CopyPicture(path());
+                b.text = ok ? "Copied" : "Not copied";
+                b.tooltip = said;
+                b.schedule.Execute(() => b.text = label).StartingIn(1600);
+            }) { text = label, tooltip = "Copy this picture to the clipboard" };
+            Plain(b);
+            b.style.color = AccentInk; b.style.fontSize = 11; b.style.height = 20;
+            b.style.paddingLeft = 6; b.style.paddingRight = 6; b.style.marginLeft = 6;
+            Round(b, 5);
+            Hoverable(b, null, Color.clear);
+            return b;
+        }
+
         void SendInput()
         {
             var t = _input.value;
@@ -502,6 +643,7 @@ namespace ClaudePanel
         void Refresh()
         {
             if (_chat == null) return;
+            DrawTray();
             var on = LocalAgent.Online;
             _pill.text = on == true ? "connected" : on == false ? "offline" : "connecting…";
             _pillBox.tooltip = _pill.text;
@@ -591,6 +733,8 @@ namespace ClaudePanel
                     {
                         style = { color = err ? Bad : info ? Muted : Text2, fontSize = 12, whiteSpace = WhiteSpace.Normal, flexShrink = 1, flexGrow = 1 },
                     });
+                    if (e.Kind == "tool" && e.Tool == "look")   // copy the picture the model was shown (the newest look)
+                        card.Add(CopyButton("Copy picture", () => LocalAgent.LastLookPath));
                     if (e.Kind == "tool")
                     {
                         var ok = Pi(PiCheck, 11, Good);
@@ -598,6 +742,26 @@ namespace ClaudePanel
                         card.Add(ok);
                     }
                     return card;
+                }
+                case "pics":
+                {
+                    // The pictures sent with the message above: thumbnails on the right, each with Copy.
+                    var row = Row();
+                    row.style.justifyContent = Justify.FlexEnd; row.style.flexWrap = Wrap.Wrap; row.style.marginBottom = 6;
+                    foreach (var path in e.Text.Split('\n'))
+                    {
+                        var p = path;
+                        var cell = new VisualElement { style = { alignItems = Align.Center, marginLeft = 8 }, tooltip = System.IO.Path.GetFileName(p) };
+                        var th = Thumb(p, 64, 6);
+                        SetBorder(th, Line);
+                        th.style.borderTopWidth = th.style.borderBottomWidth = th.style.borderLeftWidth = th.style.borderRightWidth = 1;
+                        cell.Add(th);
+                        var copy = CopyButton("Copy", () => p);
+                        copy.style.marginLeft = 0; copy.style.marginTop = 2; copy.style.color = Muted;
+                        cell.Add(copy);
+                        row.Add(cell);
+                    }
+                    return row;
                 }
                 default:
                 {

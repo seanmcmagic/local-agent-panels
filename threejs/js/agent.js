@@ -381,7 +381,9 @@ export class Agent {
 
 						out = { text: `Tool failed: ${ e.message || e }` };
 						// The same error again and again means the model is stuck: say so, then stop the loop.
-						const same = out.text === this.lastError?.text ? ++ this.lastError.n : ( this.lastError = { text: out.text, n: 1 } ).n;
+						// Several calls in one reply count once: the model has not seen the first answer yet.
+						const e0 = this.lastError?.text === out.text ? this.lastError : ( this.lastError = { text: out.text, n: 0 } ), same = e0.round === run.rounds.length ? e0.n : ++ e0.n;
+						e0.round = run.rounds.length;
 						if ( same >= 2 ) out.text += '\n' + this.say( 'same_error', { n: same } );
 						if ( same >= 6 ) { run.stuck = out.text.slice( 0, 300 ); this.stopFlag = true; }
 						this.ui.toolEnd( handle, { ok: false, text: out.text } );

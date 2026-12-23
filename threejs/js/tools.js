@@ -4,16 +4,19 @@
 // run(args) returns { text, image? }: `text` goes to the model as the tool result,
 // `image` (a data URL) is attached as a picture when the model can see images.
 
+import { RECIPES, recipeProgram, recipeList, printCheck, openingsFromAbove, printerSize, toSTL } from './cad.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import { buildStandaloneHTML } from './export.js';
 import { findHero, modeFraming } from './framing-check.js';
 import { findFlicker, fixFlicker } from './flicker-check.js';
-import { findPlacement, fixPlacement, placementHelpers } from './placement.js';
+import { findPlacement, fixPlacement, placementHelpers, looseParts, looseLine } from './placement.js';
 import { parsePlan, untick } from './plan.js';
 import { makeKit } from './kit.js';
 import { makeDeck } from './deck.js';
+import { makeVfx, vfxHint } from './vfx.js';
+import { makeStarter, attachStarter } from './starter.js';
 import { zzfx, ZZFX } from '../vendor/zzfx/ZzFX.js';
 import { withHints } from './error-hints.js';
 import { checkLayout, drawLayout, zoneApi } from './layout.js';
@@ -26,6 +29,7 @@ import { makePad, makeInput } from './gamepad.js';
 import { controlsCheck } from './controls-check.js';
 import { attachAddonApi, rewriteImports } from './addons.js';
 import { createPhysics } from './physics.js';
+import { drawnFrames } from './frames.js';
 
 // Add-ons, fonts and Rapier for game scripts (js/addons.js): from the page's import map, all local, no network.
 const addonDeps = ( vp ) => ( { THREE, renderer: vp.renderer, state: vp.game, createPhysics,
@@ -33,6 +37,16 @@ const addonDeps = ( vp ) => ( { THREE, renderer: vp.renderer, state: vp.game, cr
 	fontJSON: ( f ) => fetch( 'vendor/three/fonts/' + f + '.typeface.json' ).then( ( r ) => r.json() ) } );
 
 /** Third-person games: is the hero framed? Null when the scene has no player object. Plain words for the model. */
+/** What a playtest says about the camera. One short miss passes, and then nothing may ask for a fix (a model kept tuning a camera that had passed). */
+export function cameraVerdict( checks ) {
+
+	if ( ! checks ) return undefined;
+	const failed = checks.filter( ( x ) => ! x ).length, ok = failed / checks.length <= 0.2;
+	return { ok, failed_moves: failed, of: checks.length, ...( ! failed ? {} : ok ? { note: 'Passed. One short miss while the camera turns is normal: leave the camera as it is and go on.' }
+		: { fix: 'The hero was badly framed after some moves (see camera_problems). Fix the camera script: read the third-person-camera guide.' } ) };
+
+}
+
 function cameraCheck( vp ) {
 
 	const hero = findHero( vp.scene );
@@ -355,10 +369,20 @@ function noteKinds( vp, findings ) {
 export const intendedLines = ( note ) => String( note || '' ).split( /\r?\n/ ).filter( ( l ) => /^\s*(?:[-*]\s*)?intended\b/i.test( l ) ).join( '\n' );
 
 /** Run JavaScript with the same scope run_js gives the model. */
-/** game.sfx, game.burst, game.trail (js/deck.js): attached once per scene, for scripts and for play_sound. */
+/** "This effect is ready-made", for a plan or a script that is about to build one by hand: twice per build at most, and never once a script uses game.vfx. */
+function effectsNote( vp, text ) {
+
+	if ( ( vp.game.effectNotes || 0 ) >= 2 || [ ...vp.game.scripts.values() ].some( ( c ) => /\bgame\s*\.\s*vfx\b/.test( c ) ) ) return '';
+	const note = vfxHint( text );
+	if ( note ) vp.game.effectNotes = ( vp.game.effectNotes || 0 ) + 1;
+	return note;
+
+}
+
+/** game.sfx, game.burst, game.trail (js/deck.js) and game.vfx (js/vfx.js): attached once per scene, for scripts and for play_sound. */
 export function attachDeck( vp, scriptGame = vp.gameApi ) {
 
-	if ( vp.deckScene !== vp.scene ) { vp.deck = makeDeck( THREE, vp.scene, vp.game, { zzfx, ZZFX } ); vp.deckScene = vp.scene; }
+	if ( vp.deckScene !== vp.scene ) { vp.deck = { ...makeDeck( THREE, vp.scene, vp.game, { zzfx, ZZFX } ), ...makeVfx( THREE, vp.scene, { load: ( p ) => import( '../vendor/' + p ) } ) }; vp.deckScene = vp.scene; }
 	Object.assign( vp.game, vp.deck ); // the tools' side
 	if ( scriptGame ) Object.assign( scriptGame, vp.deck ); // the `game` that run_js scripts see
 	return vp.game;
@@ -385,7 +409,7 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 				input: input.settings,
 			};
 
-		} )( makePad() ),
+		} )( ( ( p ) => { vp.game.padTick = () => p.tick( vp.game.frameNo, gameUI() ); return p; } )( makePad() ) ),
 		get mode() { return vp.game.mode; },
 		onPlay: ( f ) => { vp.game.playFns.add( f ); return () => vp.game.playFns.delete( f ); },
 		onStop: ( f ) => { vp.game.stopFns.add( f ); return () => vp.game.stopFns.delete( f ); },
@@ -411,6 +435,7 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 	if ( ! game.zone ) Object.assign( game, zoneApi( () => vp.layout?.zones ) ); // game.zone('Terrace_1'): the layout's zones (js/layout.js)
 	game.size ??= ( word ) => { const s = sizeOf( SIZES, word ); return s ? { measure: s.measure, min: s.min, max: s.max, typical: s.typical, ...( s.note ? { note: s.note } : {} ) } : null; }; // the size sheet: game.size('door')
 	if ( game.placeScene !== vp.scene ) { const place = placementHelpers( THREE, vp.scene ); Object.assign( game, place, { placeScene: vp.scene, kit: makeKit( THREE, vp.scene, place ) } ); } // game.kit.house(...): js/kit.js // game.placeOn, stack, beside, scatter (js/placement.js)
+	if ( ! game.starter ) { attachStarter( game, makeStarter( THREE, { scene: vp.scene, camera: vp.camera, renderer: vp.renderer, game } ) ); vp.game.resetStarter = () => game.starter.reset(); } // game.look('dusk'), game.shell({...}), game.hud, win, lose, running
 	attachDeck( vp, game ); // game.sfx.play('coin'), game.burst('sparks', pos), game.trail(obj)
 	const src = rewriteImports( String( code || '' ) ); // import lines from the official examples work as they are
 	try {
@@ -788,6 +813,7 @@ export function buildTools( vp, opts = {} ) {
 				}
 
 				if ( a.on_ground ) dropTo( o );
+				vp.keepPose?.( o, a );
 				return { text: JSON.stringify( { ok: true, now: describe( o, vp ) } ) };
 
 			},
@@ -828,7 +854,8 @@ export function buildTools( vp, opts = {} ) {
 				for ( const o of vp.contentRoots() ) if ( ! before.has( o ) ) vp.added?.( o );
 				if ( result !== undefined ) print( result );
 				const sum = sceneSummary( vp, 0 );
-				return { text: JSON.stringify( { ok: true, printed: printed.join( '\n' ).slice( 0, 4000 ), object_count: sum.count, saved_as: a.script || undefined, scripts: [ ...vp.game.scripts.keys() ] } ) };
+				const ready = /new THREE\./.test( a.code || '' ) ? effectsNote( vp, a.code ) : '';
+				return { text: JSON.stringify( { ok: true, ...( ready ? { ready_made: ready } : {} ), printed: printed.join( '\n' ).slice( 0, 4000 ), object_count: sum.count, saved_as: a.script || undefined, scripts: [ ...vp.game.scripts.keys() ] } ) };
 
 			},
 		},
@@ -1043,14 +1070,17 @@ export function buildTools( vp, opts = {} ) {
 					let mode = vp.game.mode;
 					if ( mode === 'auto' || ! mode ) mode = modeFromNote( vp.progress ) || 'third-person';
 					if ( mode === 'scene' ) return JSON.stringify( { ok: true, skipped: 'scene mode has no controls' } );
-					if ( ! vp.game.playing ) vp.play( true );
+					const was = vp.game.playing;
+					if ( ! was ) vp.play( true );
 					const hero = findHero( vp.scene );
 					const saved = hero && { p: hero.position.clone(), r: hero.rotation.clone() };
 					if ( document.activeElement && document.activeElement !== document.body ) document.activeElement.blur?.(); // keys must reach the game, not the chat box
 					const n0 = consoleLines.length;
-					const r = await controlsCheck( { THREE, scene: vp.scene, camera: vp.camera, hero, mode, invertY: !! vp.gameApi?.input?.invertY } );
+					const r = await controlsCheck( { THREE, scene: vp.scene, camera: vp.camera, hero, mode, invertY: !! vp.gameApi?.input?.invertY, inMenu: () => !! vp.gameApi?.pad?.().inMenu } );
 					if ( saved ) { hero.position.copy( saved.p ); hero.rotation.copy( saved.r ); }
+					if ( ! was ) vp.play( false ); // or the next playtest starts in the middle of this run, with its clock half gone
 					return JSON.stringify( { ok: r.ok, mode, passed: `${ r.passed ?? 0 }/${ r.of ?? 0 }`, actions: r.actions.map( ( x ) => `${ x.ok ? 'ok' : 'WRONG' } ${ x.action }: ${ x.observed }` ),
+						...( r.menus ? { menus: `got through ${ r.menus } menu${ r.menus > 1 ? 's' : '' } with A, like a player` } : {} ),
 						...( r.ok ? {} : { problems: r.problems, fix: 'Read the controls guide (skill "controls"): take every input from game.actions() and move with game.moveVector(camera). Then run controls again.' } ),
 						new_errors: consoleLines.slice( n0 ).filter( ( l ) => /^\[error\]/.test( l ) ).slice( - 4 ) } );
 
@@ -1077,7 +1107,7 @@ export function buildTools( vp, opts = {} ) {
 					// drop repeated HUD text to keep the result short
 					for ( let i = log.length - 1; i > 0; i -- ) if ( log[ i ].hud === log[ i - 1 ].hud ) delete log[ i ].hud;
 					const image = await tileImages( frames );
-					const camera_check = camChecks ? { ok: camChecks.filter( ( x ) => ! x ).length / camChecks.length <= 0.2, failed_moves: camChecks.filter( ( x ) => ! x ).length, of: camChecks.length, ...( camChecks.every( Boolean ) ? {} : { fix: 'The hero was badly framed after some moves (see camera_problems). Fix the camera script: read the third-person-camera guide.' } ) } : undefined;
+					const camera_check = cameraVerdict( camChecks );
 					return { text: JSON.stringify( { ok: true, playing: vp.game.playing, ...( camera_check ? { camera_check } : {} ), moves: log, all_errors: consoleLines.slice( n0 ).filter( ( l ) => /^\[error\]/.test( l ) ).slice( - 6 ), picture: 'one numbered frame per move, left to right, top to bottom' } ), image };
 
 				}
@@ -1144,6 +1174,7 @@ export function buildTools( vp, opts = {} ) {
 			run( a ) {
 
 				const old = parsePlan( vp.progress || '' ), before = old.done;
+				if ( ! vp.progress ) vp.game.effectNotes = 0; // a new build
 				vp.progress = String( a.text || '' ).slice( 0, 8000 );
 				// A stage was ticked: run the scripted checks and hand back only what is new since the last check.
 				let check = null;
@@ -1175,7 +1206,8 @@ export function buildTools( vp, opts = {} ) {
 						: { new_findings: [], open_in_all: c.all.length };
 
 				}
-				return { text: JSON.stringify( { ok: true, saved_chars: vp.progress.length, ...( check ? { stage_check: check } : {} ) } ) };
+				const ready = effectsNote( vp, vp.progress );
+				return { text: JSON.stringify( { ok: true, saved_chars: vp.progress.length, ...( ready ? { ready_made: ready } : {} ), ...( check ? { stage_check: check } : {} ) } ) };
 
 			},
 		},
@@ -1242,9 +1274,8 @@ export function buildTools( vp, opts = {} ) {
 			parameters: { type: 'object', properties: { seconds: { type: 'number', description: 'How long to measure, default 1.5.' } } },
 			async run( a ) {
 
-				const secs = Math.max( 0.3, Math.min( 5, + a.seconds || 1.5 ) ), times = [];
-				await new Promise( ( done ) => { let last = performance.now(); const t0 = last; const f = ( t ) => { times.push( t - last ); last = t; if ( t - t0 < secs * 1000 ) requestAnimationFrame( f ); else done(); }; requestAnimationFrame( f ); } );
-				times.shift(); times.sort( ( x, y ) => x - y );
+				const secs = Math.max( 0.3, Math.min( 5, + a.seconds || 1.5 ) ), times = await drawnFrames( secs * 1000 ), seen = times.length > 1;
+				times.sort( ( x, y ) => x - y );
 				const avg = times.reduce( ( n, v ) => n + v, 0 ) / Math.max( 1, times.length ), p95 = times[ Math.min( times.length - 1, Math.floor( times.length * 0.95 ) ) ] || avg;
 				const info = vp.renderer.info.render, heavy = [];
 				for ( const o of vp.contentRoots() ) {
@@ -1257,12 +1288,12 @@ export function buildTools( vp, opts = {} ) {
 
 				heavy.sort( ( x, y ) => y.triangles - x.triangles );
 				const fps = Math.round( 1000 / avg ), slow = Math.round( 1000 / p95 ), meshTotal = heavy.reduce( ( n, h ) => n + h.meshes, 0 );
-				const out = { fps, fps_slowest_5_percent: slow, frames_measured: times.length, draw_calls: info.calls, triangles: info.triangles, meshes: meshTotal, heaviest: heavy.slice( 0, 5 ) };
+				const out = { ...( seen ? { fps, fps_slowest_5_percent: slow } : { not_measured: 'The window is covered or minimised, so nothing is being drawn and the speed cannot be measured now. Do not repeat this check; judge by the counts below.' } ), frames_measured: times.length, draw_calls: info.calls, triangles: info.triangles, meshes: meshTotal, heaviest: heavy.slice( 0, 5 ) };
 				const tips = [];
 				if ( info.calls > 300 || meshTotal > 300 ) tips.push( 'Over 300 separate meshes: draw repeated things as one InstancedMesh (guide: many-things).' );
 				if ( info.triangles > 1500000 ) tips.push( 'Over 1.5 million triangles: use fewer segments on round shapes, or lighter models.' );
 				if ( heavy[ 0 ] && heavy[ 0 ].triangles > info.triangles * 0.5 && info.triangles > 300000 ) tips.push( `${ heavy[ 0 ].name } is more than half of all triangles.` );
-				if ( ! tips.length && fps < 30 ) tips.push( 'Few objects but slow: look at shadows (smaller shadow map, fewer lights that cast shadows) and post effects.' );
+				if ( seen && ! tips.length && fps < 30 ) tips.push( 'Few objects but slow: look at shadows (smaller shadow map, fewer lights that cast shadows) and post effects.' );
 				if ( tips.length ) out.tips = tips;
 				out.note = 'Measured in this panel window; a hidden or headless window draws slower than the user\'s screen.';
 				return { text: JSON.stringify( out ) };
@@ -1357,16 +1388,128 @@ export function scultaTool( vp, opts = {} ) {
 			for ( const k of root.children ) k.position.sub( new THREE.Vector3( c.x, b0.min.y, c.z ) );
 			root.updateMatrixWorld( true );
 			const box = new THREE.Box3().setFromObject( root ), size = box.getSize( new THREE.Vector3() );
+			const loose = looseParts( THREE, root ).map( ( f ) => { const l = looseLine( f, name ); return `${ l.problem }: ${ l.fix }`; } ); // before it grows in
 			vp.added?.( root );
 			const out = { ok: true, added: name, size_m: { width_x: r3( size.x ), height_y: r3( size.y ), depth_z: r3( size.z ) }, world_box: { min: vec( box.min ), max: vec( box.max ) }, parts: r.parts.map( ( p ) => p.name ), triangles: r.parts.reduce( ( n, p ) => n + ( p.tris || 0 ), 0 ) };
 			if ( r.warnings?.length ) out.warnings = r.warnings;
 			if ( r.notes ) out.sculta_notes = r.notes; // e.g. helper parts that were exported too, and how to hide them
 			if ( ! a.program ) out.program = program;
-			out.next = 'It stands on the ground at the scene origin (its own origin is the middle of its base). Place it with game.placeOn or game.beside, then look.';
+			if ( loose.length ) out.not_attached = loose; // measured on the finished model, in panel axes (y up)
+			out.next = ( loose.length ? 'A part is not attached (see not_attached): delete this group, fix the program and call make_prop again. ' : '' ) + 'It stands on the ground at the scene origin (its own origin is the middle of its base). Place it with game.placeOn or game.beside, then look.';
 			return { text: JSON.stringify( out ) };
 
 		},
 	};
+
+}
+
+/** Triangles of a part in the scene, in mm with Z up, for the print checks and the STL. */
+export function partTriangles( root ) {
+
+	root.updateMatrixWorld( true );
+	const back = root.matrixWorld.clone().invert(), m = new THREE.Matrix4(), v = new THREE.Vector3(), out = [], k = root.userData.mm_per_unit;
+	root.traverse( ( c ) => {
+
+		if ( ! c.isMesh ) return;
+		m.multiplyMatrices( back, c.matrixWorld );
+		const pos = c.geometry.attributes.position, idx = c.geometry.index, count = ( idx || pos ).count;
+		for ( let i = 0; i < count; i ++ ) { v.fromBufferAttribute( pos, idx ? idx.getX( i ) : i ).applyMatrix4( m ); out.push( v.x * k, - v.z * k, v.y * k ); }
+
+	} );
+	return out;
+
+}
+
+const SHOWN = 10; // a part is shown ten times its size (80 mm = 0.8 on the grid), so the camera and grid work as usual
+
+/**
+ * make_part (3D print mode): a real-size part from a recipe (js/cad.js) or a Sculta program in millimetres, checked for
+ * printing and saved as an STL. The same name replaces the part, so changing a size is the same call again.
+ */
+export function partTool( vp, opts = {} ) {
+
+	const bed = () => printerSize( opts.settings?.().bed );
+	return {
+		name: 'make_part',
+		icon: 'pi-box',
+		label: ( a ) => a.recipe || a.program ? `Designing the ${ human( a.name || 'part' ) }${ a.save ? ' and saving its STL' : '' }` : `Saving the ${ human( a.name || 'part' ) } as an STL`,
+		description: 'Make ONE real-size part for a 3D printer and check it. Sizes are millimetres. Pass `recipe` with `sizes` (only the ones you want to change), or `program`: a Sculta program in mm, Z up, flat side on z = 0, for anything the recipes do not cover. Calling again with the same name replaces the part. The answer has the measured size and five checks (closed, fits the printer, flat on the bed, thinnest wall, supports). `save: true` also writes the STL file; name + save alone saves the part as it is. Guide: print-parts.\nRecipes:\n' + recipeList(),
+		parameters: { type: 'object', properties: {
+			name: { type: 'string', description: 'Name of the part, e.g. "Headphone hook".' },
+			recipe: { type: 'string', enum: Object.keys( RECIPES ) },
+			sizes: { type: 'object', description: 'For recipe: sizes in mm by name, e.g. {"width": 90, "wall": 2.4}.', additionalProperties: { type: 'number' } },
+			text: { type: 'string', description: 'For the sign recipe: the words on it.' },
+			color: { type: 'string', description: 'Colour on screen, e.g. "#d97757".' },
+			program: { type: 'string', description: 'Instead of recipe: the whole Sculta program, in millimetres.' },
+			save: { type: 'boolean', description: 'Also write the STL file.' },
+		}, required: [ 'name' ] },
+		async run( a ) {
+
+			const name = String( a.name || '' ).trim();
+			if ( ! name ) throw new Error( 'Give the part a name.' );
+			const old = findByName( vp, name );
+			if ( old && ! old.userData.mm_per_unit ) throw new Error( `An object named "${ name }" is already in the scene and is not a part; pass a different name.` );
+			let root = old, sizes = null;
+			if ( a.recipe || a.program ) {
+
+				if ( a.recipe && a.program ) throw new Error( 'Pass recipe or program, not both.' );
+				let program = a.program;
+				if ( a.recipe ) ( { program, sizes } = recipeProgram( a.recipe, a.sizes, { text: a.text, color: a.color } ) );
+				const r = await fetch( '/api/sculta/make', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { program, unit: 'mm' } ) } ).then( ( x ) => x.json() );
+				if ( ! r.ok ) throw new Error( [ 'Sculta: ' + ( r.error || 'failed' ), r.hint, /multi-shell/.test( r.error || '' ) && 'Two pieces that must stay apart (a box and its lid) cannot be one shape: give each its own name without _ and lay them side by side, e.g. body = _box | mat(...) and lid = _lid | move(100, 0, 0) | mat(...). Or use recipe "box", which has a lid and compartments (columns, rows).', r.notes ].filter( Boolean ).join( '\n' ) );
+				const gltf = await new GLTFLoader().parseAsync( Uint8Array.from( atob( r.glb ), ( c ) => c.charCodeAt( 0 ) ).buffer, '' );
+				root = new THREE.Group(); root.name = name; root.add( gltf.scene );
+				gltf.scene.name = name + ' (shape)'; gltf.scene.scale.setScalar( SHOWN );
+				Object.assign( root.userData, { source: 'sculta', program, mm_per_unit: 1000 / SHOWN, recipe: a.recipe, sizes } );
+				root.traverse( ( c ) => { if ( c.isMesh ) { c.castShadow = true; c.receiveShadow = true; } } );
+				const b = new THREE.Box3().setFromObject( root ), c = b.getCenter( new THREE.Vector3() );
+				gltf.scene.position.sub( new THREE.Vector3( c.x, b.min.y, c.z ) );
+				root.userData.named = r.parts.length;
+
+			} else if ( ! old ) throw new Error( 'There is no such part yet: pass recipe (with sizes) or program.' );
+			else if ( ! a.save ) throw new Error( 'Nothing to do: pass recipe or program to change the part, or save: true to write its STL.' );
+			const t = partTriangles( root ), c = printCheck( t, { bed: bed() } ), wrong = c.checks.filter( ( k ) => ! k.ok ).map( ( k ) => k.check );
+			if ( root !== old ) {
+
+				if ( old ) { root.position.copy( old.position ); root.quaternion.copy( old.quaternion ); old.removeFromParent(); old.traverse( ( o ) => { o.geometry?.dispose(); } ); }
+				vp.scene.add( root ); root.updateMatrixWorld( true );
+				vp.added?.( root );
+
+			}
+
+			const out = { ok: true, part: name, size_mm: { x: c.size[ 0 ], y: c.size[ 1 ], z_up: c.size[ 2 ] }, plastic_cm3: c.volume_cm3, checks: c.checks };
+			const holes = openingsFromAbove( t );
+			out.openings_from_above = holes.length ? { count: holes.length, list: holes.slice( 0, 12 ).map( ( h ) => `${ h.x } x ${ h.y } mm, ${ h.through ? 'through' : h.deep + ' deep' }, at ${ h.at.join( ', ' ) }` ) } : 'none';
+			if ( sizes ) out.sizes = sizes;
+			if ( c.pieces > ( root.userData.named || 1 ) ) out.loose_pieces = `${ c.pieces } separate pieces but ${ root.userData.named } named: something is not joined. Pieces that belong together must overlap a little.`;
+			if ( a.save ) {
+
+				if ( wrong.includes( 'closed' ) ) out.not_saved = 'The surface is not closed, so no STL was written. Fix the shape first.';
+				else {
+
+					const e = await fetch( '/api/export-stl?name=' + encodeURIComponent( name ), { method: 'POST', headers: { 'Content-Type': 'model/stl' }, body: toSTL( t, name ) } ).then( ( x ) => x.json() );
+					if ( ! e.ok ) throw new Error( e.error || 'the STL could not be saved' );
+					out.stl = e.url; out.file = e.file;
+
+				}
+
+			}
+
+			out.next = wrong.includes( 'fits the printer' ) && sizes && Math.round( sizes.lid ) === 1 ? 'Box and lid together are too big for the printer. Make them as two parts: lid: 0 for the box and, under another name, the same sizes with lid: 2 for the lid.' : wrong.length ? `Not ok: ${ wrong.join( ', ' ) }. Change the sizes or the shape and call make_part again with the same name, or tell the user why it is fine.` : out.loose_pieces ? 'Join the loose pieces and call make_part again.' : a.save ? 'Tell the user the sizes, the file and how to lay it on the bed. The checks measure shape, not strength.' : 'All checks are ok. Compare openings_from_above with what the user asked for (every hole, slot and compartment), look at it once, then save: true. It is shown at ten times its size.';
+			return { text: JSON.stringify( out ) };
+
+		},
+	};
+
+}
+
+/** make_part is in the list only in 3D print mode, and only with Sculta. */
+export function syncPrint( on, { tools, agent, vp, settings } ) {
+
+	for ( let i = tools.length - 1; i >= 0; i -- ) if ( tools[ i ].name === 'make_part' ) tools.splice( i, 1 );
+	if ( on ) tools.push( partTool( vp, { settings } ) );
+	if ( agent ) agent.byName = Object.fromEntries( tools.map( ( t ) => [ t.name, t ] ) );
+	return !! on;
 
 }
 
@@ -1375,6 +1518,76 @@ export function syncSculta( on, { tools, agent, vp, settings, grammar = false } 
 
 	for ( let i = tools.length - 1; i >= 0; i -- ) if ( tools[ i ].name === 'make_prop' ) tools.splice( i, 1 );
 	if ( on ) tools.push( scultaTool( vp, { settings, grammar } ) );
+	if ( agent ) agent.byName = Object.fromEntries( tools.map( ( t ) => [ t.name, t ] ) );
+	return !! on;
+
+}
+
+/**
+ * android: turn the open game into an Android app and put it on the user's own phone or tablet (android.mjs does the
+ * work). In the list only when the Android tools are installed and the user switched it on in Settings.
+ */
+export function androidTool( vp ) {
+
+	const post = ( url, body = {} ) => fetch( url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( body ) } ).then( ( r ) => r.json() );
+	const icon = () => {
+
+		// a square from the middle of the game view, so each game has its own icon
+		vp.draw?.();
+		const src = vp.renderer.domElement, n = Math.min( src.width, src.height ), c = document.createElement( 'canvas' );
+		c.width = c.height = 192;
+		c.getContext( '2d' ).drawImage( src, ( src.width - n ) / 2, ( src.height - n ) / 2, n, n, 0, 0, 192, 192 );
+		return c.toDataURL( 'image/png' );
+
+	};
+	return {
+		name: 'android',
+		icon: 'pi-mobile',
+		label: ( a ) => a.action === 'install' ? `Putting ${ a.title || 'the game' } on the ${ a.device === 'all' ? 'phone and tablet' : a.device || 'device' }` : a.action === 'devices' ? 'Looking for a connected phone or tablet' : `Building the Android app: ${ a.title || 'game' }`,
+		description: 'Make the open game an Android app and put it on the user\'s own phone or tablet. build: pack the game (all saved scripts) as an .apk, about 10 seconds. devices: which phone or tablet is connected. install: put a built game on it and start it. Use it only when the user asks for an app, an APK, or the game on their phone or tablet. The player uses a gamepad there: check the game with a pad first (guide `controls`). Installing again keeps the player\'s saves.',
+		parameters: { type: 'object', properties: {
+			action: { type: 'string', enum: [ 'build', 'devices', 'install' ] },
+			title: { type: 'string', description: 'The game\'s name, as shown under its icon. Use the same title every time, so the app is updated instead of added twice.' },
+			device: { type: 'string', enum: [ 'phone', 'tablet', 'all' ], description: 'For install.' },
+			orientation: { type: 'string', enum: [ 'landscape', 'portrait', 'any' ], description: 'For build. Default landscape.' },
+		}, required: [ 'action' ] },
+		async run( a ) {
+
+			const title = String( a.title || '' ).trim();
+			if ( a.action === 'devices' ) { const r = await post( '/api/android/devices' ); if ( r.error ) throw new Error( r.error ); return { text: JSON.stringify( r.devices.length ? r : { ...r, next: 'Nothing is connected. Tell the user to plug the phone or tablet in and allow USB debugging.' } ) }; }
+			if ( ! title ) throw new Error( 'Pass `title`: the game\'s name.' );
+			if ( a.action === 'build' ) {
+
+				if ( ! vp.game.scripts.size ) throw new Error( 'There is no game yet: save the gameplay as scripts first (guide make-a-game).' );
+				const html = await buildStandaloneHTML( vp, { title } );
+				const e = await fetch( '/api/export?name=' + encodeURIComponent( title ), { method: 'POST', headers: { 'Content-Type': 'text/html' }, body: html } ).then( ( x ) => x.json() );
+				if ( ! e.ok ) throw new Error( e.error || 'export failed' );
+				const r = await post( '/api/android/build', { name: title, title, icon: icon(), orientation: a.orientation } );
+				if ( ! r.ok ) throw new Error( r.error || 'the app could not be built' );
+				return { text: JSON.stringify( { ...r, next: 'Built, not installed. Use install with device phone, tablet or all if the user asked for it on a device.' } ) };
+
+			}
+
+			if ( a.action === 'install' ) {
+
+				const r = await post( '/api/android/install', { name: title, device: a.device } );
+				if ( ! r.ok && ! r.results ) throw new Error( r.error || 'install failed' );
+				return { text: JSON.stringify( r ) };
+
+			}
+
+			throw new Error( 'action must be build, devices or install' );
+
+		},
+	};
+
+}
+
+/** Add or remove a tool that depends on something the user installed or switched on. */
+export function syncAndroid( on, { tools, agent, vp } ) {
+
+	for ( let i = tools.length - 1; i >= 0; i -- ) if ( tools[ i ].name === 'android' ) tools.splice( i, 1 );
+	if ( on ) tools.push( androidTool( vp ) );
 	if ( agent ) agent.byName = Object.fromEntries( tools.map( ( t ) => [ t.name, t ] ) );
 	return !! on;
 

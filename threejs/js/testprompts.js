@@ -32,7 +32,11 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 	// Character: not a page but a switch for Character mode, which opens the Humanoit pane beside the viewport.
 	const tabChar = el( 'button' ); tabChar.id = 'charTab'; tabChar.title = 'Create a character in Humanoit';
 	tabChar.append( icon( 'pi-user-edit' ), 'Character' );
-	tabs.append( tabView, tabTests, tabChar );
+	// 3D print: the same kind of switch. Shown only when Sculta was found (app.js refreshSculta).
+	const tabPrint = el( 'button' ); tabPrint.id = 'printTab'; tabPrint.title = 'Design a part for your 3D printer'; tabPrint.hidden = true;
+	tabPrint.append( icon( 'pi-box' ), '3D print' );
+	tabPrint.onclick = () => { show( false ); setMode( getMode() === 'print' ? null : 'print' ); };
+	tabs.append( tabView, tabTests, tabChar, tabPrint );
 	view.append( tabs );
 	const show = ( tests ) => { page.hidden = ! tests; tabView.classList.toggle( 'on', ! tests ); tabTests.classList.toggle( 'on', tests ); if ( tests ) refresh(); };
 	tabView.onclick = () => show( false );

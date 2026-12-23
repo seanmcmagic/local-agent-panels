@@ -16,6 +16,9 @@ copy /Y "%~dp0..\..\shared\agent-core\critique.py" "%ADDONS%\mcp_panel_local\cri
 copy /Y "%~dp0..\..\shared\agent-core\lessons-seed.json" "%ADDONS%\mcp_panel_local\lessons-seed.json" >nul
 copy /Y "%~dp0..\..\shared\agent-core\providers.json" "%ADDONS%\mcp_panel_local\providers.json" >nul
 copy /Y "%~dp0..\..\shared\agent-core\demo-scripts.json" "%ADDONS%\mcp_panel_local\demo-scripts.json" >nul
+rem pictures attached to a prompt: the shared rules and the Windows clipboard helper
+copy /Y "%~dp0..\..\shared\agent-core\attachments.py" "%ADDONS%\mcp_panel_local\attachments.py" >nul
+copy /Y "%~dp0..\..\shared\agent-core\clipboard-image.ps1" "%ADDONS%\mcp_panel_local\clipboard-image.ps1" >nul
 rem your own servers, if you keep a providers.local.json (never committed or shipped)
 if exist "%~dp0..\..\shared\agent-core\providers.local.json" copy /Y "%~dp0..\..\shared\agent-core\providers.local.json" "%ADDONS%\mcp_panel_local\providers.local.json" >nul
 if exist "%ADDONS%\mcp_panel_local.py" del "%ADDONS%\mcp_panel_local.py"

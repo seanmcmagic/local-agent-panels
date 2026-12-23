@@ -12,11 +12,11 @@ const PAGE = [
 	[ 'agent-tools', 'testControlsInLoop()' ], [ 'attachments', 'testAttachments()' ],
 	[ 'character-entry', 'testCharacterEntry()' ], [ 'character-entry', 'testHumanoitGuides()' ], [ 'composer', 'testComposerRow()' ], [ 'counts', 'testCounts()' ],
 	[ 'framing', 'testSkyDomeFraming()' ], [ 'framing', 'testLookWarnings()' ], [ 'framing', 'testFlicker()' ], [ 'framing', 'testGridUnderGround()' ],
-	[ 'modes', 'testModeCard()' ], [ 'picker-start', 'testPickerStart()' ], [ 'placement', 'testPlacement()' ], [ 'placement', 'testStageGate()' ], [ 'placement', 'testLookViews()' ], [ 'plan', 'testPlanCard()' ], [ 'rounds', 'testRoundsAndContext()' ], [ 'rounds', 'testLookLoop()' ], [ 'reference', 'testRefsRender()' ], // testReference( id ) needs a dataset scene that has a run on this computer
-	[ 'save-chat', 'testSaveChat()' ], [ 'save-chat', 'testRepeatedFindings()' ], [ 'scale', 'testScale()' ], [ 'kit', 'testKit()' ], [ 'deck', 'testDeck()' ], [ 'r188', 'testR188()' ], [ 'examples', 'testExamples()' ], [ 'layout', 'testLayout()' ], [ 'rigs', 'testRigs()' ], [ 'sculta', 'testSculta()' ], [ 'assets', 'testAssets()' ], [ 'rigs', 'testWrongRigs()' ], [ 'rigs', 'testControls()' ], [ 'rigs', 'testControlsTool()' ],
+	[ 'modes', 'testModeCard()' ], [ 'hidden-window', 'testHiddenWindow()' ], [ 'picker-start', 'testPickerStart()' ], [ 'placement', 'testPlacement()' ], [ 'placement', 'testStageGate()' ], [ 'placement', 'testLookViews()' ], [ 'plan', 'testPlanCard()' ], [ 'rounds', 'testRoundsAndContext()' ], [ 'rounds', 'testLookLoop()' ], [ 'reference', 'testRefsRender()' ], // testReference( id ) needs a dataset scene that has a run on this computer
+	[ 'save-chat', 'testSaveChat()' ], [ 'save-chat', 'testRepeatedFindings()' ], [ 'scale', 'testScale()' ], [ 'kit', 'testKit()' ], [ 'deck', 'testDeck()' ], [ 'vfx', 'testVfx()' ], [ 'starter', 'testStarter()' ], [ 'play-stop', 'testPlayStop()' ], [ 'export-size', 'testBigExport()' ], [ 'r188', 'testR188()' ], [ 'examples', 'testExamples()' ], [ 'layout', 'testLayout()' ], [ 'rigs', 'testRigs()' ], [ 'sculta', 'testSculta()' ], [ 'cad', 'testPrintMode()' ], [ 'gamepad', 'testGamepad()' ], [ 'gamepad', 'testControlsThroughMenus()' ], [ 'android', 'testAndroid()' ], [ 'assets', 'testAssets()' ], [ 'rigs', 'testWrongRigs()' ], [ 'rigs', 'testControls()' ], [ 'rigs', 'testControlsTool()' ],
 	[ 'testprompts', 'testTestPrompts()' ],
 ];
-const NODE = [ 'tests/character-rules.test.mjs', 'tests/humanoit-guides.test.mjs', 'tests/sculta.test.mjs', 'tests/assets.test.mjs', 'tests/model-start.test.mjs', 'tests/transcript.test.mjs', 'tests/findings.test.mjs', 'tests/profiles-local.test.mjs', 'harness/tests/modes.test.mjs', 'harness/firstrun.mjs' ];
+const NODE = [ 'tests/character-rules.test.mjs', 'tests/humanoit-guides.test.mjs', 'tests/sculta.test.mjs', 'tests/cad.test.mjs', 'tests/android.test.mjs', 'tests/loose.test.mjs', 'tests/assets.test.mjs', 'tests/model-start.test.mjs', 'tests/transcript.test.mjs', 'tests/findings.test.mjs', 'tests/profiles-local.test.mjs', 'harness/tests/modes.test.mjs', 'harness/firstrun.mjs' ];
 
 const filter = process.argv[ 2 ] || '';
 let failed = 0;
@@ -27,7 +27,7 @@ for ( const [ file, call ] of PAGE ) {
 	const name = `${ file }.page.js ${ call }`;
 	if ( ! name.includes( filter ) ) continue;
 	const t0 = Date.now();
-	const r = spawnSync( process.execPath, [ 'harness/run.mjs', '--eval', `(await import('/tests/${ file }.page.js')).${ call }` ], { cwd: root, encoding: 'utf8', timeout: 300000, env: { ...process.env, ...( file === 'sculta' ? { SCULTA_PATH: 'off' } : {} ), THREEJS_PANEL_ASSETS_ONLINE: process.env.THREEJS_PANEL_ASSETS_ONLINE || 'off', ...( file === 'save-chat' ? { THREEJS_PANEL_RUNS: path.join( root, 'out', '_runs-test', call.slice( 0, 12 ) + Date.now() ), THREEJS_PANEL_DATA: path.join( root, 'out', '_data-test', call.slice( 0, 12 ) + Date.now() ) } : {} ) } } );
+	const r = spawnSync( process.execPath, [ 'harness/run.mjs', '--eval', `(await import('/tests/${ file }.page.js')).${ call }` ], { cwd: root, encoding: 'utf8', timeout: 300000, env: { ...process.env, ...( file === 'sculta' || file === 'cad' ? { SCULTA_PATH: 'off' } : {} ), ...( file === 'android' ? { THREEJS_ANDROID: 'off' } : {} ), THREEJS_PANEL_ASSETS_ONLINE: process.env.THREEJS_PANEL_ASSETS_ONLINE || 'off', ...( file === 'save-chat' ? { THREEJS_PANEL_RUNS: path.join( root, 'out', '_runs-test', call.slice( 0, 12 ) + Date.now() ), THREEJS_PANEL_DATA: path.join( root, 'out', '_data-test', call.slice( 0, 12 ) + Date.now() ) } : {} ) } } );
 	let res = null;
 	try { res = JSON.parse( r.stdout.trim().split( '\n' ).at( - 1 ) ); } catch { /* no result line */ }
 	const ok = !! res?.ok && res.eval?.ok !== false;

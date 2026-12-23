@@ -63,6 +63,12 @@ export async function testRoundsAndContext() {
 		const b = await play( stuck );
 		out.stuck = { ok: b.ok, rounds: b.rounds.length, notice: [ ...document.querySelectorAll( '.bubble.info' ) ].at( - 1 )?.textContent || '' };
 		need( ! b.ok && b.rounds.length === 7 && /Stopped after 4 rounds without a finished stage \(7 rounds in all\)/.test( out.stuck.notice ), 'a plan that stopped moving: ' + JSON.stringify( out.stuck ) );
+		// the same error: seven calls in ONE reply are one mistake; the same mistake in six replies ends the run
+		const same = async ( perReply ) => { let k = 0; agent.api = async () => { k ++; const plan = k === 1, end = perReply > 1 && k > 2; return end ? { choices: [ { message: { role: 'assistant', content: 'Done.' } } ], usage: {} } : { choices: [ { message: { role: 'assistant', content: '', tool_calls: Array.from( { length: plan ? 1 : perReply }, ( _, i ) => ( { id: `s${ k }_${ i }`, type: 'function', function: { name: plan ? 'progress' : 'no_such_tool', arguments: JSON.stringify( plan ? { text: note( 6, 0 ) } : {} ) } } ) ) } } ], usage: {} }; };
+			P.settings.rounds = 12; $( 'newChat' ).click(); await sleep( 50 ); agent.server = { online: true, model: 'm', ctx: 524288, vision: false }; await agent.run( 'Build six things' ); P.settings.rounds = 4; return agent.log.at( - 1 ); };
+		const once = await same( 7 ), often = await same( 1 );
+		out.same_error = { one_reply: once.ok, replies: often.rounds.length };
+		need( once.ok && ! often.ok && often.rounds.length === 7, 'same error: ' + JSON.stringify( out.same_error ) );
 		const noPlan = await play( Array.from( { length: 20 }, () => [ 'look', { frame: false } ] ) );
 		out.no_plan = { ok: noPlan.ok, rounds: noPlan.rounds.length };
 		need( ! noPlan.ok && noPlan.rounds.length === 4, 'no plan: ' + JSON.stringify( out.no_plan ) );

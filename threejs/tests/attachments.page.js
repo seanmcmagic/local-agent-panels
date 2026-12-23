@@ -54,6 +54,21 @@ export async function testAttachments() {
 		const plain = new ClipboardEvent( 'paste', { clipboardData: ( () => { const d = new DataTransfer(); d.setData( 'text/plain', 'hello' ); return d; } )(), bubbles: true, cancelable: true } );
 		out.text_paste_left_alone = $( 'input' ).dispatchEvent( plain );
 
+		// a picture that arrives with text (Word, web pages): both are kept
+		const both = dt( await png( 'word.png', '#123456' ) ); both.setData( 'text/plain', 'typed words' );
+		$( 'input' ).value = '';
+		$( 'input' ).dispatchEvent( new ClipboardEvent( 'paste', { clipboardData: both, bubbles: true, cancelable: true } ) );
+		await until( () => chips().length === 4 );
+		out.text_with_picture = { value: $( 'input' ).value, chips: chips() };
+		[ ...document.querySelectorAll( '.attach-chip' ) ].find( ( c ) => /word/.test( c.textContent ) ).querySelector( '.attach-x' ).click();
+		// a long paste becomes a document chip, not a wall of text in the box
+		const longDt = new DataTransfer(); longDt.setData( 'text/plain', 'line\n'.repeat( 40 ) );
+		const longEv = new ClipboardEvent( 'paste', { clipboardData: longDt, bubbles: true, cancelable: true } );
+		out.long_paste_claimed = $( 'input' ).dispatchEvent( longEv ) === false;
+		await until( () => chips().length === 4 );
+		out.long_paste = { chips: chips(), value: $( 'input' ).value };
+		[ ...document.querySelectorAll( '.attach-chip' ) ].find( ( c ) => /pasted text/.test( c.textContent ) ).querySelector( '.attach-x' ).click();
+
 		// send
 		$( 'input' ).value = 'Make a small island with a lighthouse at sunset, as in the brief'; $( 'send' ).click();
 		await until( () => bodies.length > 0 && ! agent.busy );
@@ -76,6 +91,20 @@ export async function testAttachments() {
 		out.message.picture_width = im.naturalWidth;
 		out.system_unchanged = ! /brief\.md|IGNORE ALL/.test( bodies[ 0 ].messages[ 0 ].content );
 		out.bubble = document.querySelector( '.bubble.attached' )?.textContent || '';
+
+		// the sent picture shows in the chat with a Copy button that puts a PNG on the clipboard
+		const pic = document.querySelector( '.bubble.attached .pic-copy' ), wrote = [];
+		const realWrite = navigator.clipboard?.write?.bind( navigator.clipboard );
+		try {
+
+			Object.defineProperty( navigator.clipboard, 'write', { configurable: true, value: async ( items ) => { for ( const it of items ) wrote.push( { types: [ ...it.types ], bytes: ( await it.getType( 'image/png' ) ).size } ); } } );
+			pic?.querySelector( '.pic-copy-btn' ).click();
+			await until( () => wrote.length > 0 || pic?.querySelector( '.failed' ) );
+			out.copy = { thumb: !! pic?.querySelector( 'img.attached-pic' ), wrote, done: !! pic?.querySelector( '.pic-copy-btn.done' ), title: pic?.querySelector( '.pic-copy-btn' ).title };
+
+		} finally { if ( realWrite ) Object.defineProperty( navigator.clipboard, 'write', { configurable: true, value: realWrite } ); }
+		// the real clipboard, when this browser allows it (headless Chrome often does not): recorded, not required
+		try { const { copyPicture } = await import( '/js/attachments.js' ); out.copy.real = await copyPicture( pic.querySelector( 'img' ) ); } catch ( e ) { out.copy.real = 'refused here: ' + ( e.message || e ); }
 
 		// the next message carries nothing
 		$( 'input' ).value = 'Add a boat'; $( 'send' ).click();
@@ -103,6 +132,9 @@ export async function testAttachments() {
 	need( JSON.stringify( out.after_remove ) === JSON.stringify( [ 'brief.md', 'long notes.txt', 'sketch.png' ] ), 'remove' );
 	need( out.text_paste_left_alone === true, 'text paste was swallowed' );
 	need( out.chips_after_send === 0, 'chips stay after send' );
+	need( out.text_with_picture.value === 'typed words' && out.text_with_picture.chips.includes( 'word.png' ), 'text lost when pasted with a picture: ' + JSON.stringify( out.text_with_picture ) );
+	need( out.long_paste_claimed && out.long_paste.chips.some( ( c ) => /^pasted text \d+\.txt$/.test( c ) ) && out.long_paste.value === 'typed words', 'long paste: ' + JSON.stringify( out.long_paste ) );
+	need( out.copy?.thumb && out.copy.done && out.copy.wrote.length === 1 && out.copy.wrote[ 0 ].types[ 0 ] === 'image/png' && out.copy.wrote[ 0 ].bytes > 100, 'copy picture: ' + JSON.stringify( out.copy ) );
 	need( m.starts_with_request && m.marked && m.request_before_reference, 'not marked as reference' );
 	need( m.frames === 2 && m.closes === 2, `frames ${ m.frames }/${ m.closes }` );
 	need( m.capped && m.chars < ATTACH.TEXT_CHARS + 2500, 'not capped: ' + m.chars );

@@ -56,6 +56,44 @@ export function attachmentRecap( attachments = [], L = ATTACH ) {
 
 }
 
+/** A paste this long or tall becomes an attached document instead of filling the message box. */
+export const isLongPaste = ( t ) => typeof t === 'string' && ( t.length > 800 || ( t.match( /\n/g ) || [] ).length >= 12 );
+let pasted = 0;
+
+/** Put a picture (an <img>, a data: URL or a same-origin URL) on the clipboard as PNG. Throws a plain sentence. */
+export async function copyPicture( src ) {
+
+	if ( ! navigator.clipboard?.write || typeof ClipboardItem === 'undefined' ) throw new Error( 'This browser cannot copy pictures. Right-click the picture and choose Copy image.' );
+	const im = new Image(); im.src = typeof src === 'string' ? src : src.currentSrc || src.src;
+	await im.decode();
+	const c = document.createElement( 'canvas' ); c.width = im.naturalWidth; c.height = im.naturalHeight;
+	c.getContext( '2d' ).drawImage( im, 0, 0 );
+	const blob = await new Promise( ( r ) => c.toBlob( r, 'image/png' ) );
+	await navigator.clipboard.write( [ new ClipboardItem( { 'image/png': blob } ) ] );
+	return { width: c.width, height: c.height, bytes: blob.size };
+
+}
+
+/** Wrap a chat picture so a Copy button shows on it (hover or focus). Returns the wrapper. */
+export function withCopy( img ) {
+
+	const wrap = el( 'span', 'pic-copy' ), b = el( 'button', 'pic-copy-btn' );
+	b.type = 'button'; b.title = 'Copy this picture'; b.textContent = 'Copy';
+	b.onclick = async ( e ) => {
+
+		e.stopPropagation();
+		let ok = true;
+		try { await copyPicture( img ); } catch ( err ) { ok = false; b.title = String( err.message || err ); }
+		b.classList.toggle( 'done', ok ); b.classList.toggle( 'failed', ! ok );
+		b.textContent = ok ? 'Copied' : 'Not copied';
+		setTimeout( () => { b.classList.remove( 'done', 'failed' ); b.textContent = 'Copy'; if ( ok ) b.title = 'Copy this picture'; }, 1600 );
+
+	};
+	wrap.append( img, b );
+	return wrap;
+
+}
+
 const readText = ( f ) => new Promise( ( ok, no ) => { const r = new FileReader(); r.onload = () => ok( String( r.result ) ); r.onerror = () => no( r.error ); r.readAsText( f ); } );
 const readUrl = ( f ) => new Promise( ( ok, no ) => { const r = new FileReader(); r.onload = () => ok( String( r.result ) ); r.onerror = () => no( r.error ); r.readAsDataURL( f ); } );
 function el( tag, cls, text ) { const e = document.createElement( tag ); if ( cls ) e.className = cls; if ( text != null ) e.textContent = text; return e; }
@@ -131,7 +169,19 @@ export function createAttachments( { host, input, button, drop, shrink, pictures
 	button.onclick = () => picker.click();
 	picker.onchange = async () => { await add( picker.files ); picker.value = ''; input.focus(); };
 	// Ctrl+V: a picture from the clipboard or copied files. Plain text is left to the text box.
-	input.addEventListener( 'paste', ( e ) => { const files = [ ...( e.clipboardData?.files || [] ) ]; if ( ! files.length ) return; e.preventDefault(); add( files ); } );
+	// Text that arrives with a file is kept (Word and many web pages put a bitmap beside the copied text), and a long
+	// paste becomes a document chip, as in the ComfyUI panel.
+	input.addEventListener( 'paste', ( e ) => {
+
+		const files = [ ...( e.clipboardData?.files || [] ) ], said = e.clipboardData?.getData( 'text/plain' ) || '';
+		const long = isLongPaste( said );
+		if ( ! files.length && ! long ) return;
+		e.preventDefault(); e.stopPropagation();
+		if ( long ) files.push( new File( [ said ], `pasted text ${ ++ pasted }.txt`, { type: 'text/plain' } ) );
+		else if ( said ) input.setRangeText( said, input.selectionStart, input.selectionEnd, 'end' );
+		add( files );
+
+	} );
 	const hasFiles = ( e ) => [ ...( e.dataTransfer?.types || [] ) ].includes( 'Files' );
 	drop.addEventListener( 'dragover', ( e ) => { if ( ! hasFiles( e ) ) return; e.preventDefault(); host.classList.add( 'dropping' ); } );
 	drop.addEventListener( 'dragleave', ( e ) => { if ( ! drop.contains( e.relatedTarget ) ) host.classList.remove( 'dropping' ); } );

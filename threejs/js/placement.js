@@ -9,6 +9,7 @@
 //   floating      its bottom has no surface within a small gap under it (a tree hovering over a terrace, a roof over its walls)
 //   sunk          it is buried deep in the ground it stands on
 //   detached      a part of one object does not touch any other part (a church roof above the nave)
+//   loose         a part of one prop nearly reaches the rest but does not touch it (a mug handle a millimetre off the wall)
 //   under         it sits under another object when it belongs beside it (a boat under a dock)
 //   inside        it stands inside another object (a tree through a house)
 //   wrong_surface it stands on a surface it does not belong on (a tree on a road, a boat on grass)
@@ -147,15 +148,149 @@ function below( THREE, ray, x, y, z, others, { from = null, top = y } = {} ) {
 
 }
 
+// --- loose parts: the real surfaces of one prop, not its boxes. A mug handle a millimetre off the wall, or a spout whose
+// box overlaps the pot while the spout itself does not reach it.
+const LOOSE = { SIZE: 4, TOL: 0.005, MIN: 0.0005, FAR: 0.2, REACH: 0.15, PIECES: 60, TRIS: 40000, MANY: 6, BUDGET_MS: 250 };
+const CONTENTS = /(^|[^a-z])(coffee|tea|water|liquid|soup|drink|juice|glass|contents)([^a-z]|$)/i; // meant to sit a hair inside
+const looseSeen = new WeakMap(); // object -> { sig, list }: an unchanged prop is measured once
+
+/** The connected pieces of a prop in world space. A mesh is one piece, except a make_prop model, where one mesh can hold several. */
+function piecesOf( THREE, meshes, split ) {
+
+	const out = [], v = new THREE.Vector3(); let count = 0;
+	for ( const m of meshes ) {
+
+		const P = m.geometry?.attributes?.position; if ( ! P || m.isSkinnedMesh ) continue;
+		const ix = m.geometry.index, n = ix ? ix.count : P.count; if ( ( count += n / 3 ) > LOOSE.TRIS ) return null;
+		const pts = [], id = new Int32Array( P.count ), at = new Map();
+		for ( let i = 0; i < P.count; i ++ ) { v.fromBufferAttribute( P, i ).applyMatrix4( m.matrixWorld ); const k = `${ Math.round( v.x * 1e5 ) },${ Math.round( v.y * 1e5 ) },${ Math.round( v.z * 1e5 ) }`; let j = at.get( k ); if ( j === undefined ) { j = pts.length; at.set( k, j ); pts.push( v.clone() ); } id[ i ] = j; }
+		const up = pts.map( ( _, i ) => i ), root = ( a ) => { while ( up[ a ] !== a ) a = up[ a ] = up[ up[ a ] ]; return a; }, tris = [];
+		for ( let i = 0; i + 2 < n; i += 3 ) {
+
+			const a = id[ ix ? ix.getX( i ) : i ], b = id[ ix ? ix.getX( i + 1 ) : i + 1 ], c = id[ ix ? ix.getX( i + 2 ) : i + 2 ];
+			if ( a === b || b === c || a === c ) continue;
+			tris.push( [ a, b, c ] ); if ( split ) { up[ root( b ) ] = root( a ); up[ root( c ) ] = root( a ); }
+
+		}
+		const by = new Map();
+		for ( const t of tris ) { const k = split ? root( t[ 0 ] ) : 0; if ( ! by.has( k ) ) by.set( k, [] ); const p = t.map( ( i ) => pts[ i ] ); by.get( k ).push( { p, box: new THREE.Box3().setFromPoints( p ) } ); }
+		for ( const t of by.values() ) { const box = new THREE.Box3(); for ( const x of t ) box.union( x.box ); out.push( { m, t, box, whole: by.size === 1 } ); }
+
+	}
+	return out;
+
+}
+
+/** Do two pieces come within tol of each other? Crossing surfaces count, wherever their corners are. */
+function touching( THREE, A, B, tol, w ) {
+
+	const a = A.box.clone().expandByScalar( tol ), b = B.box.clone().expandByScalar( tol );
+	if ( ! a.intersectsBox( B.box ) ) return false;
+	const X = A.t.filter( ( t ) => t.box.intersectsBox( b ) ), Y = B.t.filter( ( t ) => t.box.intersectsBox( a ) );
+	if ( X.length * Y.length > 2e7 ) return true; // too much to measure: give it the benefit of the doubt
+	const one = ( S, T ) => S.some( ( s ) => { const sb = w.box.copy( s.box ).expandByScalar( tol ); return T.some( ( t ) => {
+
+		if ( ! sb.intersectsBox( t.box ) ) return false;
+		w.tri.set( ...t.p );
+		for ( const p of s.p ) if ( w.tri.closestPointToPoint( p, w.v ).distanceToSquared( p ) <= tol * tol ) return true;
+		for ( let e = 0; e < 3; e ++ ) { const p = s.p[ e ], q = s.p[ ( e + 1 ) % 3 ], len = p.distanceTo( q ); w.ray.origin.copy( p ); w.ray.direction.copy( q ).sub( p ).normalize(); if ( w.ray.intersectTriangle( ...t.p, false, w.v ) && w.v.distanceTo( p ) <= len ) return true;
+			w.a.set( p, q ); for ( let k = 0; k < 3; k ++ ) if ( w.a.distanceSqToLine3( w.b.set( t.p[ k ], t.p[ ( k + 1 ) % 3 ] ), w.v, w.u ) <= tol * tol ) return true; }
+		return false;
+
+	} ); } );
+	return one( X, Y ) || one( Y, X );
+
+}
+
+/** The shortest way from piece A to piece B: { gap, move (Vector3, A towards B) }, or null when it is further than far. */
+function wayTo( THREE, A, B, far, w ) {
+
+	let best = far * far, move = null;
+	const go = ( S, T, sign ) => { const pts = new Set( S.t.flatMap( ( s ) => s.p ) ); for ( const p of pts ) { if ( T.box.distanceToPoint( p ) ** 2 >= best ) continue; for ( const t of T.t ) {
+
+		const dx = Math.max( t.box.min.x - p.x, p.x - t.box.max.x, 0 ), dy = Math.max( t.box.min.y - p.y, p.y - t.box.max.y, 0 ), dz = Math.max( t.box.min.z - p.z, p.z - t.box.max.z, 0 );
+		if ( dx * dx + dy * dy + dz * dz >= best ) continue;
+		const d = w.tri.set( ...t.p ).closestPointToPoint( p, w.v ).distanceToSquared( p );
+		if ( d < best ) { best = d; move = w.v.clone().sub( p ).multiplyScalar( sign ); }
+
+	} } };
+	go( A, B, 1 ); go( B, A, - 1 );
+	// Edge against edge: long faces can come closest where neither has a corner.
+	const r = Math.sqrt( best ), near = ( S, T ) => { const b = T.box.clone().expandByScalar( r ); return S.t.filter( ( t ) => t.box.intersectsBox( b ) ); }, X = near( A, B ), Y = near( B, A );
+	if ( X.length * Y.length < 2e6 ) for ( const s of X ) { w.box.copy( s.box ).expandByScalar( Math.sqrt( best ) ); for ( const t of Y ) { if ( ! w.box.intersectsBox( t.box ) ) continue; for ( let e = 0; e < 9; e ++ ) {
+
+		const i = e % 3, k = ( e / 3 ) | 0, d = w.a.set( s.p[ i ], s.p[ ( i + 1 ) % 3 ] ).distanceSqToLine3( w.b.set( t.p[ k ], t.p[ ( k + 1 ) % 3 ] ), w.v, w.u );
+		if ( d < best ) { best = d; move = w.u.clone().sub( w.v ); }
+
+	} } }
+	return move && { gap: Math.sqrt( best ), move };
+
+}
+
+/** Parts of one prop that nearly reach the rest of it but do not: [ { name, to, gap, move, objects } ]. objects is empty when the part is not an object of its own. */
+export function looseParts( THREE, o ) {
+
+	const box = new THREE.Box3().setFromObject( o ), size = Math.max( ...box.getSize( new THREE.Vector3() ).toArray() );
+	if ( box.isEmpty() || size > LOOSE.SIZE || o.userData?.source && o.userData.source !== 'sculta' ) return [];
+	const made = o.userData?.source === 'sculta', meshes = meshesOf( o ).filter( ( m ) => shown( m ) && ! AIR.test( nameOf( m ) ) && ! CONTENTS.test( nameOf( m ) ) );
+	if ( ! made && meshes.length < 2 || meshes.length > LOOSE.PIECES ) return [];
+	const sig = meshes.map( ( m ) => m.geometry?.uuid + ( m.geometry?.attributes?.position?.version ?? 0 ) + m.matrixWorld.elements.map( ( e ) => e.toFixed( 5 ) ).join() ).join( ';' ), known = looseSeen.get( o );
+	if ( known?.sig === sig ) return known.list;
+	const done = ( list ) => { looseSeen.set( o, { sig, list } ); return list; };
+	const P = piecesOf( THREE, meshes, made );
+	if ( ! P || P.length < 2 || P.length > LOOSE.PIECES ) return done( [] );
+	const tol = Math.max( LOOSE.MIN, size * LOOSE.TOL ), w = { box: new THREE.Box3(), tri: new THREE.Triangle(), v: new THREE.Vector3(), u: new THREE.Vector3(), a: new THREE.Line3(), b: new THREE.Line3(), ray: new THREE.Ray() };
+	const up = P.map( ( _, i ) => i ), root = ( a ) => { while ( up[ a ] !== a ) a = up[ a ]; return a; };
+	for ( let i = 0; i < P.length; i ++ ) for ( let j = i + 1; j < P.length; j ++ ) if ( root( i ) !== root( j ) && touching( THREE, P[ i ], P[ j ], tol, w ) ) up[ root( j ) ] = root( i );
+	const by = new Map(); P.forEach( ( p, i ) => { const k = root( i ); if ( ! by.has( k ) ) by.set( k, [] ); by.get( k ).push( p ); } );
+	const big = ( g ) => g.reduce( ( s, p ) => s + p.box.getSize( new THREE.Vector3() ).length(), 0 );
+	const [ main, ...rest ] = [ ...by.values() ].sort( ( a, b ) => big( b ) - big( a ) );
+	if ( ! rest.length || rest.length > LOOSE.MANY || rest.length > Math.max( 2, main.length ) ) return done( [] ); // many separate things: a collection
+	const list = [];
+	for ( const g of rest ) {
+
+		const b = new THREE.Box3(); g.forEach( ( p ) => b.union( p.box ) );
+		if ( P.some( ( p ) => ! g.includes( p ) && p.box.containsBox( b ) ) ) continue; // inside another part (what a bowl holds)
+		let near = null;
+		for ( const p of g ) for ( const q of P ) { if ( g.includes( q ) ) continue; const r = wayTo( THREE, p, q, near ? near.gap : Math.min( size * LOOSE.FAR, LOOSE.REACH ), w ); if ( r ) near = { ...r, p, q }; }
+		if ( ! near ) continue; // far from everything: a thing of its own
+		if ( b.min.y - box.min.y < size * 0.02 && Math.abs( near.move.y ) < near.gap * 0.7 ) continue; // stands on the ground beside the rest
+		const objs = [ ...new Set( g.map( ( p ) => p.m ) ) ], own = g.every( ( p ) => p.whole );
+		const label = ( p ) => own || nameOf( p.m ) !== nameOf( g[ 0 ].m ) || near.p.m !== near.q.m ? nameOf( p.m ) : 'a piece';
+		list.push( { name: label( near.p ), to: near.p.m === near.q.m ? 'the rest' : nameOf( near.q.m ), gap: near.gap, move: near.move, at: b.getCenter( new THREE.Vector3() ), objects: own ? objs.filter( ( m ) => ! objs.some( ( x ) => { for ( let q = m.parent; q; q = q.parent ) if ( q === x ) return true; return false; } ) ) : [] } );
+
+	}
+	return done( list );
+
+}
+
+const mm = ( m ) => m < 0.0995 ? `${ + ( m * 1000 ).toFixed( 1 ) } mm` : `${ r2( m ) } m`;
+/** One loose part in words, with the way to close it: used by the placement list and by make_prop. */
+export function looseLine( f, of ) {
+
+	const s = f.move.clone().multiplyScalar( 1 + 0.002 / Math.max( f.gap, 1e-6 ) ), n3 = ( x ) => + x.toFixed( 4 );
+	return { problem: `"${ f.name }" of "${ of }" is not attached: ${ mm( f.gap ) } from ${ f.to === 'the rest' ? f.to : `"${ f.to }"` }`,
+		fix: f.objects.length ? `move it by [${ n3( s.x ) }, ${ n3( s.y ) }, ${ n3( s.z ) }] so it goes a little into it` : `the loose piece is around [${ n3( f.at.x ) }, ${ n3( f.at.y ) }, ${ n3( f.at.z ) }]: rebuild it reaching a few millimetres into the part it belongs to` };
+
+}
+
 export function findPlacement( THREE, { roots = [], intended = '' } = {}, L = PLACE ) {
 
 	const { units, near } = collect( THREE, roots );
-	const ray = new THREE.Raycaster(), findings = [];
+	const ray = new THREE.Raycaster(), findings = [], t0 = performance.now();
 	const meant = ( ...names ) => names.some( ( n ) => n && new RegExp( '(^|[^\\w])' + String( n ).replace( /[.*+?^${}()|[\]\\]/g, '\\$&' ) + '([^\\w]|$)' ).test( intended ) );
 	const add = ( f ) => { if ( ! meant( ...f.objects.slice( 0, 1 ) ) ) findings.push( f ); };
 
 	for ( const u of units ) {
 
+		// --- parts that look attached by their boxes but whose surfaces do not meet (also for a prop alone in the scene, which counts as its own ground)
+		if ( ! u.air && performance.now() - t0 < LOOSE.BUDGET_MS ) for ( const p of looseParts( THREE, u.o ) ) {
+
+			const n = nameOf( u.o );
+			if ( meant( p.name, n ) ) continue;
+			add( { kind: 'loose', objects: [ p.name, n, p.to ], gap: p.gap, _os: p.objects, _move: p.move, ...looseLine( p, n ) } );
+
+		}
 		if ( u.base ) continue;
 		const n = nameOf( u.o ), others = near( u ), c = u.box.getCenter( new THREE.Vector3() ), h = u.size.y;
 
@@ -219,6 +354,7 @@ export function findPlacement( THREE, { roots = [], intended = '' } = {}, L = PL
 				let nearest = null;
 				for ( const q of parts ) { if ( q === p ) continue; const g = boxGap( p.box, q.box ); if ( ! nearest || g.gap < nearest.gap ) nearest = { ...g, q }; }
 				if ( ! nearest || nearest.gap <= tol || nearest.gap > L.DETACH_MAX ) continue;
+				if ( findings.some( ( f ) => f.kind === 'loose' && f.objects[ 1 ] === n && f.objects[ 0 ] === nameOf( p.o ) ) ) continue; // said once, with the exact gap
 				if ( nearest.axis === 1 && p.box.min.y < nearest.q.box.min.y ) continue; // report the upper one of a pair, once
 				const pair = [ p.o.id, nearest.q.o.id ].sort().join( '-' ); if ( pairs.has( pair ) ) continue; pairs.add( pair );
 				const dir = [ 0, 0, 0 ]; dir[ nearest.axis ] = ( [ p.box.min.x, p.box.min.y, p.box.min.z ][ nearest.axis ] > [ nearest.q.box.min.x, nearest.q.box.min.y, nearest.q.box.min.z ][ nearest.axis ] ? - 1 : 1 ) * nearest.d[ nearest.axis ];
@@ -229,9 +365,10 @@ export function findPlacement( THREE, { roots = [], intended = '' } = {}, L = PL
 
 		}
 
+
 	}
 
-	const order = { inside: 0, under: 1, floating: 2, detached: 3, wrong_surface: 4, sunk: 5 };
+	const order = { inside: 0, under: 1, floating: 2, detached: 3, loose: 3, wrong_surface: 4, sunk: 5 };
 	findings.sort( ( a, b ) => order[ a.kind ] - order[ b.kind ] || ( b.gap || 0 ) - ( a.gap || 0 ) );
 	const counts = {}; for ( const f of findings ) counts[ f.kind ] = ( counts[ f.kind ] || 0 ) + 1;
 	// the worst few of each kind first, so one kind cannot crowd out the others
@@ -263,6 +400,7 @@ export function fixPlacement( THREE, ctx = {}, L = PLACE ) {
 
 			if ( f.kind === 'floating' || f.kind === 'sunk' ) { shift( THREE, f._o, 0, f._dy, 0 ); fixed.push( `${ f.kind === 'sunk' ? 'raised' : 'lowered' } "${ f.objects[ 0 ] }" ${ Math.abs( r2( f._dy ) ) } m onto "${ f.objects[ 1 ] }"` ); moved ++; }
 			else if ( f.kind === 'detached' ) { const m = f._move, lift = m[ 1 ] < 0 ? L.LIFT : 0; shift( THREE, f._o, m[ 0 ], m[ 1 ] + lift, m[ 2 ] ); fixed.push( `moved "${ f.objects[ 0 ] }" ${ f.gap } m onto "${ f.objects[ 2 ] }"` ); moved ++; }
+			else if ( f.kind === 'loose' && f._os.length ) { const k = 1 + 0.002 / Math.max( f.gap, 1e-6 ); for ( const o of f._os ) shift( THREE, o, f._move.x * k, f._move.y * k, f._move.z * k ); fixed.push( `moved "${ f.objects[ 0 ] }" ${ mm( f.gap ) } to join "${ f.objects[ 2 ] }"` ); moved ++; }
 
 		}
 		if ( ! moved ) break;

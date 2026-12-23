@@ -136,8 +136,8 @@ export function createSculta( { file, env = process.env, log = () => {} } = {} )
 
 	}
 
-	/** Run one program. { ok, glb (Buffer), parts, log, notes } or { ok: false, error, hint }. The message is Sculta's own. */
-	async function make( program ) {
+	/** Run one program (sizes in metres, or millimetres with unit 'mm'; the GLB is in metres either way). { ok, glb (Buffer), parts, log, notes } or { ok: false, error, hint }. The message is Sculta's own. */
+	async function make( program, { unit } = {} ) {
 
 		if ( ! ( await status() ).available ) return { ok: false, error: 'Sculta is not installed.' };
 		if ( typeof program !== 'string' || ! program.trim() ) return { ok: false, error: 'No program given.' };
@@ -146,7 +146,7 @@ export function createSculta( { file, env = process.env, log = () => {} } = {} )
 		try {
 
 			fs.writeFileSync( path.join( dir, 'prog.sculta' ), program.replace( /\r\n/g, '\n' ) );
-			const r = await runFile( cache.exe, [ 'eval', '--strict', '--scene', '--json', '--no-fs', '--out', 'out.glb', 'prog.sculta' ], { cwd: dir } );
+			const r = await runFile( cache.exe, [ 'eval', ...( unit === 'mm' ? [ '-u', 'mm' ] : [] ), '--strict', '--scene', '--json', '--no-fs', '--out', 'out.glb', 'prog.sculta' ], { cwd: dir } );
 			let j = null;
 			try { j = JSON.parse( r.stdout ); } catch { /* not JSON: report what there is */ }
 			const notes = r.stderr.split( /\r?\n/ ).map( ( l ) => l.trim() ).filter( Boolean ).join( '\n' ).split( dir ).join( '' );
@@ -185,7 +185,7 @@ export async function handleSculta( sculta, req, res, url, { send, readBody, loc
 	if ( p === '/api/sculta/path' ) return send( res, 200, await sculta.setPath( b.path ) );
 	if ( p === '/api/sculta/make' ) {
 
-		const r = await sculta.make( b.program );
+		const r = await sculta.make( b.program, { unit: b.unit } );
 		if ( ! r.ok ) return send( res, 200, r );
 		const { glb, ...rest } = r;
 		return send( res, 200, { ...rest, glb: glb.toString( 'base64' ) } );

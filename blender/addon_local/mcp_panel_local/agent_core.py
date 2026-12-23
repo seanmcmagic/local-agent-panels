@@ -34,6 +34,16 @@ try:
 except FileNotFoundError:   # an older install without it: no first-run screen, the panel works as before
     first_run = None
 
+# Pictures attached to a prompt and the clipboard helper (shared/agent-core/attachments.py + clipboard-image.ps1).
+try:
+    _at_spec = importlib.util.spec_from_file_location("mcp_panel_agent_core_attachments", _find("attachments.py"))
+    attachments = importlib.util.module_from_spec(_at_spec)
+    _at_spec.loader.exec_module(attachments)
+    if not attachments._script():           # in the repo the script sits in shared/agent-core, beside attachments.py
+        attachments = None
+except FileNotFoundError:   # an older install without it: no attach button, the panel works as before
+    attachments = None
+
 # "Share this build" cards (shared/agent-core/share_card.py, format gallery/FORMAT.md).
 try:
     _sc_spec = importlib.util.spec_from_file_location("mcp_panel_agent_core_share_card", _find("share_card.py"))

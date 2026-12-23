@@ -63,9 +63,22 @@ pitch -= a.look.y;`. Mode rigs already do this: use the rig for your mode and ch
 - Mouse `movementX > 0` is right: turning right **decreases** yaw (rotation about +Y is to the left).
 - Mouse `movementY > 0` is down: looking up needs `-movementY`.
 
+## Gamepad: menus, rumble, prompts
+
+Every game must be playable with only a gamepad. The panel does most of it:
+- **Menus work by themselves** when start, pause, win and lose screens are real `<button>` elements in `game.ui`, near
+  the middle of the view: the d-pad or left stick moves a highlight, A presses, B goes back, Menu resumes. Give the
+  button that should be picked first `data-first`, and a back button `data-back`. While a menu is open the game gets no
+  pad input, and the A that pressed "Start" does not also jump. Remove or hide the menu (`display: none`) to close it.
+- Pause: `if ( a.hit( 'pause' ) ) openPause();` (Menu on the pad, Esc on the keyboard).
+- Prompts: `const go = game.pad().active ? 'A' : 'Enter';` then "Press A to start" for a pad, "Press Enter to start" for keys.
+- Rumble on a hit, a crash or a landing, short and rare: `game.pad().rumble( 0.6, 0.3, 120 )` (strong 0-1, weak 0-1, ms).
+- `game.pad().lost` is true for one frame when the pad disconnects: open the pause screen.
+- No on-screen sticks or buttons for touch unless the user asks.
+
 ## Check it: `game {action: "controls"}`
 
 Run it after the camera and controls stage and after every change to movement. It presses W, A, S, D, moves the mouse,
 pushes both sticks and jumps, and says what happened on screen, for example
 `A: expected the hero to move left on screen, but it moved 7.9 m right`. Fix until it passes; it puts the hero back
-where it was afterwards. In a side-scroller it checks left, right and jump; in racing, throttle and steering.
+where it was afterwards. If a start or "Try again" menu is open it presses A first, like a player; never fake a gamepad yourself. In a side-scroller it checks left, right and jump; in racing, throttle and steering.

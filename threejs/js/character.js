@@ -10,6 +10,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { slimGLB, countTris } from './character-slim.js';
+import { drawnFrames } from './frames.js';
 import { loadClip, retarget } from './character-walk.js';
 
 export const CHARACTER_MODE = { id: 'character', name: 'Character (Humanoit)', icon: 'pi-user-edit', line: 'Shape a realistic adult character in the Humanoit editor, then bring it into the scene.' };
@@ -741,12 +742,12 @@ export function characterTools( vp, opts = {} ) {
 				vp.added?.( root );
 				vp.frame?.( [ root ] );
 				// Frames per second over two seconds, with the character in view.
-				const fps = await new Promise( ( res ) => { let n = 0; const s = performance.now(); const tick = () => { n ++; if ( performance.now() - s < 2000 ) requestAnimationFrame( tick ); else res( n / ( ( performance.now() - s ) / 1000 ) ); }; requestAnimationFrame( tick ); } );
+				const drawn = await drawnFrames( 2000 ), fps = drawn.length > 1 ? 1000 * drawn.length / drawn.reduce( ( n, t ) => n + t, 0 ) : null;
 				const mb = ( b ) => + ( b / 1048576 ).toFixed( 1 );
 				const report = {
 					exported: { file: ex.data.file, mb: mb( ex.data.bytes ), triangles: slim.before.tris, seconds: + exportS.toFixed( 1 ) },
 					slimmed: { file: saved.url, mb: mb( slim.after.bytes ), triangles: slim.after.tris, textures_shrunk: slim.textures_shrunk, seconds: + slimS.toFixed( 1 ) },
-					in_scene: { name: root.name, height_m: + ( box.max.y - box.min.y ).toFixed( 2 ), fps: Math.round( fps ) },
+					in_scene: { name: root.name, height_m: + ( box.max.y - box.min.y ).toFixed( 2 ), fps: fps === null ? 'not measured: the window is covered or minimised' : Math.round( fps ) },
 					...( walk ? { walk } : {} ),
 				};
 				pane?.show( null, `In the scene: ${ report.slimmed.mb } MB, ${ report.slimmed.triangles.toLocaleString() } triangles (from ${ report.exported.mb } MB, ${ report.exported.triangles.toLocaleString() }).` );

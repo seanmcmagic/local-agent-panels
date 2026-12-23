@@ -25,7 +25,12 @@ export const SCENE_ONLY = { id: 'scene', name: 'Scene only', icon: 'pi-image', l
 export const AUTO = { id: 'auto', name: 'Let the model choose', icon: 'pi-sparkles', line: 'The model picks the camera that fits.' };
 // Character mode (js/character.js): not a game camera; the model shapes a character in the Humanoit editor.
 export const CHARACTER = { id: 'character', name: 'Character (Humanoit)', icon: 'pi-user-edit', line: 'Shape a realistic adult character in Humanoit, then bring it into the scene.' };
-export const ALL_MODES = [ ...MODES, SCENE_ONLY, AUTO, CHARACTER ];
+// 3D print mode (js/cad.js): not a game camera; one real-size part, checked, saved as an STL. Needs Sculta (sculta.mjs).
+export const PRINT = { id: 'print', name: '3D print', icon: 'pi-box', line: 'Design a part in millimetres, check it, save the STL file.' };
+export const ALL_MODES = [ ...MODES, SCENE_ONLY, AUTO, CHARACTER, PRINT ];
+const PRINT_WORDS = /\b(3d[- ]?print\w*|print(able|ing)? (part|file|model)|\.?stl\b|slicer|filament|cad (part|model|design))/i;
+/** Does this ask for something to make on a 3D printer? */
+export const isPrintRequest = ( t ) => PRINT_WORDS.test( String( t || '' ) );
 export const modeById = ( id ) => ALL_MODES.find( ( m ) => m.id === id ) || null;
 
 const GAME_WORDS = /\b(game|playable|play as|player|you (control|play|steer|drive|fly|run|jump)|level\b|levels\b|score|enemies|enemy|boss|lives\b|win\b|lose\b|collect\w*|shoot\w*|platformer|shooter|racer|puzzle|arcade|controls?\b|wasd|gamepad|joystick|respawn|checkpoint|power-?ups?|high ?score|game over)/i;
@@ -66,6 +71,7 @@ export function decideMode( text ) {
 /** The lines added to the system prompt for a chosen mode. */
 export function modeInstructions( id ) {
 
+	if ( id === 'print' ) return 'Mode: 3D print. The user wants a real object from their 3D printer, not a scene or a game. First read the print-parts guide and call progress with a short plan. Then say in one short sentence what the part is and its main sizes in millimetres, and make it with make_part: use a recipe when one fits, else write a program. If a size the part has to fit is missing (a phone, a shelf, a screw), use a common one and say which. Read the checks in the result and fix what is not ok. Compare openings_from_above and the picture with the request: every hole, slot, compartment and lid must be there, because the checks pass a part that lacks them. Look once, and save the STL with save: true. No ground, sky, lights or scripts. Finish with the sizes, the file, how to lay it on the bed, and anything the checks could not settle: they measure shape, not strength.';
 	if ( ! id || id === 'scene' || id === 'character' ) return ''; // character: js/character.js characterInstructions
 	if ( id === 'auto' ) return 'Game mode: you choose. Pick the camera mode that fits the request (first-person, third-person, top-down, side-scroller, isometric or racing), write it in the progress note ("Mode: ..."), read that mode\'s guide (mode-first-person, third-person-camera, mode-top-down, mode-side-scroller, mode-isometric, mode-racing) and save its rig as your camera script before building gameplay. Controls: every input comes from game.actions() and movement from game.moveVector(camera); never write your own axis or sign math (controls guide). After the camera stage and after any movement change, run game {action:"controls"} and fix what it reports until it passes.';
 	const m = modeById( id );

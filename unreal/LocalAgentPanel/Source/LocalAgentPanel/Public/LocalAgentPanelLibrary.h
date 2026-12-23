@@ -24,6 +24,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "LocalAgentPanel")
 	static void SetStatus(const FString& Status, const FString& Model);
 
+	/** The pictures waiting in the composer (file paths) and a note about them ("" = none). */
+	UFUNCTION(BlueprintCallable, Category = "LocalAgentPanel")
+	static void SetAttachments(const TArray<FString>& Paths, const FString& Note);
+
 	/** First-run screen content (JSON from local_agent_panel.setup_model); "{}" = the normal empty chat. */
 	UFUNCTION(BlueprintCallable, Category = "LocalAgentPanel")
 	static void SetSetup(const FString& Json);

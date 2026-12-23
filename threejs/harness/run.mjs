@@ -215,7 +215,7 @@ async function main() {
 			const mode = typeof o.mode === 'string' ? o.mode : null;
 			if ( o.pre ) await cdp.send( 'Runtime.evaluate', { expression: String( o.pre ), returnByValue: true } ); // e.g. keep the hero alive for the check
 			const r = await cdp.send( 'Runtime.evaluate', { awaitPromise: true, returnByValue: true, expression: `(async () => { ${ src }; const g = window.__game; if ( ! g ) return { skipped: 'no window.__game' };
-				return controlsCheck( { THREE: g.THREE, scene: g.scene, camera: g.camera, hero: findHero( g.scene ), mode: ${ JSON.stringify( mode ) } || g.mode || 'third-person', actions: ${ JSON.stringify( o.actions ? String( o.actions ).split( ',' ) : null ) } } ); })()` } );
+				return controlsCheck( { THREE: g.THREE, scene: g.scene, camera: g.camera, hero: findHero( g.scene ), mode: ${ JSON.stringify( mode ) } || g.mode || 'third-person', actions: ${ JSON.stringify( o.actions ? String( o.actions ).split( ',' ) : null ) }, inMenu: g.inMenu || null } ); })()` } );
 			res = { ok: ! consoleLines.some( ( l ) => /^\[(error|exception)/.test( l ) ) };
 			res.controls = r.result?.value ?? { error: r.exceptionDetails?.exception?.description || r.exceptionDetails?.text };
 			if ( res.controls?.ok === false ) res.ok = false;

@@ -58,6 +58,13 @@ private:
 	FReply Send(const FString& Text);
 	FReply OnSendOrStop();
 	FReply OnKey(const FGeometry&, const FKeyEvent&);
+	/** Pictures for the next message: the attach button's file dialog, the chips above the input, dropped files. */
+	FReply OnAttach();
+	void RebuildTray();
+	virtual FReply OnDragOver(const FGeometry& Geometry, const FDragDropEvent& Event) override;
+	virtual FReply OnDrop(const FGeometry& Geometry, const FDragDropEvent& Event) override;
+	TSharedPtr<class SWrapBox> Tray;
+	TSharedPtr<class STextBlock> TrayNote;
 	const FSlateBrush* ImageBrush(const FString& Path);
 
 	TSharedPtr<SScrollBox> Chat;

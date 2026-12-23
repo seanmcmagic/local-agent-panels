@@ -5,6 +5,8 @@
 //
 // It drives the game through the same events a player makes: keydown/keyup on window, mousemove with the right
 // button held (or pointer lock), and a fake gamepad in the standard mapping (navigator.getGamepads).
+// While a menu is open the pad works the menu, not the hero (js/gamepad.js). So with inMenu() given, the check first gets
+// through the menus the way a player does (A on the highlighted button), again when the game ends in the middle of it.
 // "Up the screen" is the ground direction that points up in the camera's view; "right" is the camera's right.
 
 export const CONTROLS_ACTIONS = {
@@ -37,6 +39,14 @@ function fakePad() {
 
 }
 
+/** The buttons a player sees right now, for the message about a menu that stays open. */
+function menuWords() {
+
+	const seen = [ ...( document.getElementById( 'gameUI' ) || document.body ).querySelectorAll( 'button, [role="button"], a[href]' ) ].filter( ( e ) => e.offsetParent !== null );
+	return seen.slice( 0, 5 ).map( ( e ) => `"${ e.textContent.trim().slice( 0, 30 ) }"` ).join( ', ' ) || 'no button found';
+
+}
+
 const KEY = { w: [ 'w', 'KeyW' ], s: [ 's', 'KeyS' ], a: [ 'a', 'KeyA' ], d: [ 'd', 'KeyD' ], ' ': [ ' ', 'Space' ] };
 function key( k, down ) {
 
@@ -61,7 +71,7 @@ async function mouseMove( dx, dy, steps = 12 ) {
 }
 
 /** Run the actions for a mode; each returns plain sentences when the result is wrong. */
-export async function controlsCheck( { THREE, scene, camera, hero, mode = 'third-person', invertY = false, hold = 900, actions = null } ) {
+export async function controlsCheck( { THREE, scene, camera, hero, mode = 'third-person', invertY = false, hold = 900, actions = null, inMenu = null } ) {
 
 	const list = actions || CONTROLS_ACTIONS[ mode ] || CONTROLS_ACTIONS[ 'third-person' ];
 	const v = () => new THREE.Vector3();
@@ -159,12 +169,35 @@ export async function controlsCheck( { THREE, scene, camera, hero, mode = 'third
 
 	}
 
+	let clicked = 0;
+	/** Press A until no menu is open. false = a menu stays open. */
+	async function leaveMenus() {
+
+		if ( ! inMenu ) return true;
+		await sleep( 120 ); // a menu that has just opened is seen one frame later
+		for ( let i = 0; i < 6 && inMenu(); i ++ ) { pad.set( { buttons: [ 0 ] } ); await sleep( 150 ); pad.set(); await sleep( 350 ); if ( ! inMenu() ) clicked ++; }
+		return ! inMenu();
+
+	}
+
 	try {
 
 		if ( ! hero ) return { ok: false, mode, problems: [ 'No hero found: name the player object "player" so the controls check can find it.' ], actions: [] };
-		for ( const a of list ) if ( steps[ a ] ) await steps[ a ]();
+		for ( const a of list ) if ( steps[ a ] ) {
+
+			let n = report.length, open = ! await leaveMenus();
+			if ( ! open ) {
+
+				await steps[ a ]();
+				// the game ended or paused during this action: start it again and judge the action once more
+				if ( report.length > n && ! report[ n ].ok && inMenu?.() ) { report.length = n; problems.pop(); open = ! await leaveMenus(); if ( ! open ) await steps[ a ](); }
+
+			}
+			if ( open ) { problems.length = 0; problems.push( `A menu is open and pressing A does not close it: ${ menuWords() }. The controls cannot be checked behind a menu. Its button must start the game and hide the menu (display: none, or remove it). The pad itself is fine.` ); break; }
+
+		}
 
 	} finally { pad.restore(); for ( const k of [ 'w', 'a', 's', 'd', ' ' ] ) key( k, false ); }
-	return { ok: ! problems.length, mode, passed: report.filter( ( x ) => x.ok ).length, of: report.length, problems, actions: report };
+	return { ok: ! problems.length, mode, menus: clicked, passed: report.filter( ( x ) => x.ok ).length, of: report.length, problems, actions: report };
 
 }

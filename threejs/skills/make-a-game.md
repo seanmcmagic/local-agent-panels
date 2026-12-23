@@ -29,7 +29,10 @@ position (that is the feet), and do not use a fixed world offset such as `positi
 Start the player somewhere open (a street or a rooftop centre), not touching a wall. If a `look` shows one flat colour
 filling the view, the camera is inside something: move the player or the camera before going on.
 
-**HUD:** plain HTML over the viewport. Add it to `game.ui` (the box over the game view; in the exported game it is the page), in one element with a fixed id,
+**Title, difficulty, pause, HUD, win and lose, and the finished look: two calls, guide `finished-game`.** Use them for every
+game with a start, an end or a score, instead of your own HTML.
+
+**Other HUD parts:** plain HTML over the viewport. Add it to `game.ui` (the box over the game view; in the exported game it is the page), in one element with a fixed id,
 create it only if missing, and hide it when `!game.playing`.
 ```js
 let hud = document.getElementById('hud-score'); if (!hud) { hud = document.createElement('div'); hud.id = 'hud-score';

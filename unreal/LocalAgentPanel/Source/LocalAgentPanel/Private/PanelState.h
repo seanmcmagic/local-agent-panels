@@ -23,6 +23,9 @@ struct FPanelState
 	/** First-run "Connect a model" content from Python (JSON, every sentence filled in): {} normal, {"looking"},
 	 *  {"found"} or the full setup screen. Drawn by SLocalAgentPanel::MakeSetupState. */
 	FString SetupJson;
+	/** Pictures waiting in the composer (file paths) and the last thing to say about them; set from Python. */
+	TArray<FString> Attachments;
+	FString AttachNote;
 
 	static FPanelState& Get()
 	{

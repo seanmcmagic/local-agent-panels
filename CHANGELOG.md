@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 (2026-12-23)
+
+- **Ready-made magic effects:** `game.vfx` plays lightning, frost, plasma, portals, shields, smoke and explosions from 00GameDevs (MIT, bundled), in the
+  panel and in exported games. Guide: `vfx-effects`. The model is reminded of them when its plan or script mentions such an effect.
+- **More for the three.js panel:** finished-game helpers (`game.look`, `game.shell`), gamepad menus and rumble, a 3D print mode (needs Sculta),
+  optional Android apps, Stop that puts everything back, and exports that handle heavy scenes. Details: [threejs/CHANGELOG.md](threejs/CHANGELOG.md).
+
+### Added (all four panels)
+
+- **Pictures in the composer, as in the ComfyUI panel.** Paste a picture with Ctrl+V, drop a picture file on the
+  panel, or pick one with the attach button. Each waits as a chip with a thumbnail and a remove button (4 per
+  message, 20 MB each). It is sent once with the request, shrunk to 1024 px, as an image part marked as reference
+  material. A model that cannot see pictures gets the text only and the chat says so. With Claude as the backend
+  the picture's path is handed over instead, since Claude Code opens files itself.
+- **Copy a picture out of the chat.** Sent pictures and viewport looks have a Copy button.
+- three.js: text that arrives with a pasted picture is kept, and a long paste (over 800 characters or 12 lines)
+  becomes a document chip instead of filling the box.
+- Blender, Unity and Unreal read clipboard pictures through `shared/agent-core/clipboard-image.ps1` (Windows
+  PowerShell), because their UI toolkits read only text from the clipboard. On macOS and Linux the attach button,
+  drop and a pasted file path work; clipboard pictures and Copy do not yet.
+
 ## 0.2.2 (2026-12-21)
 
 A three.js panel release. The other panels are unchanged. Details: [threejs/CHANGELOG.md](threejs/CHANGELOG.md).

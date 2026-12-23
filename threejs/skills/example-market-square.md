@@ -17,7 +17,7 @@ k.well({ name: 'Well', at: [0, 0] });
 const stall = (name, at, rotY, color) => { const g = new THREE.Group(); g.name = name; scene.add(g); const t = game.size('table').typical;
   add(g, name + '_table', new THREE.BoxGeometry(2.2, 0.08, 1), '#a9814f', 0, t, 0);
   for (const [i, [x, z]] of [[-1, -0.45], [1, -0.45], [-1, 0.45], [1, 0.45]].entries()) add(g, name + '_post_' + i, new THREE.BoxGeometry(0.07, 2.1, 0.07), '#6b4a2b', x, 1.05, z);
-  for (const s of [-1, 1]) { const a = add(g, name + '_awning_' + (s < 0 ? 'a' : 'b'), new THREE.BoxGeometry(2.4, 0.04, 0.75), color, 0, 2.28, s * 0.33); a.rotation.x = s * 0.35; }
+  for (const s of [-1, 1]) { const a = add(g, name + '_awning_' + (s < 0 ? 'a' : 'b'), new THREE.BoxGeometry(2.4, 0.04, 0.75), color, 0, 2.16, s * 0.33); a.rotation.x = s * 0.35; }
   g.rotation.y = THREE.MathUtils.degToRad(rotY); game.placeOn(g, at); return g; };
 stall('Stall_1', [-5, -4], 30, '#c0392b'); stall('Stall_2', [5, -4], -30, '#2e86c1'); stall('Stall_3', [-5, 5], 150, '#d4ac0d'); stall('Stall_4', [5, 5], -150, '#27ae60');
 k.crate({ at: [-3.4, -3.2] }); k.barrel({ at: [3.4, -3.3] }); k.barrel({ at: [6.6, 4.2] });

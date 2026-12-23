@@ -2,11 +2,12 @@
 // URL parameters (all optional): base, model, thinking=1, rounds, vision=auto|on|off,
 // job=<id> (headless harness run, see harness/run.mjs), mock=1 (static demo transcript).
 
+import { PRINTERS } from './cad.js';
 import { createViewport, wantsWebGPU } from './viewport.js';
-import { buildTools, sceneSummary, runScripts, syncSculta, grammarApplied, attachDeck } from './tools.js';
+import { buildTools, sceneSummary, runScripts, syncSculta, syncPrint, syncAndroid, grammarApplied, attachDeck } from './tools.js';
 import { Agent, buildSystem } from './agent.js';
-import { ALL_MODES, modeById, decideMode, modeInstructions } from './modes.js';
-import { createAttachments } from './attachments.js';
+import { ALL_MODES, modeById, decideMode, modeInstructions, isPrintRequest } from './modes.js';
+import { createAttachments, withCopy } from './attachments.js';
 import { parsePlan } from './plan.js';
 import { assetTools, ASSET_RULE } from './assets.js';
 import { syncCharacter, characterInstructions, isCharacterRequest, characterRunTags, takePendingPicture, recordPictureBuild, useReference, shrinkPicture } from './character.js';
@@ -309,7 +310,7 @@ function refreshChip() {
 // ------------------------------------------------------------------- agent
 
 // The three.js names for the helpers the shared placement rule speaks of (js/placement.js, guide "placement").
-const DECK_RULE = 'Sounds and particles in run_js are ready, never write your own: game.sfx.play("coin"), game.burst("sparks", position), game.trail(object); guides sfx, vfx-bursts.';
+const DECK_RULE = 'Sounds and particles in run_js are ready, never write your own: game.sfx.play("coin"), game.burst("sparks", position), game.trail(object), and bigger ready-made effects with game.vfx("thunder-strike", enemy); guides sfx, vfx-bursts, vfx-effects. A game\'s look and its title, pause, HUD, win and lose screens are ready too: await game.look("golden"), game.shell({title, start}), game.hud({Score}), game.win(), game.lose(), game.running; read the guide finished-game before you write any of them.';
 const PLACE_HELPERS = 'Placement helpers in run_js: game.placeOn(obj, [x, z] or surface), game.stack(top, bottom), game.beside(obj, target, { side, gap, on }), game.scatter(make, { count, area, only, avoid }), game.tagSurface(obj, type). Ready-made blocks at real sizes, to use before building your own: game.kit.house / tree / terrace / road / dock / boat / fence / lampPost / bench / well ({ at: [x, z] }), guide: kit; worked examples: guides example-harbour-village, example-campsite, example-market-square. look returns a "placement" list; look with fix_placement: true fixes floating and sunk objects. Guide: placement.';
 
 const undoStack = [];
@@ -342,18 +343,33 @@ let scultaOn = false, grammarFor = null, grammarOk = false;
 async function refreshSculta( { probeGrammar = false } = {} ) {
 
 	const st = await fetch( '/api/sculta' ).then( ( r ) => r.json() ).catch( () => ( { available: false } ) );
-	if ( st.available && probeGrammar && grammarFor !== settings.base + '|' + settings.model ) { grammarFor = settings.base + '|' + settings.model; grammarOk = await grammarApplied( settings.base, settings.model ); }
-	const was = scultaOn;
-	scultaOn = syncSculta( st.available, { tools, agent, vp, settings: () => settings, grammar: grammarOk } );
-	if ( was !== scultaOn ) await fetch( '/api/skills' ).then( ( r ) => r.json() ).then( ( d ) => { skillList = d.skills || []; } ).catch( () => {} );
+	if ( st.available && settings.sculta !== false && probeGrammar && grammarFor !== settings.base + '|' + settings.model ) { grammarFor = settings.base + '|' + settings.model; grammarOk = await grammarApplied( settings.base, settings.model ); }
+	scultaOn = syncSculta( st.available && settings.sculta !== false, { tools, agent, vp, settings: () => settings, grammar: grammarOk } );
+	await fetch( '/api/skills' ).then( ( r ) => r.json() ).then( ( d ) => { skillList = ( d.skills || [] ).filter( ( k ) => scultaOn || ( k.name !== 'sculta-props' && k.name !== 'print-parts' ) ); } ).catch( () => {} ); // its guide goes with the tool
+	syncPrint( scultaOn && chatMode === 'print', { tools, agent, vp, settings: () => settings } );
+	if ( $( 'printTab' ) ) $( 'printTab' ).hidden = ! scultaOn;
+	$( 'scultaOn' ).checked = settings.sculta !== false; $( 'scultaOn' ).disabled = ! st.available;
 	const note = $( 'scultaNote' );
-	if ( note ) note.textContent = st.available ? `Found: Sculta ${ st.version }. The model can use make_prop.` : ( st.error || 'Not found. Optional: without it nothing changes.' );
+	if ( note ) note.textContent = st.available ? `Found: Sculta ${ st.version }. ${ scultaOn ? 'The model can use it for props.' : 'Switched off: the model builds with three.js only.' }` : ( st.error || 'Not found. Optional: without it nothing changes.' );
 	if ( $( 'scultaPath' ) && document.activeElement !== $( 'scultaPath' ) ) $( 'scultaPath' ).value = st.saved || '';
 	return st;
 
 }
 
-refreshSculta();
+// Android apps (optional, android.mjs): the tool and its guide exist only when the Android tools were found and the user switched it on.
+let androidOn = false;
+async function refreshAndroid() {
+
+	const st = await fetch( '/api/android' ).then( ( r ) => r.json() ).catch( () => ( { available: false, missing: [] } ) );
+	androidOn = syncAndroid( st.available && st.on, { tools, agent, vp } );
+	skillList = skillList.filter( ( k ) => androidOn || k.name !== 'android-apps' );
+	$( 'androidOn' ).checked = !! st.on; $( 'androidOn' ).disabled = ! st.available;
+	$( 'androidNote' ).textContent = ! st.available ? `Optional: needs ${ ( st.missing || [] ).join( ', ' ) || 'the Android SDK and a JDK' }. Without them nothing changes.` : st.on ? `On. Apps are kept in ${ st.folder }. Your phone or tablet needs USB debugging.` : 'Android tools found. Off: the model cannot build or install apps.';
+	return st;
+
+}
+
+skillsReady.then( () => refreshSculta() ).then( () => refreshAndroid() );
 agent.runTags = () => ( chatMode === 'character' ? characterRunTags() : {} ); // mature runs are not shareable; picture builds keep their reference
 coreReady.then( () => { agent.coreText = coreText; } );
 
@@ -795,6 +811,7 @@ async function send() {
 
 	if ( ! agent.server?.online ) await probe();
 	if ( chatMode === null && isCharacterRequest( text ) ) setMode( 'character' );
+	if ( chatMode === null && scultaOn && isPrintRequest( text ) ) setMode( 'print' );
 	if ( chatMode === null ) {
 
 		const d = decideMode( text );
@@ -832,6 +849,8 @@ async function takeAttachments( keep = false ) {
 	}
 	const b = el( 'div', 'bubble attached' );
 	b.append( icon( 'pi-file-import' ), el( 'span', null, 'Attached: ' + list.map( ( a ) => a.name ).join( ', ' ) ) );
+	// the pictures that went along, each with a Copy button (as chat pictures have in the ComfyUI panel)
+	for ( const a of list ) if ( a.kind === 'image' && ( agent.nextAttachments || [] ).includes( a ) ) { const im = el( 'img', 'attached-pic' ); im.src = a.url; im.alt = a.name; im.title = a.name; b.append( withCopy( im ) ); }
 	clearEmpty(); log.append( b );
 
 }
@@ -843,12 +862,14 @@ async function takeAttachments( keep = false ) {
 function setMode( id ) {
 
 	chatMode = id;
-	vp.game.mode = id && id !== 'scene' && id !== 'character' ? id : null;
+	vp.game.mode = id && id !== 'scene' && id !== 'character' && id !== 'print' ? id : null;
 	syncCharacter( id === 'character', { tools, agent, vp, settings: () => settings } );
+	syncPrint( scultaOn && id === 'print', { tools, agent, vp, settings: () => settings } );
 	const m = id ? modeById( id ) : null;
 	$( 'modeChip' ).hidden = ! m || id === 'scene';
 	if ( m ) { $( 'modeName' ).textContent = m.name; $( 'modeIcon' ).className = 'pi ' + m.icon; }
 	$( 'modeMenu' ).hidden = true;
+	$( 'printTab' )?.classList.toggle( 'on', id === 'print' );
 	$( 'charTab' )?.classList.toggle( 'on', id === 'character' ); // the Character button beside the view tabs
 
 }
@@ -915,7 +936,7 @@ function showModeCard( text ) {
 function buildModeMenu() {
 
 	const menu = $( 'modeMenu' );
-	menu.replaceChildren( ...ALL_MODES.map( ( m ) => {
+	menu.replaceChildren( ...ALL_MODES.filter( ( m ) => m.id !== 'print' || scultaOn ).map( ( m ) => {
 
 		const b = el( 'button', m.id === chatMode ? 'on' : '' );
 		b.append( icon( m.icon ), el( 'span', null, m.name ) );
@@ -995,6 +1016,7 @@ function buildSettings( rebuildPresets = false ) {
 	$( 'rounds' ).value = settings.rounds;
 	$( 'vision' ).checked = settings.vision !== 'off';
 	$( 'effects' ).checked = !! settings.effects;
+	$( 'printBed' ).value = settings.bed || ''; $( 'printers' ).replaceChildren( ...PRINTERS.map( ( p ) => new Option( p, p ) ) );
 	$( 'modelFollowups' ).checked = settings.modelFollowups !== false;
 	$( 'saveRuns' ).checked = settings.saveRuns !== false;
 	$( 'webgpu' ).checked = settings.webgpu === true;
@@ -1029,7 +1051,10 @@ $( 'modelFollowups' ).onchange = () => { settings.modelFollowups = $( 'modelFoll
 const showAssetFolders = () => fetch( '/api/assets' ).then( ( r ) => r.json() ).then( ( s ) => { if ( document.activeElement !== $( 'assetFolders' ) ) $( 'assetFolders' ).value = ( s.saved || [] ).join( '\n' ); $( 'assetNote' ).textContent = `${ s.folders } folder${ s.folders === 1 ? '' : 's' } searched${ s.online ? ', plus free online libraries' : '' }.`; } ).catch( () => {} );
 showAssetFolders();
 $( 'assetFolders' ).onchange = () => fetch( '/api/assets/folders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { folders: $( 'assetFolders' ).value.split( /\r?\n/ ) } ) } ).then( ( r ) => r.json() ).then( ( r ) => showAssetFolders().then( () => { if ( r.not_found ) $( 'assetNote' ).textContent += ` ${ r.not_found } not found.`; } ) ).catch( () => {} );
+$( 'scultaOn' ).onchange = () => { settings.sculta = $( 'scultaOn' ).checked; persist(); refreshSculta(); };
+$( 'printBed' ).onchange = () => { settings.bed = $( 'printBed' ).value.trim(); persist(); };
 $( 'scultaPath' ).onchange = async () => { await fetch( '/api/sculta/path', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { path: $( 'scultaPath' ).value.trim() } ) } ).then( ( r ) => r.json() ).then( ( r ) => { if ( r.error ) $( 'scultaNote' ).textContent = r.error; else refreshSculta(); } ).catch( () => {} ); };
+$( 'androidOn' ).onchange = () => fetch( '/api/android/allow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { on: $( 'androidOn' ).checked } ) } ).then( () => refreshSculta() ).then( () => refreshAndroid() ).catch( () => {} );
 $( 'saveRuns' ).onchange = () => { settings.saveRuns = $( 'saveRuns' ).checked; persist(); };
 $( 'webgpu' ).onchange = () => { settings.webgpu = $( 'webgpu' ).checked; persist(); };
 $( 'effects' ).onchange = () => { settings.effects = $( 'effects' ).checked; settings.stepDelay = settings.effects ? 250 : 0; applyEffects(); persist(); };
