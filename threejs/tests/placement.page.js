@@ -33,6 +33,42 @@ const shed = new THREE.Group(); shed.name = 'Shed'; shed.add( box( 'Shed_walls',
 
 const has = ( lines, ...words ) => lines.some( ( l ) => words.every( ( w ) => l.includes( w ) ) );
 
+/** A tilted model is measured by its points, not by the box round its box; a tree or a car asked into a house goes next to it. */
+export async function testTilted() {
+
+	const vp = window.__vp, tools = Object.fromEntries( buildTools( vp, {} ).map( ( t ) => [ t.name, t ] ) ), bad = [], need = ( ok, what ) => { if ( ! ok ) bad.push( what ); }, T = vp.THREE;
+	vp.clear(); await runCode( vp, `const M = new THREE.MeshStandardMaterial(), g = new THREE.Mesh( new THREE.BoxGeometry( 80, 0.2, 80 ), M ); g.name = 'Lawn'; g.position.y = - 0.1; scene.add( g );
+const w = new THREE.Mesh( new THREE.BoxGeometry( 8, 5, 6 ), M ); w.name = 'House_1'; w.position.set( 0, 2.5, 0 ); scene.add( w );
+const inner = new THREE.Mesh( new THREE.BoxGeometry( 10, 8, 9 ).rotateX( 0.7 ).rotateZ( 0.5 ), M ); inner.rotation.set( 0, 0, - 0.5 ); inner.updateMatrix(); const back = new THREE.Group(); back.rotation.set( - 0.7, 0, 0 ); back.add( inner ); const h = new THREE.Group(); h.name = 'House_tilted'; h.add( back ); h.position.set( 20, 4, 0 ); scene.add( h );
+for ( const n of [ 'Tree_1', 'Car_1' ] ) { const t = new THREE.Mesh( new THREE.BoxGeometry( 2, 3, 2 ), M ); t.name = n; t.position.set( - 20, 1.5, 10 ); scene.add( t ); }` );
+	const at = ( n ) => vp.scene.getObjectByName( n ), exact = ( n ) => new T.Box3().setFromObject( at( n ), true );
+	need( Math.abs( exact( 'House_tilted' ).min.y ) < 0.01, 'the test house itself is not on the ground' );
+	const told = findPlacement( T, { roots: vp.scene.children } ).lines.filter( ( l ) => l.includes( 'House_tilted' ) ); need( ! told.length, 'a tilted house on the ground is complained about: ' + told );
+	at( 'House_tilted' ).position.y += 3; await runCode( vp, "game.placeOn( 'House_tilted' );" ); need( Math.abs( exact( 'House_tilted' ).min.y ) < 0.02, 'a tilted house stands ' + exact( 'House_tilted' ).min.y.toFixed( 2 ) + ' m off the ground' );
+	for ( const [ n, spot ] of [ [ 'Tree_1', '[ 1, 2 ]' ], [ 'Car_1', '[ - 1, - 2 ]' ] ] ) { await runCode( vp, `game.placeOn( '${ n }', ${ spot } );` ); const b = exact( n ), c = b.getCenter( new T.Vector3() ); need( Math.abs( b.min.y ) < 0.01, n + ' asked into a house stands at ' + b.min.y.toFixed( 2 ) ); need( Math.abs( c.x ) > 4 || Math.abs( c.z ) > 3, n + ' is still inside the house' ); }
+	await runCode( vp, "game.placeOn( 'Tree_1', 'House_1' );" ); need( Math.abs( exact( 'Tree_1' ).min.y - 5 ) < 0.01, 'a tree put on a house on purpose is not on it' );
+	void tools; vp.clear(); return { ok: ! bad.length, problems: bad };
+
+}
+
+/** "Park Bench" is not a park and "Street Lamp" is not a street; a lamp post through the seat of a bench is seen, a sitting person is not. */
+export async function testPostThroughBench() {
+
+	const vp = window.__vp, T = vp.THREE, bad = [], need = ( ok, what ) => { if ( ! ok ) bad.push( what ); };
+	vp.clear(); await runCode( vp, `const M = new THREE.MeshStandardMaterial(), box = ( n, w, h, d, x, y, z, to = scene ) => { const m = new THREE.Mesh( new THREE.BoxGeometry( w, h, d ), M ); m.name = n; m.position.set( x, y, z ); to.add( m ); return m; };
+box( 'Park_ground', 40, 0.2, 40, 0, - 0.1, 0 ); box( 'Street_1', 40, 0.02, 4, 0, 0.01, 10 );
+const g = new THREE.Group(); g.name = 'Park Bench'; box( 'seat', 3, 0.08, 0.6, 0, 0.42, 0, g ); box( 'leg_l', 0.1, 0.4, 0.6, - 1.4, 0.2, 0, g ); box( 'leg_r', 0.1, 0.4, 0.6, 1.4, 0.2, 0, g ); box( 'back', 3, 0.5, 0.08, 0, 0.7, - 0.3, g ); scene.add( g );
+box( 'Street Lamp Left', 0.3, 3.5, 0.2, - 1, 1.75, 0 ); box( 'LampPost_2', 0.3, 3.5, 0.2, 1, 1.75, 0 ); box( 'Street Lamp Beside', 0.3, 3.5, 0.2, 2.2, 1.75, 0 );
+const geo = new THREE.BoxGeometry( 0.5, 1.3, 0.55 ), k = geo.attributes.position.count, w = new Float32Array( k * 4 ); for ( let i = 0; i < k; i ++ ) w[ i * 4 ] = 1;
+geo.setAttribute( 'skinIndex', new THREE.BufferAttribute( new Uint16Array( k * 4 ), 4 ) ); geo.setAttribute( 'skinWeight', new THREE.BufferAttribute( w, 4 ) );
+for ( const [ n, x, z ] of [ [ 'Anna', 0, 0.1 ], [ 'Bob', 0.2, - 0.3 ] ] ) { const p = new THREE.Group(), b = new THREE.Bone(), s = new THREE.SkinnedMesh( geo, M ); p.name = n; s.add( b ); s.bind( new THREE.Skeleton( [ b ] ) ); s.position.y = 0.65; p.add( s ); p.position.set( x, 0, z ); scene.add( p ); }` );
+	const { lines } = findPlacement( T, { roots: vp.scene.children } );
+	need( has( lines, 'Street Lamp Left', 'Park Bench' ), 'a lamp through the seat is not seen' ); need( has( lines, 'LampPost_2', 'Park Bench' ), 'a lamp post through the seat is not seen' );
+	need( ! has( lines, 'Street Lamp Beside' ), 'a lamp beside the bench is complained about' ); need( ! has( lines, 'Anna' ), 'a sitting person is complained about' ); need( has( lines, 'Bob', 'Park Bench' ), 'a person standing in the back of the bench is not seen' ); need( ! lines.some( ( l ) => /Street_1|Park_ground/.test( l ) ), 'the ground is complained about' );
+	vp.clear(); if ( bad.length ) throw new Error( bad.join( ' | ' ) + ' :: ' + lines.join( ' / ' ) ); return { ok: true };
+
+}
+
 /** Stage gate: a stage with open findings is not ticked until they are fixed or marked as meant; two refusals at most. */
 export async function testStageGate() {
 
@@ -122,6 +158,20 @@ export async function testLookViews() {
 	if ( slow.w !== 640 || slow.h !== 400 ) fail( 'small picture for slow servers', [ slow.w, slow.h ] );
 	vp.clear();
 	return { ok: true, sheet: [ im.w, im.h ], picture: j.picture, tiles: t };
+
+}
+
+/** Somebody put under a palm or where a car stands goes on the ground, not on top. */
+export async function testPersonOnGround() {
+
+	const vp = window.__vp, THREE = vp.THREE; vp.clear();
+	const box = ( n, w, h, d, x, y, z ) => { const m = new THREE.Mesh( new THREE.BoxGeometry( w, h, d ), new THREE.MeshStandardMaterial() ); m.name = n; m.position.set( x, y, z ); vp.scene.add( m ); return m; };
+	box( 'ground', 40, 0.2, 40, 0, - 0.1, 0 ); box( 'palm_1', 4, 1, 4, 5, 5, 0 ); box( 'car_2', 2, 1.4, 4, - 5, 0.7, 0 ); box( 'stage', 4, 1, 4, 0, 0.5, 8 );
+	const g = new THREE.BoxGeometry( 0.4, 1.7, 0.3 ).translate( 0, 0.85, 0 ), n = g.attributes.position.count, bone = new THREE.Bone(); g.setAttribute( 'skinIndex', new THREE.Uint16BufferAttribute( new Uint16Array( n * 4 ), 4 ) ); g.setAttribute( 'skinWeight', new THREE.Float32BufferAttribute( Array.from( { length: n * 4 }, ( _, i ) => ( i % 4 ? 0 : 1 ) ), 4 ) );
+	const ben = new THREE.Group(), skin = new THREE.SkinnedMesh( g, new THREE.MeshStandardMaterial() ); ben.name = 'Ben'; skin.add( bone ); skin.bind( new THREE.Skeleton( [ bone ] ) ); ben.add( skin ); vp.scene.add( ben );
+	const at = async ( x, z ) => { await runCode( vp, `game.placeOn( byName( 'Ben' ), [ ${ x }, ${ z } ] );` ); return ben.position.y; }, palm = await at( 5, 0 ), car = await at( - 5, 0 ), stage = await at( 0, 8 ); vp.clear();
+	if ( Math.abs( palm ) > 0.05 || Math.abs( car ) > 0.05 || Math.abs( stage - 1 ) > 0.05 ) throw new Error( `heights under the palm, at the car, on the stage: ${ [ palm, car, stage ] }` );
+	return { ok: true };
 
 }
 

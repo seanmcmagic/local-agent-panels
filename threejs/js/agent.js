@@ -5,7 +5,7 @@
 
 import { toolSchemas, sceneSummary, sceneChecks } from './tools.js';
 import { attachmentContent, attachmentRecap } from './attachments.js';
-import { planMissing, parsePlan } from './plan.js';
+import { planMissing, parsePlan, isBuildTool } from './plan.js';
 
 /** What a look found (placement and flicker lists), kept whole for the saved transcript: the short result cuts them off. */
 function lookFindings( name, text ) {
@@ -60,6 +60,20 @@ function shortJSON( v, n = 120 ) {
 
 	const s = typeof v === 'string' ? v : JSON.stringify( v );
 	return s.length > n ? s.slice( 0, n - 1 ) + '…' : s;
+
+}
+
+/**
+ * How much stands in the scene: things in different places, and saved scripts. Moving one thing about does not raise it, nor do
+ * copies stacked in one spot, so a rising count means the build is getting somewhere.
+ */
+function builtSoFar( vp ) {
+
+	if ( ! vp?.contentRoots ) return 0;
+	const at = new Set(), add = ( o, deep ) => { if ( o.visible === false || at.size > 5000 ) return; const e = o.matrixWorld.elements; at.add( [ e[ 12 ], e[ 13 ], e[ 14 ] ].map( ( n ) => n.toFixed( 1 ) ).join() ); if ( deep < 2 && ! o.userData.source ) for ( const c of o.children ) add( c, deep + 1 ); };
+	vp.scene.updateMatrixWorld();
+	for ( const o of vp.contentRoots() ) add( o, 0 );
+	return at.size + ( vp.game?.scripts?.size || 0 );
 
 }
 
@@ -168,6 +182,18 @@ export class Agent {
 
 	}
 
+	/** Plan mode: one small request before the build. The messages begin like those of the build, so the server reads them only once. */
+	async askFirst( text, instruction ) {
+
+		const s = this.settings(), t0 = performance.now(); if ( this.messages[ 0 ]?.role === 'system' ) this.messages[ 0 ].content = this.system();
+		const content = attachmentContent( text, this.nextAttachments || [] ), ask = { type: 'text', text: instruction };
+		const resp = await this.api( '/chat/completions', { model: this.server?.model || s.model || 'local', messages: [ ...this.messages, { role: 'user', content: Array.isArray( content ) ? [ ...content, ask ] : `${ content }\n\n${ instruction }` } ],
+			tools: toolSchemas( this.tools ), tool_choice: 'none', temperature: 0.6, max_tokens: 1600, chat_template_kwargs: { enable_thinking: false } } );
+		const reply = String( resp.choices?.[ 0 ]?.message?.content || '' ); this.lastAsk = { s: + ( ( performance.now() - t0 ) / 1000 ).toFixed( 2 ), usage: resp.usage, timings: resp.timings, reply };
+		return reply;
+
+	}
+
 	/** The compacted history (shared/agent-core), from the requests, progress note and scene. */
 	compacted( kind ) {
 
@@ -175,6 +201,7 @@ export class Agent {
 		// What must not be lost comes first: the state is cut at 8,000 characters and a big scene's object list alone is longer.
 		const state = sum ? JSON.stringify( { ...( ( open ) => ( open.length ? { open_findings: open } : {} ) )( openFindings( this.vp ) ),
 			...( this.vp.layout?.zones?.length ? { layout: this.vp.layout.zones.map( ( z ) => `${ z.name } ${ z.kind } x ${ z.x } z ${ z.z } w ${ z.w } d ${ z.d } y ${ z.y }` ) } : {} ),
+			...( this.vp.looks?.length ? { asset_looks_in_use: this.vp.looks } : {} ),
 			scripts: [ ...( this.vp.game?.scripts?.keys() || [] ) ], object_count: sum.count,
 			objects: sum.objects.map( ( o ) => ( { name: o.name, type: o.shape || o.type, position: o.position, world_box: o.world_box } ) ) } ) : '';
 		return compactMessages( { system: this.system(), request: this.requests.join( '\n\nThen: ' ), progress: this.vp?.progress || '', state, recent: this.recent, text: this.coreText, kind } );
@@ -257,8 +284,10 @@ export class Agent {
 	 * @param {object} [o]
 	 * @param {string} [o.display]  what the chat shows (defaults to text)
 	 */
-	async run( text, { display, image, attachments = this.nextAttachments || [] } = {} ) {
+	async run( text, { display, image, planOnly = false, attachments = this.nextAttachments || [] } = {} ) {
 
+		const pics = attachments.filter( ( a ) => a.kind === 'image' ).map( ( a ) => a.url );
+		if ( pics.length ) this.lastPictures = pics; // make_material may turn one into a material, also in a later message
 		this.nextAttachments = null; // set by the composer: documents and pictures for the next request (js/attachments.js)
 
 		if ( this.busy ) throw new Error( 'already running' );
@@ -283,14 +312,16 @@ export class Agent {
 
 		try {
 
-			// "Rounds" counts rounds without a newly finished stage: a build whose plan keeps moving carries on by
-			// itself (27 stages need more than 30 rounds), up to a hard ceiling. No plan: it is the plain round limit.
+			// "Rounds" counts rounds that brought nothing new: a build that keeps finishing stages or placing things carries
+			// on by itself, up to a hard ceiling. It only stops one that goes round in circles.
 			const ceiling = Math.max( s.rounds * 10, 300 );
-			let ticked = parsePlan( this.vp?.progress || '' ).done, quietSince = 0;
+			let ticked = parsePlan( this.vp?.progress || '' ).done, quietSince = 0, built = builtSoFar( this.vp );
 			const more = ( i ) => {
 
 				const now = parsePlan( this.vp?.progress || '' ).done;
-				if ( now > ticked ) { quietSince = i; if ( i >= s.rounds ) run.extended = i; }
+				const has = builtSoFar( this.vp );
+				if ( now > ticked || has > built ) { quietSince = i; if ( i >= s.rounds ) run.extended = i; }
+				if ( has > built ) { built = has; if ( stall.since != null ) stall.since = i; } // the stage guard below: still building is not stuck
 				ticked = now;
 				return i - quietSince < s.rounds && i < ceiling;
 
@@ -343,11 +374,13 @@ export class Agent {
 				const content = String( m.content || '' ).replace( /<think>[\s\S]*?<\/think>/g, '' ).trim();
 				rnd.content = content;
 				if ( content ) this.ui.agent( content );
-				if ( ! calls.length ) { run.ok = true; break; }
+				// "Done", but a real place is still silent, or its people stand like posts: said once, then the model finishes.
+				if ( ! calls.length && ! planOnly && ! run.last_check && run.rounds.some( ( q ) => q.tools?.length ) ) { const open = this.vp?.stillOpen?.() || []; if ( open.length ) { run.last_check = open; this.messages.push( { role: 'user', content: '[Check by the panel, not from the user] Before you finish, this is still open:\n- ' + open.join( '\n- ' ) + '\nDo it now, then finish with one short summary of the whole build.' } ); continue; } }
+				if ( ! calls.length ) { run.ok = true; if ( planOnly ) run.planned = true; break; }
 
 				// Plan first: a round that starts building with no open plan goes back once, unrun, so the user sees the
 				// plan before the actions. Once per request; it uses a round of the same budget.
-				if ( ! run.plan_nudged && ! s.noPlanFirst && this.coreText?.plan_first && planMissing( this.vp?.progress || '', calls.map( ( c ) => c.function?.name ) ) ) {
+				if ( ! planOnly && ! run.plan_nudged && ! s.noPlanFirst && this.coreText?.plan_first && planMissing( this.vp?.progress || '', calls.map( ( c ) => c.function?.name ) ) ) {
 
 					run.plan_nudged = run.rounds.length;
 					rnd.plan_first = true;
@@ -361,6 +394,7 @@ export class Agent {
 				for ( const c of calls ) {
 
 					const name = c.function?.name;
+					if ( planOnly && isBuildTool( name ) ) { this.messages.push( { role: 'tool', tool_call_id: c.id || name, content: 'Not run: the user reads the plan first. Write it with progress now; building starts when they say go.' } ); continue; }
 					let args = {};
 					try { args = JSON.parse( c.function?.arguments || '{}' ) || {}; } catch ( e ) { args = { __bad_json: String( c.function?.arguments ) }; }
 					const tool = this.byName[ name ];
@@ -374,8 +408,9 @@ export class Agent {
 						if ( args.__bad_json ) throw new Error( 'The arguments were not valid JSON: ' + shortJSON( args.__bad_json, 200 ) );
 						out = await tool.run( args );
 						if ( typeof out === 'string' || out == null ) out = { text: String( out ?? '' ) }; // a tool may return plain text
+						if ( out.text?.length > 120000 ) out.text = out.text.slice( 0, 120000 ) + ` ... (${ out.text.length - 120000 } more characters left out)`; // whatever went wrong there, the talk goes on
 						this.ui.toolEnd( handle, { ok: true, text: out.text, image: out.image } );
-						if ( out.image ) images.push( out.image );
+						if ( out.image ) images.push( { uri: out.image, caption: out.caption } );
 
 					} catch ( e ) {
 
@@ -400,6 +435,8 @@ export class Agent {
 
 				}
 
+				if ( planOnly && calls.some( ( c ) => c.function?.name === 'progress' ) && parsePlan( this.vp?.progress || '' ).stages.length ) { run.ok = run.planned = true; break; } // the plan is there: wait for "Build it"
+
 				// Look after look with nothing built in between: each one costs a picture's worth of reading and changes nothing
 				// (measured: 12 in a row chasing the framing number). From the third on, say so in the tool result.
 				const onlyLooks = calls.length > 0 && calls.every( ( c ) => c.function?.name === 'look' );
@@ -412,15 +449,16 @@ export class Agent {
 
 				}
 
-				if ( canSee ) for ( const uri of images ) {
+				if ( canSee ) for ( const { uri, caption } of images ) {
 
 					this.messages.push( { role: 'user', content: [
-						{ type: 'text', text: 'Current view of the scene:' },
+						{ type: 'text', text: caption || this.sceneCaption?.() || 'Current view of the scene:' },
 						{ type: 'image_url', image_url: { url: uri } },
 					] } );
 
 				}
 
+				if ( this.runTags?.().mature ) run.mature = true; // an 18+ model that came in on the way
 				this.ui.roundEnd?.( run );
 
 				// The model forgets to tick stages. Every 6 rounds without a progress update, remind it in the
@@ -470,7 +508,12 @@ export class Agent {
 
 			}
 
-			if ( ! run.ok && ! this.stopFlag && ! run.stage_stall_stopped ) this.ui.info( run.rounds.length > s.rounds ? `Stopped after ${ s.rounds } rounds without a finished stage (${ run.rounds.length } rounds in all).` : `Stopped after ${ run.rounds.length } tool rounds.` );
+			if ( ! run.ok && ! this.stopFlag && ! run.stage_stall_stopped ) {
+
+				const plan = parsePlan( this.vp?.progress || '' ), open = plan.stages.length > plan.done;
+				this.ui.info( `Stopped: ${ s.rounds } steps in a row brought nothing new${ run.rounds.length > s.rounds ? ` (${ run.rounds.length } steps in all)` : '' }.${ open ? ' The plan is not finished: press "Keep going" to carry on.' : '' }` );
+
+			}
 
 		} catch ( e ) {
 

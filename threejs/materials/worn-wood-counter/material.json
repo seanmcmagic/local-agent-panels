@@ -1,0 +1,11 @@
+{
+ "name": "Worn Wood Counter",
+ "describe": "varnished brown wood planks, counter top, table",
+ "pack": "Abandoned Diner",
+ "licence": "CC0",
+ "metal": false,
+ "tiles": true,
+ "size": 1024,
+ "metres": 1,
+ "made_with": "MOSS-Image and Comfy Tatami, on a home PC; roughness and metal adjusted by script"
+}

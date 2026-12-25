@@ -5,7 +5,7 @@
 //   fixScale( THREE, ctx )                          -> { fixed: [ sentences ] }   (resizes about the object's base)
 //   sizeOf( sizes, word )                           -> the sheet's row for a word ('door'), or null
 
-const PART = /post|pile|leaf|leaves|trunk|branch|crown|foliage|roof|chimney|plank|deck|rail|step|stair|lamp|light|glow|sign|frame|handle|knob|wheel|leg|seat|mast|hull|sail|oar|panel|glass|pane|sill|beam|rope|chain|stripe|line|mark|shadow|edge|kerb|curb|top|base|cap|rim|ring|stone|log|flame|smoke|hinge|shutter|awning|gutter|side|end|part|piece/i;
+const PART = /post|pile|leaf|leaves|trunk|branch|crown|foliage|roof|chimney|plank|deck|rail|step|stair|lamp|light|glow|sign|frame|handle|knob|wheel|leg|seat|mast|hull|sail|oar|panel|glass|pane|sill|beam|rope|chain|stripe|line|mark|shadow|edge|kerb|curb|top|base|cap|rim|ring|stone|log|flame|smoke|hinge|shutter|awning|gutter|side|end|part|piece|dash|paint|ground|floor|verge|puddle|crossing|tile|cone|barrier/i;
 const r2 = ( n ) => + Number( n ).toFixed( 2 );
 const rows = ( sizes ) => ( sizes?.sizes || [] ).map( ( s ) => ( s._re ? s : Object.assign( s, { _re: new RegExp( s.words, 'i' ) } ) ) );
 
@@ -73,12 +73,13 @@ export function findScale( THREE, { roots = [], sizes = null, intended = '' } = 
 	const meant = ( n ) => !! n && new RegExp( '(^|[^\\w])' + String( n ).replace( /[.*+?^${}()|[\]\\]/g, '\\$&' ) + '([^\\w]|$)' ).test( intended );
 	const visit = ( o, depth ) => {
 
-		if ( o.visible === false || o.isLight || o.isCamera || o.userData?.helper || o.isInstancedMesh ) return;
+		if ( o.visible === false || o.isLight || o.isCamera || o.userData?.helper || o.userData?.place || o.isInstancedMesh ) return; // a real place (js/place.js) has its true size already
 		const row = o.name && sizes ? rowFor( sizes, o ) : null;
 		if ( row && ! meant( o.name ) ) {
 
 			const m = measure( THREE, o, row );
-			if ( m && ( m.v > row.max * slack || m.v < row.min / slack ) ) {
+			const paint = m && row.id === 'road' && m.v < 0.6; // "lane_3", 25 cm wide: a painted line, not a road
+			if ( m && ! paint && ( m.v > row.max * slack || m.v < row.min / slack ) ) {
 
 				const k = r2( row.typical / m.v );
 				findings.push( { kind: 'scale', objects: [ o.name ], _o: o, _k: row.typical / m.v, problem: `"${ o.name }" is ${ r2( m.v ) } m ${ m.word }; a ${ row.id.replace( '_', ' ' ) } is ${ row.min } to ${ row.max } m`, fix: `scale it by ${ k }` } );
@@ -87,6 +88,7 @@ export function findScale( THREE, { roots = [], sizes = null, intended = '' } = 
 			}
 
 		}
+		if ( o.userData?.source ) return; // a finished model: its parts fit each other (the flap of a bin called "door" was made nine times bigger)
 		// roofs: all meshes named roof under this object, when it is a building or holds a roof directly
 		if ( ! o.isMesh && o.children.length && ! meant( o.name ) ) {
 

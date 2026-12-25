@@ -71,11 +71,11 @@ RT / LT for abilities, Menu pauses. `game.pad()` returns the sticks with a radia
 
 <!-- rig: third-person.js -->
 ```js
-// Third-person camera rig (three.js r188). Save as a game script: run_js with script: "camera".
+// Third-person camera rig (three.js r187). Save as a game script: run_js with script: "camera".
 // Pick how big the hero is on screen; the rig works out the distance. Recentres behind the hero when the player
 // stops steering the camera, pulls back and widens the view with speed, and slides in front of walls.
 // With MOVE.on it also walks the hero (WASD / left stick, relative to the camera; Space / A jumps). Turn it off
-// when the game moves the hero itself. Right stick or mouse (pointer lock, or right-drag) turns the camera.
+// when the game moves the hero itself. Walls, furniture and people stop the hero; `mesh.userData.solid = false` lets it walk through. Right stick or mouse (pointer lock, or right-drag) turns the camera.
 const hero = byName( 'player' );
 const CAM = {
 	frameFrac: 0.3,      // hero height / frame height when standing (0.25-0.4 reads well for a character game)
@@ -96,9 +96,9 @@ const MOVE = { on: true, speed: 6, sprint: 1.6, jump: 7, gravity: 22, turn: 12, 
 const v = ( x = 0, y = 0, z = 0 ) => new THREE.Vector3( x, y, z );
 const box = new THREE.Box3().setFromObject( hero );
 const H = Math.max( 0.3, box.max.y - box.min.y ), foot = box.min.y - hero.getWorldPosition( v() ).y;
+const R = Math.min( 0.45, Math.max( 0.15, Math.min( box.max.x - box.min.x, box.max.z - box.min.z ) / 2 ) ); // how wide the hero is for walls and doorways
 const heroParts = new Set(); hero.traverse( ( o ) => heroParts.add( o ) );
-const walls = []; // anything bigger than the hero blocks the camera
-scene.traverse( ( o ) => { if ( o.isMesh && ! heroParts.has( o ) && new THREE.Box3().setFromObject( o ).getSize( v() ).length() > 2 * H && o.material?.side !== THREE.BackSide && ! /sky|dome|backdrop/i.test( o.name ) ) walls.push( o ); } );
+const walls = [], floor = [], solid = [], people = new Set(); // filled by survey() when play starts
 const ray = new THREE.Raycaster();
 const st = { yaw: null, pitch: CAM.pitch * Math.PI / 180, input: - 1e9, pos: v(), look: v(), prev: null, vel: v(), fov: CAM.fov, ready: false };
 const clamp01 = ( x ) => Math.max( 0, Math.min( 1, x ) ), wrap = ( a ) => Math.atan2( Math.sin( a ), Math.cos( a ) );
@@ -110,18 +110,46 @@ const onMenu = ( e ) => { if ( game.playing ) e.preventDefault(); };
 window.__rigListeners?.forEach( ( [ el, type, fn ] ) => el.removeEventListener( type, fn ) );
 window.__rigListeners = [ [ window, 'contextmenu', onMenu ] ];
 for ( const [ el, type, fn ] of window.__rigListeners ) el.addEventListener( type, fn );
-const floor = []; scene.traverse( ( o ) => { if ( o.isMesh && ! heroParts.has( o ) && ! /sky|dome|backdrop|water|cloud/i.test( o.name ) && o.material?.side !== THREE.BackSide ) floor.push( o ); } );
 const down = new THREE.Raycaster(), DOWN = v( 0, - 1, 0 );
-const groundAt = ( p ) => { down.set( v( p.x, p.y + MOVE.step, p.z ), DOWN ); down.far = 60; const h = down.intersectObjects( floor, false )[ 0 ]; return h ? h.point.y : 0; };
+const groundAt = ( p ) => { down.set( v( p.x, p.y + foot + MOVE.step, p.z ), DOWN ); down.far = 60; const h = down.intersectObjects( floor, false )[ 0 ]; return ( h ? h.point.y : 0 ) - foot; }; // where the hero's origin goes when its feet are on the ground
+// What stops the hero: anything at least knee-high and not tiny (coins and other pickups do not), and people.
+const leafy = ( o ) => { for ( ; o && o !== scene; o = o.parent ) if ( /tree|palm|bush|hedge|leaf|leaves|foliage/i.test( o.name ) ) return true; return false; };
+const survey = () => {
+	walls.length = floor.length = solid.length = 0; people.clear();
+	scene.traverse( ( o ) => {
+		if ( ! o.isMesh || heroParts.has( o ) ) return;
+		if ( o.isSkinnedMesh ) { let top = o; while ( top.parent && top.parent !== scene ) top = top.parent; if ( top.userData.solid !== false ) people.add( top ); return; }
+		if ( o.material?.side === THREE.BackSide || /sky|dome|backdrop/i.test( o.name ) ) return;
+		const s = new THREE.Box3().setFromObject( o ).getSize( v() );
+		if ( s.length() > 2 * H && ! leafy( o ) ) walls.push( o ); // anything bigger than the hero blocks the camera, except trees
+		if ( /water|cloud/i.test( o.name ) ) return;
+		floor.push( o );
+		if ( o.userData.solid ?? ( s.y > 0.3 * H && Math.max( s.x, s.y, s.z ) > 0.45 * H ) ) solid.push( o );
+	} );
+};
+survey();
+const shown = ( o ) => { for ( ; o; o = o.parent ) if ( ! o.visible ) return false; return true; };
+const side = new THREE.Raycaster();
+const blocked = ( dir, far ) => { // three rays wide, at knee and chest height
+	const p = hero.position, across = v( - dir.z, 0, dir.x ); side.far = R + far;
+	for ( const h of [ Math.min( MOVE.step + 0.05, 0.4 * H ), 0.65 * H ] ) for ( const w of [ 0, - 0.8 * R, 0.8 * R ] ) {
+		side.set( v( p.x, p.y + foot + h, p.z ).addScaledVector( across, w ), dir );
+		if ( side.intersectObjects( solid, false ).some( ( hit ) => shown( hit.object ) ) ) return true;
+	}
+	const now = v(), next = p.clone().addScaledVector( dir, far );
+	for ( const o of people ) if ( shown( o ) ) { o.getWorldPosition( now ); if ( Math.abs( now.y - p.y - foot ) > H ) continue; const d = Math.hypot( next.x - now.x, next.z - now.z ); if ( d < R + 0.25 && d < Math.hypot( p.x - now.x, p.z - now.z ) ) return true; }
+	return false;
+};
 const body = { vy: 0, onGround: true, start: hero.position.clone() };
 game.onPlay( () => { if ( MOVE.on ) { hero.position.copy( body.start ); body.vy = 0; } } );
 
-game.onPlay( () => { st.ready = false; } );
+game.onPlay( () => { st.ready = false; st.yaw = null; st.pitch = CAM.pitch * Math.PI / 180; survey(); } ); // again: things may have been added since this script was saved
 
 onFrame( ( t, dt ) => {
 
 	if ( ! game.playing || ! hero ) return;
 	dt = Math.min( dt, 0.05 );
+	if ( game.jumped ) { game.jumped = false; st.ready = false; body.vy = 0; } // carried somewhere else (a lift, the Metro): the camera cuts to behind the hero
 	if ( MOVE.on ) walk( dt );
 	const pivot = hero.getWorldPosition( v() ).add( v( 0, foot + H * CAM.pivot, 0 ) );
 	if ( ! st.ready || ! st.prev ) { st.prev = pivot.clone(); st.vel.set( 0, 0, 0 ); }
@@ -152,7 +180,7 @@ onFrame( ( t, dt ) => {
 	// Walls: cast from the pivot to where the camera wants to be; stop in front of the first hit.
 	const toWant = want.clone().sub( pivot ), len = toWant.length();
 	ray.set( pivot, toWant.normalize() ); ray.far = len;
-	const hit = ray.intersectObjects( walls, false )[ 0 ];
+	const hit = ray.intersectObjects( walls, false ).find( ( h ) => shown( h.object ) ); // hidden things (a Metro hall before the ride) are no wall
 	let rate = CAM.follow;
 	if ( hit ) { want.copy( pivot ).addScaledVector( toWant, Math.max( CAM.minDist, hit.distance - CAM.probe ) ); rate = CAM.pullIn; }
 	if ( ! st.ready ) { st.pos.copy( want ); }
@@ -160,7 +188,7 @@ onFrame( ( t, dt ) => {
 	camera.position.copy( st.pos );
 
 	// Aim above the pivot (hero below centre) and ahead of travel; lean toward game.cameraAnchor when the game sets one.
-	const aim = pivot.clone().add( v( 0, dist * CAM.lookUp, 0 ) ).addScaledVector( flat.clone().normalize(), Math.min( 6, speed * CAM.lookAhead ) );
+	const aim = pivot.clone().add( v( 0, dist * CAM.lookUp, 0 ) ).addScaledVector( flat.clone().normalize(), Math.min( 6, speed * CAM.lookAhead ) ).addScaledVector( right, CAM.side ); // same shoulder offset as the camera, so W walks straight ahead
 	const anchor = game.cameraAnchor; // a Vector3 the game sets while swinging, grappling or locked on; null otherwise
 	if ( anchor ) aim.lerp( anchor, 0.2 );
 	if ( ! st.ready ) st.look.copy( aim );
@@ -177,7 +205,8 @@ function walk( dt ) {
 	const a = game.actions(), len = Math.hypot( a.move.x, a.move.y );
 	const step = game.moveVector( camera, a );
 	const sprint = a.sprint ? MOVE.sprint : 1;
-	hero.position.addScaledVector( step, MOVE.speed * sprint * dt );
+	const go = step.clone().multiplyScalar( MOVE.speed * sprint * dt ); // each axis on its own, so the hero slides along a wall
+	for ( const k of [ 'x', 'z' ] ) if ( go[ k ] ) { const dir = v(); dir[ k ] = Math.sign( go[ k ] ); if ( ! blocked( dir, Math.abs( go[ k ] ) ) ) hero.position[ k ] += go[ k ]; }
 	if ( len > 0.05 ) { const face = Math.atan2( step.x, step.z ); hero.rotation.y += wrap( face - hero.rotation.y ) * ( 1 - Math.exp( - MOVE.turn * dt ) ); }
 	const g = groundAt( hero.position );
 	if ( body.onGround && a.jump ) { body.vy = MOVE.jump; body.onGround = false; }

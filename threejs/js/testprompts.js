@@ -16,7 +16,7 @@ const modelName = ( r ) => r.label || ( r.model || 'model' ).replace( /\.gguf$/i
 /** A count for the page: "1,234", or blank for a missing or non-numeric value (never "NaN"). */
 const count = ( n ) => ( n == null || n === '' || ! Number.isFinite( Number( n ) ) ? '' : Number( n ).toLocaleString() );
 
-export function createTestPrompts( { view, agent, vp, settings, setMode, newChat, getMode, sceneCount, onRunStart } ) {
+export function createTestPrompts( { view, agent, vp, settings, setMode, newChat, getMode, sceneCount, onRunStart, onTesting } ) {
 
 	const critique = createCritique( { settings } );
 
@@ -38,7 +38,23 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 	tabPrint.onclick = () => { show( false ); setMode( getMode() === 'print' ? null : 'print' ); };
 	tabs.append( tabView, tabTests, tabChar, tabPrint );
 	view.append( tabs );
-	const show = ( tests ) => { page.hidden = ! tests; tabView.classList.toggle( 'on', ! tests ); tabTests.classList.toggle( 'on', tests ); if ( tests ) refresh(); };
+	// Pages that fill the view: Test prompts (true), or one added with addPage (its id). false is the viewport.
+	const pages = new Map(); // id -> { page, tab, onShow }
+	const show = ( which ) => {
+
+		const tests = which === true; page.hidden = ! tests;
+		tabView.classList.toggle( 'on', ! which ); tabTests.classList.toggle( 'on', tests );
+		for ( const [ id, p ] of pages ) { p.page.hidden = id !== which; p.tab.classList.toggle( 'on', id === which ); }
+		if ( tests ) refresh(); else pages.get( which )?.onShow?.();
+
+	};
+	function addPage( { id, label, icon: name, title, onShow } ) {
+
+		const p = el( 'div', 'tp' ), tab = el( 'button' ); p.hidden = true; p.id = id + 'Page'; tab.id = id + 'Tab'; tab.title = title || ''; tab.append( icon( name ), label );
+		tab.onclick = () => show( id ); view.insertBefore( p, tabs ); tabs.insertBefore( tab, tabTests );
+		pages.set( id, { page: p, tab, onShow } ); return { page: p, show };
+
+	}
 	tabView.onclick = () => show( false );
 	tabTests.onclick = () => show( true );
 	tabChar.onclick = () => { show( false ); setMode( getMode() === 'character' ? null : 'character' ); };
@@ -482,7 +498,7 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 				if ( agent.busy ) { queue.unshift( job ); await new Promise( ( r ) => setTimeout( r, 1000 ) ); continue; }
 				newChat();
 				setMode( it.mode || 'auto' );
-				onRunStart?.( it );
+				onRunStart?.( it ); await onTesting?.( true );
 				const n0 = agent.log.length, t0 = performance.now();
 				let error = null, run = null;
 				try { run = await agent.run( lesson ? withLesson( it.text, lesson ) : it.text ); } catch ( e ) { error = String( e.message || e ); }
@@ -495,7 +511,7 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 
 			}
 
-		} finally { running = false; }
+		} finally { running = false; await onTesting?.( false ); }
 
 	}
 
@@ -503,6 +519,6 @@ export function createTestPrompts( { view, agent, vp, settings, setMode, newChat
 	const stepsOf = ( runs ) => runs.flatMap( ( r ) => r.rounds || [] ).flatMap( ( rd ) => rd.tools || [] ).slice( 0, 200 )
 		.map( ( t ) => ( { name: t.name, bad: /^Tool failed|error/i.test( String( t.result || '' ).slice( 0, 80 ) ) } ) );
 
-	return { show, refresh, runPrompts };
+	return { show, refresh, runPrompts, addPage };
 
 }

@@ -57,6 +57,28 @@ function wavUrl( seconds = 0.2 ) {
 
 }
 
+/** People from a file hold their arms straight out: they hang after adding, for every skeleton we know, whichever way the person is turned. */
+export async function testEaseArms() {
+
+	const { easeArms } = await import( '/js/assets.js' ), bad = [], need = ( ok, what ) => { if ( ! ok ) bad.push( what ); };
+	const BODIES = { mannequin: [ 'thigh_l', 'spine_01', ( s ) => [ `upperarm_${ s }`, `lowerarm_${ s }`, `hand_${ s }` ] ], mixamo: [ 'mixamorigHips', 'mixamorigSpine', ( s ) => [ 'Arm', 'ForeArm', 'Hand' ].map( ( n ) => `mixamorig${ s === 'l' ? 'Left' : 'Right' }${ n }` ) ], biped: [ 'Bip01', 'Bip01_Spine', ( s ) => [ 'UpperArm', 'Forearm', 'Hand' ].map( ( n ) => `Bip01_${ s.toUpperCase() }_${ n }` ) ] };
+	for ( const [ family, [ a, b, arm ] ] of Object.entries( BODIES ) ) {
+
+		const root = new THREE.Group(), hold = new THREE.Group(), bone = ( n, x, y, up ) => { const o = new THREE.Bone(); o.name = n; o.position.set( x, y, 0 ); up.add( o ); return o; };
+		root.add( hold ); hold.scale.setScalar( 0.01 ); hold.rotation.x = - Math.PI / 2; const flat = new THREE.Group(); flat.rotation.x = Math.PI / 2; hold.add( flat ); // centimetres and z up, as many files are
+		const base = bone( a, 0, 100, flat ), chest = bone( b, 0, 40, base ), hands = {}, tops = {};
+		for ( const s of [ 'l', 'r' ] ) { const k = s === 'l' ? 1 : - 1, n = arm( s ); tops[ s ] = bone( n[ 0 ], k * 18, 5, chest ); hands[ s ] = bone( n[ 2 ], k * 26, 0, bone( n[ 1 ], k * 28, 0, tops[ s ] ) ); }
+		root.position.set( 5, 0, 3 ); root.rotation.y = 2; root.updateMatrixWorld( true );
+		const local = ( o ) => root.worldToLocal( o.getWorldPosition( new THREE.Vector3() ) );
+		need( easeArms( root ) === true, family + ': arms not eased' );
+		for ( const s of [ 'l', 'r' ] ) { const h = local( hands[ s ] ), t = local( tops[ s ] ), k = s === 'l' ? 1 : - 1; need( t.y - h.y > 0.5 && ( h.x - t.x ) * k > 0 && ( h.x - t.x ) * k < 0.15 && h.z > 0 && h.z < 0.1, `${ family } ${ s }: the hand hangs at ${ h.toArray().map( ( v ) => v.toFixed( 2 ) ) }` ); need( Math.abs( h.distanceTo( t ) - 0.54 ) < 0.02, family + ': the arm changed its length' ); }
+		need( easeArms( root ) === false, family + ': hanging arms are turned again' );
+
+	}
+	return { ok: ! bad.length, problems: bad };
+
+}
+
 export async function testAssets() {
 
 	const { gltfLoader, ASSET_RULE } = await import( '/js/assets.js' );
@@ -94,12 +116,12 @@ export async function testAssets() {
 		'models:Liar.glb': { kind: 'motion', family: 'none', has_clip: true, url: await glbUrl( figure( MAN ).hips, [ clip( 'liar', MAN, 2, 3 ) ] ), name: 'Liar' }, // family unknown to the server
 		'sfxmint:birds-01': { kind: 'sound', url: wavUrl(), name: 'Morning Birds 01', source: 'SFXMint', licence: 'CC0 (AI-generated sound)' },
 	};
-	const realFetch = window.fetch; const sent = { search: null, credits: [] };
+	let found = null; const realFetch = window.fetch; const sent = { search: null, credits: [] };
 	window.fetch = async ( url, o ) => {
 
 		const u = String( url );
 		if ( u === '/api/assets/resolve' ) { const id = JSON.parse( o.body ).id, f = files[ id ]; return new Response( JSON.stringify( f ? { ok: true, id, ext: '.glb', has_body: true, source: 'models folder', licence: 'your own file', ...f } : { ok: false, error: 'No asset with the id "' + id + '".' } ) ); }
-		if ( u === '/api/assets/search' ) { sent.search = JSON.parse( o.body ); return new Response( JSON.stringify( { kind: sent.search.kind, query: sent.search.query, results: [], more: 0, hidden: { count: 5, why: 'made for a different skeleton' } } ) ); }
+		if ( u === '/api/assets/search' ) { sent.search = JSON.parse( o.body ); return new Response( JSON.stringify( { kind: sent.search.kind, query: sent.search.query, results: [], more: 0, ...( found?.( sent.search ) || {} ), hidden: { count: 5, why: 'made for a different skeleton' } } ) ); }
 		if ( u === '/api/assets/credits' ) { sent.credits = JSON.parse( o.body ).lines; return new Response( '{"ok":true}' ); }
 		return realFetch( url, o );
 
@@ -169,17 +191,34 @@ export async function testAssets() {
 		const moRoot = vp.scene.getObjectByName( 'Mo' );
 		need( moRoot.position.x > 0.3 && moRoot.position.x < 3 && Math.abs( moRoot.position.z ) < 0.01, 'the character does not walk towards the point: x=' + moRoot.position.x.toFixed( 2 ) );
 		need( Math.abs( moRoot.rotation.y - Math.PI / 2 ) < 0.01, 'the character does not face the way it walks' );
+		// a walk that goes nowhere is said, a real one is not
+		need( ! /already at/.test( JSON.stringify( r.notes || '' ) ) && /has no move_to/.test( JSON.stringify( r.notes || '' ) ), 'the first step really walks, the second has no goal: ' + JSON.stringify( r.notes ) );
+		const once = await run( 'play_animation', { character: 'Mo', loop: false, steps: [ { clip: 'cmu:02_01-walk', move_to: [ vp.scene.getObjectByName( 'Mo' ).position.x, vp.scene.getObjectByName( 'Mo' ).position.z ] } ] } );
+		need( /already at/.test( JSON.stringify( once.notes || '' ) ) && once.plays_once_seconds && ! once.repeats_every_s, 'a walk to where he stands is pointed out, and it plays once: ' + JSON.stringify( once ) );
+		need( /does not speak.*metahuman/.test( await run( 'play_animation', { character: 'Mo', clip: 'cmu:02_01-walk', say: 'x' } ).then( () => '', ( e ) => e.message ) ), 'speech on the wrong tool is refused' );
 		const slide = await run( 'play_animation', { character: 'Mo', steps: [ { clip: 'cmu:02_01-walk', move_to: [ 30, 0 ], seconds: 2 } ] } );
 		need( /feet will slide/.test( ( slide.notes || [] ).join( ' ' ) ), 'no warning when the asked speed does not match the clip' );
 		need( ( await run( 'play_animation', { character: 'Mo', stop: true } ) ).stopped === 'Mo', 'stop does not work' );
 		need( /no skeleton/.test( await fails( 'play_animation', { character: 'Grid', clip: 'x' } ) ) || /No object named/.test( await fails( 'play_animation', { character: 'Grid', clip: 'x' } ) ), 'a thing that is not a character is not refused' );
 
 		// 8. Sound: loaded, attached, stoppable; the AI-generated licence is passed on.
-		const s = await run( 'play_sound', { sound: 'sfxmint:birds-01', loop: true, volume: 0.3, at: 'Mo' } );
+		const s = await run( 'play_sound', { id: 'sfxmint:birds-01', loop: true, volume: 0.3, at: 'Mo' } ); // id works like sound
 		need( s.ok && s.loop === true && s.seconds > 0.1 && /AI-generated/.test( s.licence ) && s.from === 'Mo', 'sound result is wrong: ' + JSON.stringify( s ) );
 		need( vp.sounds.size === 1 && [ ...vp.sounds.values() ][ 0 ].parent === moRoot, 'the sound is not attached to the object' );
 		need( sent.credits.some( ( l ) => /SFXMint/.test( l ) ), 'the sound source is not in the credits list' );
+		// ... and it goes into an exported game, with the sounds that scripts start by their id
+		const { buildStandaloneHTML } = await import( '/js/export.js' ), kept = new Map( vp.game.scripts ); vp.game.scripts.set( 'noise', "game.onPlay( () => game.sfx.play( 'sfxmint:birds-02', { loop: true, volume: 0.2 } ) );" ); files[ 'sfxmint:birds-02' ] = { ...files[ 'sfxmint:birds-01' ], name: 'Morning Birds 02' };
+		const html = await buildStandaloneHTML( vp, { title: 'loud' } ), rec = JSON.parse( new DOMParser().parseFromString( html, 'text/html' ).getElementById( 'recorded' )?.textContent || '[]' ); vp.game.scripts.clear(); for ( const [ k, v ] of kept ) vp.game.scripts.set( k, v );
+		need( rec.length === 2 && rec[ 0 ].start && rec[ 0 ].at === 'Mo' && rec[ 0 ].volume === 0.3 && ! rec[ 1 ].start && rec.every( ( x ) => x.b64.length > 100 ), 'the recorded sounds of an exported game: ' + JSON.stringify( rec.map( ( x ) => ( { ...x, b64: x.b64.length } ) ) ) );
+		const frame = document.createElement( 'iframe' ); frame.style.cssText = 'position:fixed;left:0;top:0;width:320px;height:200px'; frame.srcdoc = html; document.body.append( frame ); const G = () => frame.contentWindow.__game?.api; for ( let i = 0; i < 200 && ! G(); i ++ ) await wait( 50 );
+		let threw = ''; try { G().sfx.play( 'sfxmint:birds-02', { volume: 0.1 } ); } catch ( e ) { threw = e.message; } need( ! threw && frame.contentWindow.__game.recorded.list.length === 2 && G().sfx.last === 'sfxmint:birds-02', 'an exported game does not know its recorded sounds: ' + threw ); frame.remove();
 		need( ( await run( 'play_sound', { stop: true } ) ).stopped === 1 && vp.sounds.size === 0, 'sounds do not stop' );
+		// The name of a look in `from` searches that look; low-poly models are not handed to a realistic build
+		{ const had = [ vp.hasLooks, vp.looks ]; vp.hasLooks = true; vp.looks = [ 'real_people' ];
+			await run( 'search_assets', { kind: 'model', query: 'palm tree', from: 'real_nature_and_animals' } ); need( ! sent.search.from && sent.search.looks?.join() === 'real_nature_and_animals', 'a look in from: ' + JSON.stringify( sent.search ) );
+			found = ( b ) => ( b.looks?.includes( 'real_nature_and_animals' ) ? { results: [ { id: 'real_nature_and_animals/palm', name: 'palm', look: 'real_nature_and_animals' } ] } : { results: [], in_other_looks: { real_nature_and_animals: 2, lowpoly_beach: 3 } } );
+			const q = await run( 'search_assets', { kind: 'model', query: 'palm tree', from: 'quaternius' } ); need( q.results[ 0 ]?.look === 'real_nature_and_animals' && /realistic/.test( q.realistic_instead || '' ), 'low-poly in a realistic build: ' + JSON.stringify( q ).slice( 0, 300 ) );
+			await run( 'search_assets', { kind: 'model', query: 'palm tree', from: 'quaternius', anywhere: true } ); need( sent.search.from === 'quaternius', 'the low-poly ones cannot be had' ); found = null; [ vp.hasLooks, vp.looks ] = had; }
 		need( /use play_sound/.test( await fails( 'add_asset', { id: 'sfxmint:birds-01' } ) ), 'a sound passed to add_asset gets no plain pointer' );
 
 		// 9. What the reruns showed: a search for a character that is not there yet still answers; a clip can be

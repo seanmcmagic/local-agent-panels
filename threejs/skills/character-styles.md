@@ -39,6 +39,17 @@ Values are targets, not nudges: set them directly. A value outside a slider's ra
   actor). Make an original character and say so. Character mode has no photo matching.
 - **Always clothed.** Only accessories are ever removed; clothes change by wearing a replacement.
 
+## A man
+Humanoit has one body for everyone; the starting person is a slight woman. `body.28` alone still looks slight and young, so set body and face
+together. These are the numbers of Humanoit's own ready-made man, Evan (MIT):
+- Body: body.28 -1.76, body.29 0.58, body.27 -0.12, body.0 181, body.21 40.
+- Face: face.faceWidth 32, face.jawWidth 52, face.chinLength 21, face.chinDepth 21, face.cheekbone 21, face.cheekVolume -18, face.browHeight -25,
+  face.browDepth 48, face.eyeSize -13, face.eyeOpen -9, face.noseWidth 19, face.noseLength 24, face.upperLip -15, face.lowerLip -13.
+- Hair: `preset:sidePart`, `preset:crew`, `preset:buzz` or `preset:slickBack` (included short cuts); colour `#332720`.
+- Clothes that suit him: longTee, cargo, boots, a jacket or hoodie. Most of the library is cut for women: longTee is short on him, so look at the
+  picture and swap a piece that leaves his belly bare. Suits and dress shirts are not included: say so plainly.
+Change several numbers for each new man, so they do not all look like brothers.
+
 ## Sliders you need (ids)
 | id | what | range (about) |
 |---|---|---|
@@ -91,7 +102,7 @@ Someone you would pass on the street. Natural proportions, natural colours, noth
 ### athletic
 A fit, strong adult: broad shoulders, low fat, visible muscle. Sporty, dark, simple colours.
 - Clothes: wear hoodie, cutoff, strider; remove glasses and every chain or choker.
-- Hair: none (shaved). No short cut is included.
+- Hair: `preset:buzz`, or none (shaved).
 - Body: body.28 -1.2 (masculine), body.29 1.8, body.27 -1.0, body.0 182, body.21 42, sculpt.deltoid 40, sculpt.taper 30.
 - Face: face.jawWidth 35, face.chinLength 15, face.browDepth 25, face.noseWidth 20.
 - Skin: skinMelanin 55, skinOlive 15, skinSweat 25.

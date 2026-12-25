@@ -17,6 +17,7 @@ box( 'Person_tiny', 0.2, 0.6, 0.1, 3, 0.3, 8, 0x3355aa );
 box( 'Person_ok', 0.5, 1.75, 0.3, 5, 0.875, 8, 0x3355aa );
 box( 'Table_ok', 1.4, 0.75, 0.8, -4, 0.375, 8, 0x8a6a45 );
 const boat = new THREE.Group(); boat.name = 'boat_1'; boat.position.set( 0, 0, 14 ); scene.add( boat ); box( 'hull', 1.6, 0.6, 4.5, 0, 0.3, 0, 0xb04a3a, boat ); box( 'cabin', 1.2, 1, 1.5, 0, 1.1, -0.5, 0xffffff, boat ); // a boat's cabin is not a house
+const bin = new THREE.Group(); bin.name = 'Bin_1'; bin.userData.source = 'simready:x'; bin.position.set( 6, 0, 14 ); scene.add( bin ); box( 'bin_body', 0.47, 1, 0.47, 0, 0.5, 0, 0x3355aa, bin ); box( 'sm_door_b01_obj_00', 0.3, 0.22, 0.02, 0, 0.85, 0.24, 0x3355aa, bin ); // the flap of a bought model is not a house door
 `;
 
 export async function testScale() {
@@ -30,7 +31,7 @@ export async function testScale() {
 	if ( ! has( s, 'Door_giant', '5 m tall', 'scale it by 0.4' ) ) fail( 'giant door not found', s );
 	if ( ! has( s, 'Person_tiny', '0.6 m tall' ) ) fail( 'tiny person not found', s );
 	if ( ! has( s, 'House_book', 'highest at its edges' ) ) fail( 'open-book roof not found', s );
-	for ( const good of [ 'House_good', 'Person_ok', 'Table_ok', 'Ground', 'cabin', 'boat_1' ] ) if ( s.some( ( l ) => l.includes( `"${ good }` ) ) ) fail( 'false alarm for ' + good, s );
+	for ( const good of [ 'House_good', 'Person_ok', 'Table_ok', 'Ground', 'cabin', 'boat_1', 'Bin_1', 'sm_door_b01_obj_00' ] ) if ( s.some( ( l ) => l.includes( `"${ good }` ) ) ) fail( 'false alarm for ' + good, s );
 	if ( ! ( a.warnings || [] ).some( ( w ) => /^Scale/.test( w ) ) ) fail( 'no scale warning' );
 	// a stage cannot be ticked over it
 	tools.progress.run( { text: '# Goal: x\n- [ ] houses' } );

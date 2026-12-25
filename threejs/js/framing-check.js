@@ -79,7 +79,9 @@ export function heroFraming( THREE, scene, camera, hero, limits = FRAMING ) {
 	const heroMeshes = new Set(); hero.traverse( ( o ) => heroMeshes.add( o ) );
 	const size = box.getSize( new THREE.Vector3() ), heroDiag = size.length();
 	// Only scenery bigger than the hero counts (walls, buildings): an enemy walking past is not a camera fault.
-	const blockers = []; scene.traverse( ( o ) => { if ( o.isMesh && o.visible && ! heroMeshes.has( o ) && ! o.material?.transparent && new THREE.Box3().setFromObject( o ).getSize( new THREE.Vector3() ).length() > 1.5 * heroDiag ) blockers.push( o ); } );
+	const shown = ( o ) => { for ( ; o; o = o.parent ) if ( ! o.visible ) return false; return true; }; // in a hidden group is hidden too
+	const leafy = ( o ) => { for ( ; o && o !== scene; o = o.parent ) if ( /tree|palm|bush|hedge|leaf|leaves|foliage/i.test( o.name ) ) return true; return false; }; // walking past a tree is no camera fault
+	const blockers = []; scene.traverse( ( o ) => { if ( o.isMesh && shown( o ) && ! leafy( o ) && ! heroMeshes.has( o ) && ! o.material?.transparent && new THREE.Box3().setFromObject( o ).getSize( new THREE.Vector3() ).length() > 1.5 * heroDiag ) blockers.push( o ); } );
 	const points = [ centre, centre.clone().setY( box.min.y + size.y * 0.85 ), centre.clone().setY( box.min.y + size.y * 0.15 ), centre.clone().setX( box.min.x + size.x * 0.2 ), centre.clone().setX( box.max.x - size.x * 0.2 ) ];
 	const ray = new THREE.Raycaster(), from = camera.getWorldPosition( new THREE.Vector3() );
 	let hidden = 0, by = null;
@@ -109,7 +111,7 @@ export const MODE_LIMITS = {
 	'racing': { MIN_HEIGHT: 0.05, MAX_HEIGHT: 0.4, MAX_X: 0.2, MIN_Y: 0.4, MAX_Y: 0.88, MIN_VISIBLE: 0.8 },
 };
 
-const VIEWMODEL = /hand|arm|gun|weapon|viewmodel|sword|tool|torch|flashlight/i;
+export const VIEWMODEL = /hand|arm|gun|weapon|viewmodel|sword|tool|torch|flashlight/i;
 const deg = ( r ) => Math.round( r * 180 / Math.PI );
 
 /** The camera check for a game mode ("first-person", "third-person", "top-down", "side-scroller", "isometric", "racing"). */
@@ -141,6 +143,25 @@ export function modeFraming( THREE, scene, camera, hero, mode, doc = null ) {
 	}
 	r.ok = r.problems.length === 0;
 	return r;
+
+}
+
+/** A first-person game that starts with the player's back to everything: what to say, or null. Asked at the start only; later a player may look away. */
+export function startsAway( THREE, scene, camera, hero ) {
+
+	scene.updateMatrixWorld( true ); camera.updateMatrixWorld( true );
+	const eye = camera.getWorldPosition( new THREE.Vector3() ), dir = camera.getWorldDirection( new THREE.Vector3() ), box = new THREE.Box3(), c = new THREE.Vector3(), mean = new THREE.Vector3(); let ahead = 0, behind = 0, all = 0;
+	const things = ( list, depth ) => list.flatMap( ( o ) => o === hero || ! o.visible || o.isLight || o.isCamera || o.userData?.helper || o.userData?.runtime ? [] : ! o.isMesh && ! o.userData?.source && o.children.length >= 3 && depth < 2 ? things( o.children, depth + 1 ) : [ o ] );
+	for ( const o of things( scene.children, 0 ) ) {
+
+		if ( box.setFromObject( o ).isEmpty() || box.max.y - box.min.y < 0.4 || box.containsPoint( eye ) ) continue; // ground, road marks, the room itself, the sky
+		const wide = Math.max( box.max.x - box.min.x, box.max.z - box.min.z ); if ( wide > 1.8 && Math.min( box.max.x - box.min.x, box.max.z - box.min.z ) < 0.35 ) continue; // a wall is nothing to look at
+		box.getCenter( c ).sub( eye ).setY( 0 ); const far = c.length(); if ( far < 0.5 || far > 120 ) continue;
+		all ++; mean.add( c ); const cos = ( c.x * dir.x + c.z * dir.z ) / far / ( Math.hypot( dir.x, dir.z ) || 1 ); if ( cos > 0.5 ) ahead ++; else if ( cos < 0 ) behind ++;
+
+	}
+	if ( all < 4 || ahead > all * 0.1 || behind < all * 0.6 ) return null;
+	return `The player starts looking away from the game: ${ behind } of ${ all } things are behind. Stop the game, then turn "${ hero?.name || 'player' }" to rotation.y = ${ Math.atan2( mean.x, mean.z ).toFixed( 2 ) } (radians; the player looks along its own +z) and play again.`;
 
 }
 
@@ -193,8 +214,9 @@ function firstPerson( THREE, scene, camera, hero, doc ) {
 			const b = x.getBoundingClientRect(), W = doc.documentElement.clientWidth || innerWidth, H = doc.documentElement.clientHeight || innerHeight;
 			const host = x.offsetParent?.getBoundingClientRect?.() || { left: 0, top: 0, width: W, height: H };
 			const off = [ ( b.left + b.width / 2 - host.left ) / host.width - 0.5, ( b.top + b.height / 2 - host.top ) / host.height - 0.5 ];
-			r.crosshair_offset = off.map( ( v ) => + v.toFixed( 3 ) );
-			if ( Math.abs( off[ 0 ] ) > 0.03 || Math.abs( off[ 1 ] ) > 0.03 ) problems.push( `The crosshair is off-centre by ${ Math.round( off[ 0 ] * 100 ) }%, ${ Math.round( off[ 1 ] * 100 ) }% of the view: centre it (left: 50%; top: 50%; transform: translate(-50%, -50%)).` );
+			if ( ! b.width && ! b.height ) problems.push( 'The crosshair is hidden while the game runs: show it (style.display = "block") in game.onPlay.' ); // no place to measure
+			else r.crosshair_offset = off.map( ( v ) => + v.toFixed( 3 ) );
+			if ( ( b.width || b.height ) && ( Math.abs( off[ 0 ] ) > 0.03 || Math.abs( off[ 1 ] ) > 0.03 ) ) problems.push( `The crosshair is off-centre by ${ Math.round( off[ 0 ] * 100 ) }%, ${ Math.round( off[ 1 ] * 100 ) }% of the view: centre it (left: 50%; top: 50%; transform: translate(-50%, -50%)).` );
 
 		}
 

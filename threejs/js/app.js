@@ -5,14 +5,21 @@
 import { PRINTERS } from './cad.js';
 import { createViewport, wantsWebGPU } from './viewport.js';
 import { buildTools, sceneSummary, runScripts, syncSculta, syncPrint, syncAndroid, grammarApplied, attachDeck } from './tools.js';
+import { syncMaterials } from './materials.js';
+import { syncMetaHumans, personOf } from './metahuman.js';
+import { syncLooks, LOOKS_RULE } from './looks.js';
 import { Agent, buildSystem } from './agent.js';
-import { ALL_MODES, modeById, decideMode, modeInstructions, isPrintRequest } from './modes.js';
+import { ALL_MODES, modeById, decideMode, isGameRequest, modeInstructions, isPrintRequest } from './modes.js';
 import { createAttachments, withCopy } from './attachments.js';
 import { parsePlan } from './plan.js';
+import { ASK, PLAN_ONLY, GO, readQuestions, answersText, isBroad, questionCard } from './questions.js';
 import { assetTools, ASSET_RULE } from './assets.js';
+import { placeTool, placeRule } from './place.js';
 import { syncCharacter, characterInstructions, isCharacterRequest, characterRunTags, takePendingPicture, recordPictureBuild, useReference, shrinkPicture } from './character.js';
 import { createPicker, setBuiltin } from './picker.js';
 import { createTestPrompts } from './testprompts.js';
+import { createLibrary } from './library.js';
+import { boxOf } from './placement.js';
 import { PRESETS as CTX_PRESETS, DEFAULT_PRESET, contextBudget } from '/shared/agent-core/compact.mjs';
 
 const $ = ( id ) => document.getElementById( id );
@@ -32,6 +39,7 @@ const EXAMPLES = [
 const COMMANDS = [
 	{ name: 'undo', description: 'Undo the agent\'s last change', source: 'command' },
 	{ name: 'new', description: 'New chat and an empty scene', source: 'command' },
+	{ name: 'plan', description: 'Plan first: a few questions and the plan, before anything is built', source: 'command' },
 	{ name: 'look', description: 'Take a picture of the scene', source: 'command' },
 	{ name: 'save', description: 'Download the scene as JSON', source: 'command' },
 	{ name: 'continue', description: 'Continue in a new session from the progress note', source: 'command' },
@@ -92,6 +100,7 @@ const vp = createViewport( $( 'view' ), { gpu, gpuRenderer } );
 vp.gpu = gpu; // null in WebGL mode
 const toolOpts = { consoleLines }; // lookWidth / lookHeight are set when the model server reads slowly (ui.readSpeed below)
 const tools = buildTools( vp, toolOpts );
+tools.push( placeTool( vp ) ); // real_place: a real city block from OpenStreetMap
 tools.push( ...assetTools( vp, { game: () => attachDeck( vp ) } ) ); // search_assets, add_asset, play_animation, play_sound (js/assets.js)
 let skillList = [];
 let coreText = null;
@@ -243,6 +252,7 @@ function renderPlan( force = false ) {
 
 	}
 	box.append( body );
+	if ( p.finish ) box.append( el( 'div', 'plan-finish', 'Finished when: ' + p.finish ) );
 	list.querySelector( '.active' )?.scrollIntoView?.( { block: 'nearest' } );
 	// stage groups in the chat: finished ones fold away, the current one stays open
 	for ( const g of log.querySelectorAll( 'details.stage' ) ) {
@@ -319,7 +329,7 @@ let chatMode = null; // game mode of this chat: null = not decided yet; 'scene',
 const agent = new Agent( {
 	tools,
 	settings: () => settings,
-	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.plan_rule, coreText?.place_rule, coreText?.place_rule && PLACE_HELPERS, coreText?.layout_rule, coreText?.split_rule, ASSET_RULE, DECK_RULE, modeInstructions( chatMode ), characterInstructions( chatMode ) ].filter( Boolean ).join( '\n' ) ),
+	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.plan_rule, coreText?.place_rule, coreText?.place_rule && PLACE_HELPERS, coreText?.layout_rule, coreText?.split_rule, ASSET_RULE, vp.hasLooks && LOOKS_RULE, DECK_RULE, modeInstructions( chatMode ), characterInstructions( chatMode ), ! [ 'print', 'character' ].includes( chatMode ) && placeRule( vp.request ) ].filter( Boolean ).join( '\n' ) ),
 	vp,
 	ui: {
 		user: ( t ) => ( t ? addBubble( 'user', t ) : null ), // empty: the bubble is already there (mode card)
@@ -330,7 +340,7 @@ const agent = new Agent( {
 		planAsked: () => addBubble( 'info', 'Asked the model for its plan first.' ),
 		context: setContext,
 		busy: ( on ) => { setBusy( on ); $( 'qaUndo' ).disabled = on || ! undoStack.length; },
-		turnStart: () => { vp.findingKinds = {}; undoStack.push( vp.snapshot() ); if ( undoStack.length > 20 ) undoStack.shift(); clearFollowups(); },
+		turnStart: () => { vp.request = agent.requests.join( ' ' ); vp.findingKinds = {}; undoStack.push( vp.snapshot() ); if ( undoStack.length > 20 ) undoStack.shift(); clearFollowups(); },
 		roundEnd: ( run ) => saveRun( run ),
 		// A server that reads under 400 tokens a second (big models partly in RAM) gets smaller look pictures: about half the tokens.
 		readSpeed: ( v ) => { const slow = v < 400; toolOpts.lookWidth = slow ? 640 : undefined; toolOpts.lookHeight = slow ? 400 : undefined; },
@@ -369,8 +379,41 @@ async function refreshAndroid() {
 
 }
 
-skillsReady.then( () => refreshSculta() ).then( () => refreshAndroid() );
-agent.runTags = () => ( chatMode === 'character' ? characterRunTags() : {} ); // mature runs are not shareable; picture builds keep their reference
+// Materials (optional, materials.mjs): make_material exists only while the user's ComfyUI is running with the models and the
+// switch is on. Asked again before each request, so ComfyUI can be started or closed at any time.
+let materialsOn = false;
+const chatOnThisPc = () => { try { const u = new URL( settings.base ); return /^(127\.0\.0\.1|localhost|\[::1\])$/.test( u.hostname ) ? { port: Number( u.port ), model: settings.model || agent.server?.model || '' } : null; } catch { return null; } };
+async function refreshMaterials() {
+
+	const st = await fetch( '/api/materials' ).then( ( r ) => r.json() ).catch( () => ( { available: false, missing: [] } ) );
+	const on = st.available && settings.materials !== false;
+	if ( on !== materialsOn || on ) materialsOn = syncMaterials( on, { tools, agent, vp, words: st.words, pictures: () => agent.lastPictures || [], chatModel: chatOnThisPc, stopped: () => agent.stopFlag } );
+	$( 'materialsOn' ).checked = settings.materials !== false; $( 'materialsOn' ).disabled = ! st.available;
+	$( 'materialsNote' ).textContent = st.available ? `ComfyUI found. ${ materialsOn ? `The model can make materials from ${ st.words ? 'words or pictures' : 'attached pictures' }.` : 'Switched off.' }` : `Optional: needs ${ ( st.missing || [] ).join( ', ' ) }. The sample materials work without it.`;
+	return st;
+
+}
+
+// MetaHumans (optional, metahuman.js): the tool and its guide exist only when an asset folder holds the user's own packed MetaHumans.
+let metahumanGuide = null;
+vp.testing = params.has( 'job' ); // Test prompts and harness runs measure models: Epic's licence does not allow MetaHumans there
+vp.onPerson = () => { const r = agent.log.at( - 1 ); if ( r ) r.metahuman = true; }; // the run that brings one in; later runs are tagged at their start
+async function refreshMetaHumans( st = null ) {
+
+	st ??= await fetch( '/api/assets' ).then( ( r ) => r.json() ).catch( () => ( {} ) );
+	const on = syncMetaHumans( st.metahumans > 0 && ! vp.testing, { tools, agent, vp } );
+	vp.libraries = !! st.online; // free models from the internet (assets.mjs)
+	if ( st.looks !== undefined ) syncLooks( st.looks > 0, { tools, agent, vp } ); // models sorted by look: the same check, the same moments
+	metahumanGuide ??= skillList.find( ( k ) => k.name === 'metahumans' ) || null;
+	skillList = skillList.filter( ( k ) => k.name !== 'metahumans' ).concat( on && metahumanGuide ? [ metahumanGuide ] : [] );
+	return on;
+
+}
+
+skillsReady.then( () => refreshSculta() ).then( () => refreshAndroid() ).then( () => refreshMaterials() ).then( () => refreshMetaHumans() );
+const inScene = ( mark ) => { let yes = false; vp.scene.traverse( ( o ) => { if ( o.userData[ mark ] ) yes = true; } ); return yes; };
+agent.sceneCaption = () => ( chatMode === 'character' && inScene( 'web_person' ) ? 'Current view of the scene, with a person from a website:' : '' ); // no model for a mature character
+agent.runTags = () => ( { ...( chatMode === 'character' ? characterRunTags() : {} ), ...( personOf( vp.scene ) ? { metahuman: true } : {} ), ...( inScene( 'age_restricted' ) ? { mature: true } : {} ) } ); // mature runs are not shareable; picture builds keep their reference
 coreReady.then( () => { agent.coreText = coreText; } );
 
 async function probe() {
@@ -489,7 +532,7 @@ function testedText( t, fr ) {
 
 function showSetup() {
 
-	log.replaceChildren();
+	closePlanMode(); log.replaceChildren();
 	const fr = firstRun || {};
 	const box = el( 'div', 'empty setup' );
 	box.append( icon( 'pi-link' ), el( 'div', 'empty-title', say( 'firstrun_title' ) ), el( 'div', null, say( 'firstrun_intro' ) ) );
@@ -568,7 +611,7 @@ async function startDemo() {
 	agent.server = null;
 	await probe();
 	setMode( 'scene' );
-	log.replaceChildren();
+	closePlanMode(); log.replaceChildren();
 	addBubble( 'info', say( 'demo_banner' ) );
 	const req = ( await fetch( '/shared/agent-core/demo-scripts.json' ).then( ( r ) => r.json() ).catch( () => ( {} ) ) ).request || 'Build a table with a mug on it.';
 	const t = $( 'input' );
@@ -605,7 +648,7 @@ async function undo() {
 
 }
 
-function newChat() { if ( agent.busy ) return; if ( demo ) { endDemo(); agent.server = null; probe(); } setMode( null ); agent.reset(); vp.clear(); vp.progress = ''; vp.layout = null; undoStack.length = 0; $( 'qaUndo' ).disabled = true; setContext( 0, agent.server?.ctx || 0 ); showEmpty(); }
+function newChat() { if ( agent.busy ) return; closePlanMode(); if ( demo ) { endDemo(); agent.server = null; probe(); } setMode( null ); agent.reset(); vp.clear(); vp.progress = ''; vp.layout = null; vp.looks = null; vp.looksShown = vp.looksAsked = vp.looksReal = vp.lightTold = false; vp.searched = vp.foundModels = null; vp.modelNotes = 0; vp.credits?.clear(); vp.notices?.clear(); undoStack.length = 0; $( 'qaUndo' ).disabled = true; setContext( 0, agent.server?.ctx || 0 ); showEmpty(); }
 
 function saveScene() {
 
@@ -705,9 +748,14 @@ function shareRow( run ) {
 	const row = el( 'div', 'share-row' );
 	const b = el( 'button', 'share-btn' );
 	b.append( el( 'i', 'pi pi-share-alt' ), el( 'span', '', 'Share this build' ) );
-	if ( run.mature ) { // Character mode, mature mode on: never shareable (the server refuses too)
+	if ( run.mature || inScene( 'age_restricted' ) ) { // Character mode, mature mode on: never shareable (the server refuses too)
 		b.disabled = true; b.title = 'Mature builds are never shared to the gallery.';
 		row.append( b, el( 'div', 'share-note', 'Mature build: not shareable.' ) );
+		return row;
+	}
+	if ( run.metahuman || personOf( vp.scene ) ) { // the gallery compares AI models, and Epic's licence does not allow MetaHumans in AI tests
+		b.disabled = true; b.title = 'Builds with MetaHumans are not shared to the gallery.';
+		row.append( b, el( 'div', 'share-note', 'Has a MetaHuman: not shareable (Epic licence).' ) );
 		return row;
 	}
 	const lab = el( 'label', 'share-log' );
@@ -716,6 +764,7 @@ function shareRow( run ) {
 	const note = el( 'div', 'share-note' );
 	b.onclick = async () => {
 
+		if ( inScene( 'age_restricted' ) ) { note.textContent = 'There is an 18+ model in the scene: not shareable.'; return; } // added by hand since
 		b.disabled = true; note.textContent = 'Saving…';
 		try {
 
@@ -743,12 +792,14 @@ function shareRow( run ) {
 function showFollowups( run, saved = null ) {
 
 	clearFollowups();
+	if ( run?.planned ) return showPlanReady();
 	if ( settings.followups === false || ! run || ( ! run.ok && ! run.rounds?.length ) ) return;
 	followupsEl = el( 'div', 'followups' );
 	const modelRow = el( 'div', 'followup-row' );
 	followupsEl.append( modelRow );
 	const row = el( 'div', 'followup-row' );
 	const open = ( vp.progress || '' ).split( '\n' ).map( ( l ) => l.match( /^\s*[-*\d.)]*\s*\[ \]\s*(?:\d+[.)]\s*)?(.+)/ ) ).filter( Boolean ).slice( 0, 2 );
+	if ( ! run.ok && open.length ) { const go = followupChip( 'Keep going', 'Keep going and finish the remaining stages.', 'stage' ); go.onclick = () => { $( 'input' ).value = go.title; autosize(); send(); }; go.onpointerdown = go.onpointerup = go.onpointerleave = null; row.append( go ); } // one tap: a stopped build is half a build
 	for ( const m of open ) row.append( followupChip( 'Next: ' + m[ 1 ].slice( 0, 40 ), `Continue with the next stage: ${ m[ 1 ] }. Update the progress note when it is done.`, 'stage' ) );
 	for ( const f of FIXED_FOLLOWUPS ) if ( ! f.when || f.when() ) row.append( followupChip( f.label, f.text, 'fixed' ) );
 	followupsEl.append( row );
@@ -770,6 +821,55 @@ function showFollowups( run, saved = null ) {
 
 }
 
+// ------------------------------------------------------------------ plan mode
+// Before a big build: the model's questions in one card, then its plan, then "Build it" (js/questions.js). The button beside Send
+// switches it; /plan asks for it for any request. Harness runs call agent.run themselves and are never asked.
+let asking = null, planReady = null;
+const planOn = () => settings.planFirst !== false;
+function closePlanMode() { if ( asking?.open ) agent.nextAttachments = null; // the build they were for does not come
+	asking?.close(); asking = null; planReady?.remove(); planReady = null; }
+const planWanted = ( text ) => planOn() && ! demo && ! [ 'character', 'print' ].includes( chatMode ) && ! vp.contentRoots().length && ! parsePlan( vp.progress || '' ).stages.length && isBroad( text, isGameRequest( text ) );
+const findModels = async ( words ) => { const r = await fetch( '/api/assets/search', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { kind: 'model', query: words, limit: 8 } ) } ).then( ( x ) => x.json() ); return r.results || []; };
+
+/** Every build the user starts comes through here. */
+/** What the user typed, without the names of shared models: "Park bench (Game ready)" is not a wish for a game. */
+const ownWords = ( t ) => t.replace( /\b(Use|and) ".*?" \(asset id [^)]*\)/g, '$1 it' );
+/** From the Assets tab back to the scene, to watch what the model does. At Send, not at Share: several models can be shared first. */
+const showScene = () => { if ( $( 'assetsTab' )?.classList.contains( 'on' ) ) library.show( false ); };
+async function startBuild( text, { about = ownWords( text ), ...opts } = {}, force = false ) { // about: the user's own words, without a guide that goes with them
+
+	showScene();
+	if ( ! force && ! planWanted( about ) ) return agent.run( text, opts );
+	if ( opts.display !== '' ) addBubble( 'user', opts.display ?? text );
+	const mine = asking = questionCard( { host: log, el, icon, search: findModels } ); scrollDown();
+	const late = setTimeout( () => mine.fill( null ), 90000 ); // no answer from the model: go on without questions
+	agent.askFirst( text, ASK ).then( readQuestions, () => null ).then( mine.fill );
+	const r = await mine.result; clearTimeout( late ); if ( r.gone ) return; if ( asking === mine ) asking = null;
+	if ( ! r.questions.length ) agent.abort?.abort(); // still thinking of questions nobody waits for
+	if ( r.none || r.failed ) mine.card.remove();
+	if ( r.skip ) return agent.run( text, { ...opts, display: '' } );
+	agent.pendingNotes.push( PLAN_ONLY );
+	return agent.run( text + answersText( r.questions, r.picks, r.note, r.found ), { ...opts, display: r.note || '', planOnly: true } );
+
+}
+
+/** The plan is written: nothing is built until the user says so. */
+function showPlanReady() {
+
+	planReady?.remove(); const box = planReady = el( 'div', 'planready' ), go = el( 'button', 'askgo', 'Build it' ), change = el( 'button', 'ghost', 'Change something' ); go.type = change.type = 'button';
+	go.onclick = () => { if ( agent.busy ) return; closePlanMode(); planFolded = false; showScene(); agent.run( GO, { display: 'Build it' } ); };
+	change.onclick = () => { $( 'input' ).placeholder = 'What should be different in the plan?'; $( 'input' ).focus(); };
+	const p = parsePlan( vp.progress || '' ); box.append( el( 'div', 'planready-text', p.stages.length ? 'This is the plan. Nothing is built yet.' : 'Nothing is built yet.' ) );
+	if ( p.goal ) box.append( el( 'div', 'planready-goal', p.goal ) );
+	if ( p.stages.length ) { const ol = el( 'ol' ); for ( const s of p.stages ) { const li = el( 'li', null, s.text ); li.title = s.full; ol.append( li ); } box.append( ol ); }
+	if ( p.finish ) box.append( el( 'div', 'planready-done', 'Finished when: ' + p.finish ) );
+	const row = el( 'div', 'modecard-foot' ); row.append( go, change ); box.append( row ); log.append( box ); planFolded = true; renderPlan( true ); scrollDown(); // all of it is in the box; the card opens again with the build
+
+}
+const PLACEHOLDER = $( 'input' ).placeholder;
+function showPlanButton() { const b = $( 'planBtn' ); b.classList.toggle( 'on', planOn() ); b.setAttribute( 'aria-pressed', String( planOn() ) ); b.title = planOn() ? 'Plan first is on: before a big build the model asks you a few questions and shows its plan' : 'Plan first is off: the model starts building right away'; }
+$( 'planBtn' ).onclick = () => { settings.planFirst = ! planOn(); persist(); showPlanButton(); addBubble( 'info', planOn() ? 'Plan first is on: before a big build you get a few questions and see the plan.' : 'Plan first is off: the model starts building right away. For one plan, type /plan and your request.' ); };
+
 async function send() {
 
 	if ( agent.busy ) { agent.stop(); return; }
@@ -780,8 +880,15 @@ async function send() {
 	$( 'input' ).value = '';
 	await takeAttachments( /^\//.test( text ) );
 	autosize();
+	await refreshMetaHumans();
+	await refreshMaterials(); // ComfyUI may have been started or closed since the last message
 	const m = text.match( /^\/([\w.-]+)\s*([\s\S]*)$/ );
+	$( 'input' ).placeholder = PLACEHOLDER;
+	if ( asking?.open && ! m ) return asking.say( text ); // typed instead of tapped
+	if ( planReady && ! m ) { closePlanMode(); agent.pendingNotes.push( PLAN_ONLY ); return agent.run( `Change the plan: ${ text }`, { display: text, planOnly: true } ); }
 	if ( m ) {
+
+		if ( m[ 1 ] === 'plan' ) { if ( ! m[ 2 ].trim() ) { addBubble( 'info', 'Type what you want after /plan, for example: /plan a small town I can walk through in the evening.' ); return; } if ( ! agent.server?.online ) await probe(); closePlanMode(); return startBuild( m[ 2 ].trim(), {}, true ); }
 
 		const [ , name, rest ] = m;
 		if ( name === 'undo' ) return undo();
@@ -804,30 +911,31 @@ async function send() {
 		}
 
 		if ( ! agent.server?.online ) await probe();
-		await agent.run( `${ guide }\n\nRequest: ${ rest }`, { display: text } );
+		await startBuild( `${ guide }\n\nRequest: ${ rest }`, { display: text, about: rest } );
 		return;
 
 	}
 
 	if ( ! agent.server?.online ) await probe();
-	if ( chatMode === null && isCharacterRequest( text ) ) setMode( 'character' );
-	if ( chatMode === null && scultaOn && isPrintRequest( text ) ) setMode( 'print' );
+	const own = ownWords( text );
+	if ( chatMode === null && isCharacterRequest( own ) ) setMode( 'character' );
+	if ( chatMode === null && scultaOn && isPrintRequest( own ) ) setMode( 'print' );
 	if ( chatMode === null ) {
 
-		const d = decideMode( text );
+		const d = decideMode( own );
 		if ( d.action === 'card' ) return showModeCard( text );
-		if ( d.action === 'detected' ) { setMode( d.mode ); const going = agent.run( text ); modeNote( `your prompt said "${ d.matched }"` ); await going; return; } // run() shows the user bubble before its first await
+		if ( d.action === 'detected' ) { setMode( d.mode ); const going = startBuild( text ); modeNote( `your prompt said "${ d.matched }"` ); await going; return; } // run() shows the user bubble before its first await
 
 	}
 	const n0 = agent.log.length, t0 = performance.now();
-	await agent.run( text, chatMode === 'character' ? { image: takePendingPicture() || undefined } : {} );
+	await startBuild( text, chatMode === 'character' ? { image: takePendingPicture() || undefined } : {} );
 	if ( chatMode === 'character' ) recordPictureBuild( { runs: agent.log.slice( n0 ), server: agent.server, settings, wall_s: + ( ( performance.now() - t0 ) / 1000 ).toFixed( 1 ) } );
 
 }
 
 // ------------------------------------------------------------ attachments
 // Documents and pictures for the next message (js/attachments.js): button, drop on the panel, or Ctrl+V.
-const pictureRule = async () => ( ( await fetch( '/humanoit/mature' ).then( ( r ) => r.json() ).catch( () => ( {} ) ) ).on ? 'Pictures are off while mature mode is on.' : '' );
+const pictureRule = async () => ( ( await fetch( '/humanoit/mature' ).then( ( r ) => r.json() ).catch( () => ( {} ) ) ).on ? 'Your own pictures are off while mature mode is on. Objects from the Assets tab still go along.' : '' );
 const attachments = createAttachments( { host: document.querySelector( '.composer' ), input: $( 'input' ), button: $( 'attachBtn' ), drop: $( 'panel' ), shrink: shrinkPicture, picturesOff: pictureRule } );
 
 /** Hand the attached files to the next agent.run. In Character mode a picture takes that mode's own picture path. */
@@ -903,7 +1011,7 @@ function showModeCard( text ) {
 		card.classList.add( 'done' ); btn.classList.add( 'on' );
 		for ( const b of card.querySelectorAll( 'button' ) ) b.disabled = true;
 		setMode( id );
-		await agent.run( text, { display: '' } );
+		await startBuild( text, { display: '' } );
 
 	};
 	for ( const m of ALL_MODES.filter( ( x ) => x.guide ) ) {
@@ -1048,12 +1156,13 @@ $( 'rounds' ).onchange = () => { settings.rounds = Math.max( 1, + $( 'rounds' ).
 $( 'vision' ).onchange = () => { settings.vision = $( 'vision' ).checked ? 'auto' : 'off'; persist(); };
 $( 'modelFollowups' ).onchange = () => { settings.modelFollowups = $( 'modelFollowups' ).checked; persist(); };
 // Asset folders (assets.mjs): the user's own models, animation downloads and sound libraries, one folder per line.
-const showAssetFolders = () => fetch( '/api/assets' ).then( ( r ) => r.json() ).then( ( s ) => { if ( document.activeElement !== $( 'assetFolders' ) ) $( 'assetFolders' ).value = ( s.saved || [] ).join( '\n' ); $( 'assetNote' ).textContent = `${ s.folders } folder${ s.folders === 1 ? '' : 's' } searched${ s.online ? ', plus free online libraries' : '' }.`; } ).catch( () => {} );
+const showAssetFolders = () => fetch( '/api/assets' ).then( ( r ) => r.json() ).then( ( s ) => { if ( document.activeElement !== $( 'assetFolders' ) ) $( 'assetFolders' ).value = ( s.saved || [] ).join( '\n' ); $( 'assetNote' ).textContent = `${ s.folders } folder${ s.folders === 1 ? '' : 's' } searched${ s.online ? ', plus free online libraries' : '' }.${ s.metahumans ? ` ${ s.metahumans } MetaHumans found.` : '' }${ s.looks ? ` ${ s.looks } looks found (${ s.look_models.toLocaleString( 'en-US' ) } models): the model picks one before it searches.` : '' }`; refreshMetaHumans( s ); } ).catch( () => {} );
 showAssetFolders();
 $( 'assetFolders' ).onchange = () => fetch( '/api/assets/folders', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { folders: $( 'assetFolders' ).value.split( /\r?\n/ ) } ) } ).then( ( r ) => r.json() ).then( ( r ) => showAssetFolders().then( () => { if ( r.not_found ) $( 'assetNote' ).textContent += ` ${ r.not_found } not found.`; } ) ).catch( () => {} );
 $( 'scultaOn' ).onchange = () => { settings.sculta = $( 'scultaOn' ).checked; persist(); refreshSculta(); };
 $( 'printBed' ).onchange = () => { settings.bed = $( 'printBed' ).value.trim(); persist(); };
 $( 'scultaPath' ).onchange = async () => { await fetch( '/api/sculta/path', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { path: $( 'scultaPath' ).value.trim() } ) } ).then( ( r ) => r.json() ).then( ( r ) => { if ( r.error ) $( 'scultaNote' ).textContent = r.error; else refreshSculta(); } ).catch( () => {} ); };
+$( 'materialsOn' ).onchange = () => { settings.materials = $( 'materialsOn' ).checked; persist(); refreshMaterials(); };
 $( 'androidOn' ).onchange = () => fetch( '/api/android/allow', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { on: $( 'androidOn' ).checked } ) } ).then( () => refreshSculta() ).then( () => refreshAndroid() ).catch( () => {} );
 $( 'saveRuns' ).onchange = () => { settings.saveRuns = $( 'saveRuns' ).checked; persist(); };
 $( 'webgpu' ).onchange = () => { settings.webgpu = $( 'webgpu' ).checked; persist(); };
@@ -1165,10 +1274,39 @@ function exportRun() {
 }
 
 const testPrompts = createTestPrompts( { view: $( 'view' ), agent, vp, settings, setMode, newChat, getMode: () => chatMode, sceneCount: () => sceneSummary( vp, 0 ).count,
-	onRunStart: () => testPrompts.show( false ) } ); // watch the build in the viewport; come back to Test prompts for the numbers
-window.panel = { refreshSculta, testPrompts, attachments, settings, setMode, agent, vp, tools, run: ( t ) => agent.run( t ), probe, export: exportRun, undo, skills: () => skillList, system: () => buildSystem( skillList ) };
+	onTesting: ( on ) => { vp.testing = on || params.has( 'job' ); return refreshMetaHumans(); }, onRunStart: () => testPrompts.show( false ) } ); // watch the build in the viewport; come back to Test prompts for the numbers
+
+// The Assets tab. What the user adds there goes through the same add_asset as the model's, into free ground near where
+// they look, can be undone, and the model hears about it with the next message.
+async function placeAsset( item, { height } = {} ) {
+
+	const run = async ( name, args ) => JSON.parse( ( await tools.find( ( t ) => t.name === name ).run( args ) ).text );
+	undoStack.push( vp.snapshot() ); if ( undoStack.length > 20 ) undoStack.shift(); $( 'qaUndo' ).disabled = false;
+	const c = vp.controls.target, others = vp.contentRoots().map( ( o ) => boxOf( vp.THREE, o ) ).filter( ( b ) => b && ! b.isEmpty() && b.max.y - b.min.y > 0.25 );
+	const base = item.name.replace( /^[^:]{2,30}: (?=\S)/, '' ).slice( 0, 48 ).trim() || 'Model'; let name = base; for ( let i = 2; vp.scene.getObjectByName( name ); i ++ ) name = `${ base } ${ i }`; // the same model again is welcome
+	let r; try { r = await run( 'add_asset', { id: item.id, name, position: [ c.x, 0, c.z ], ...( height ? { height } : {} ) } ); } catch ( e ) { undoStack.pop(); $( 'qaUndo' ).disabled = ! undoStack.length; throw e; }
+	const o = vp.scene.getObjectByName( r.added );
+	if ( o && others.length ) { // the nearest free spot, ring by ring
+
+		const b = boxOf( vp.THREE, o ), w = Math.max( b.max.x - b.min.x, b.max.z - b.min.z ), step = Math.max( 0.5, w * 0.6 ), at = o.position.clone();
+		const free = ( dx, dz ) => { const t = b.clone().translate( at.clone().set( dx, 0, dz ) ).expandByScalar( 0.1 ); return ! others.some( ( x ) => x.intersectsBox( t ) && ! x.containsBox( t ) ); };
+		search: for ( let ring = 0; ring < 14; ring ++ ) for ( let i = 0; i < Math.max( 1, ring * 6 ); i ++ ) { const a = i / Math.max( 1, ring * 6 ) * Math.PI * 2, dx = Math.sin( a ) * ring * step, dz = Math.cos( a ) * ring * step; if ( free( dx, dz ) ) { o.position.set( at.x + dx, at.y, at.z + dz ); break search; } }
+
+	}
+	if ( item.sex ) await run( 'play_animation', { character: r.added, clip: `moves:${ item.sex === 'woman' ? 'f' : 'm' }-idle-breathe-02` } ).catch( () => {} ); // not standing there with the arms out
+	agent.pendingNotes.push( `The user added "${ r.added }" to the scene from the Assets tab. Keep it.` );
+	return r;
+
+}
+const library = createLibrary( { pages: testPrompts, place: placeAsset, busy: () => agent.busy, share: async ( text, picture, asset = '' ) => { // several can be shared, one after the other, into one message
+
+	const t = $( 'input' ), old = t.value.trimEnd(); t.value = ( old.startsWith( 'Use "' ) ? `${ old } and ${ text.slice( 4 ) }` : old ? `${ old }\n${ text }` : text ) + ' '; if ( picture ) await attachments.add( [ picture ], { asset } ); t.focus(); t.setSelectionRange( t.value.length, t.value.length ); autosize();
+
+} } );
+window.panel = { library, refreshSculta, refreshMaterials, refreshMetaHumans, testPrompts, attachments, settings, setMode, agent, vp, tools, run: ( t ) => agent.run( t ), probe, export: exportRun, undo, skills: () => skillList, system: () => buildSystem( skillList ) };
 
 buildSettings();
+showPlanButton();
 refreshChip();
 showEmpty();
 if ( params.get( 'mode' ) && modeById( params.get( 'mode' ) ) && ! params.has( 'job' ) ) setMode( params.get( 'mode' ) ); // e.g. ?mode=character from a launcher

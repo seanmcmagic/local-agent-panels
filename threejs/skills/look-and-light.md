@@ -18,6 +18,15 @@ for things that glow (lamps, windows, lava), `opacity` < 1 for glass and water.
 | glass | #cfe8ff | 0.05 | 0 | opacity 0.3 |
 | lamp glass | #fff2c0 | 0.2 | 0 | emissive #ffd27a, emissive_intensity 3 |
 
+**Real surfaces.** For a floor, wall or ground up close, cover it with a texture: `search_assets({ kind: "texture", query: "brick" })`,
+then `add_asset({ id, on: "Wall" })`. Leave out `repeat`: the surface gets its real size by itself. Results from
+"sample pack" (diner floor, cracked red vinyl, rusted chrome, stained wall tile, worn wood counter) and "your materials" work offline.
+If you have `make_material`: use it for a surface the search does not have. Describe big shapes, not fine texture ("five wide planks with dark gaps",
+"large splits with cloth showing"), set `finish`, and make all materials of a room in one call.
+
+**Realistic scene?** One call instead of everything below: script `look` with `await game.look( 'real', { hour: 10, weather: 'clear' } )`.
+Sky, sun, soft light, shadows, contact shade and haze then belong together, outdoors and in rooms. Guide `day-night-weather`.
+
 **Light.** The scene has soft ambient light already. Add ONE `directional_light` for sun and shadows:
 - noon: position [5, 12, 4], intensity 2.5, #ffffff
 - golden hour: position [-10, 4, 6], intensity 3, #ffc58a

@@ -31,7 +31,7 @@ async function drive( win, game, need, where ) {
 		await press( 0 ); // (the stick went right: that is "How to play")
 		if ( h1() === 'How to play' ) await press( 1 );
 		if ( h1() === 'Test Run' ) await press( 0 );
-		need( h1() === 'How hard?', `${ where }: Play does not lead to the difficulty (${ h1() })` );
+		need( h1() === ( where === 'export' ? 'Where to?' : 'How hard?' ), `${ where }: Play does not lead to the difficulty (${ h1() })` );
 		await press( 0 );
 		need( h1() === null && game.running && game.starts === 1 && game.got === 'Hard', `${ where }: A does not start the first choice (${ h1() }, ${ game.got })` );
 		need( /Coins\s*1 \/ 5/.test( doc.getElementById( 'ghud' ).textContent ) && getComputedStyle( doc.getElementById( 'ghud' ) ).display !== 'none', `${ where }: no HUD while playing` );
@@ -65,7 +65,7 @@ export async function testStarter() {
 	e = ''; try { g.shell( { title: 'x' } ); } catch ( x ) { e = x.message; } need( /start/.test( e ), 'shell without start does not say what is missing' );
 	vp.play( true ); await drive( window, g, need, 'panel' );
 	vp.play( false ); need( ! document.getElementById( 'gshell' ), 'a screen stays open after Stop' );
-	const html = await buildStandaloneHTML( vp, { title: 'Test Run' } );
+	const html = ( await buildStandaloneHTML( vp, { title: 'Test Run' } ) ).replace( "tagline: 'A line.',", "tagline: 'A line.', ask: 'Where to?'," ); // the export with its own heading, the panel with the usual one
 
 	// a game without them is a plain game again
 	await run( 'run_js', { script: 'look', code: '1;' } ); await run( 'run_js', { script: 'rules', code: 'onFrame( () => {} );' } );

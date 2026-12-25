@@ -272,7 +272,7 @@ export async function testExport( which = 'all' ) {
 }
 
 /** Run every code block marked "// tested:" in the panel's add-on guides, each in a fresh scene as a saved script. */
-export async function testGuides( names = [ 'addons', 'post-effects', 'sky-and-water', 'text-3d', 'physics' ], shots = false ) {
+export async function testGuides( names = [ 'addons', 'post-effects', 'sky-and-water', 'sea-and-ships', 'break-apart', 'text-3d', 'physics' ], shots = false ) {
 
 	const { vp, call } = setup();
 	const out = {}, pics = {};

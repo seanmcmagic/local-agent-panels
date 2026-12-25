@@ -1,0 +1,85 @@
+// What lies around a real place (js/place.js): the true hills and the sea on the horizon (heights from terrain.mjs), and famous landmarks,
+// built by us in plain geometry at their true spot.
+//   makeHills( THREE, data ) -> mesh or null      makeLandmarks( THREE, data ) -> { parts: [ mesh ], names: [ ... ] }
+
+const smooth = ( a, b, x ) => { const t = Math.max( 0, Math.min( 1, ( x - a ) / ( b - a ) ) ); return t * t * ( 3 - 2 * t ); };
+const noise = ( x, z ) => { const s = Math.sin( x * 127.1 + z * 311.7 ) * 43758.5453; return s - Math.floor( s ); };
+/** Height of the land at a point outside the city, in metres above its middle. */
+export function heightAt( H, x, z ) {
+
+	if ( ! H ) return 0; const d = Math.hypot( x, z ); if ( d <= H.from ) return 0; const k = Math.log( H.to / H.from ) / ( H.rings - 1 ), r = Math.min( H.rings - 1.001, Math.log( d / H.from ) / k ), a = ( Math.atan2( z, x ) / ( Math.PI * 2 ) + 1 ) % 1 * H.turns, i = Math.floor( r ), j = Math.floor( a ), u = r - i, v = a - j, at = ( p, q ) => { const h = H.h[ p * H.turns + q % H.turns ]; return h === - 9999 ? - H.base : h; };
+	return ( ( at( i, j ) * ( 1 - v ) + at( i, j + 1 ) * v ) * ( 1 - u ) + ( at( i + 1, j ) * ( 1 - v ) + at( i + 1, j + 1 ) * v ) * u ) * smooth( H.from, H.from * 1.5, d );
+
+}
+
+/** Bushes and bare spots on a hillside: soft dots, light and dark, that repeat every 260 m. */
+function scrub( THREE ) {
+
+	const n = 512, c = document.createElement( 'canvas' ); c.width = c.height = n; const x = c.getContext( '2d' ); x.fillStyle = '#d6d6d6'; x.fillRect( 0, 0, n, n );
+	for ( let i = 0; i < 2600; i ++ ) { const a = noise( i, 1 ) * n, b = noise( i, 2 ) * n, r = 2 + noise( i, 3 ) ** 2 * 9, d = noise( i, 4 ); x.fillStyle = d > 0.3 ? `rgba(${ d > 0.65 ? '70,84,58' : '104,108,82' },${ 0.35 + noise( i, 5 ) * 0.4 })` : 'rgba(255,250,236,0.35)'; for ( const u of [ 0, - n, n ] ) for ( const v of [ 0, - n, n ] ) { x.beginPath(); x.arc( a + u, b + v, r, 0, 7 ); x.fill(); } }
+	const t = new THREE.CanvasTexture( c ); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+
+}
+export function makeHills( THREE, data ) {
+
+	const H = data.hills; if ( ! H ) return null; const pos = [], col = [], uv = [], idx = [], wetIdx = [], wetAt = [], step = ( H.to / H.from ) ** ( 1 / ( H.rings - 1 ) ), c = new THREE.Color(), dry = Math.abs( data.lat ) < 38 && Math.abs( data.lat ) > 14, C = ( s ) => new THREE.Color( s ), brush = C( dry ? '#6f6a47' : '#4c5f37' ), grass = C( dry ? '#a08f63' : '#6d7f4a' ), rock = C( '#83776a' ), town = [ C( '#a59d92' ), C( '#c2bab0' ), C( '#7c7f78' ), C( '#5f6b50' ) ], sea = C( '#24485a' ), snow = C( '#eef1f4' ), line = 4200 - Math.abs( data.lat ) * 52;
+	for ( let r = 0; r < H.rings; r ++ ) for ( let t = 0; t <= H.turns; t ++ ) {
+
+		const d = H.from * step ** r, a = t / H.turns * Math.PI * 2, x = Math.cos( a ) * d, z = Math.sin( a ) * d, h = H.h[ r * H.turns + t % H.turns ], wet = h === - 9999, y = ( wet ? - H.base : h ) * smooth( H.from, H.from * 1.5, d ) - 0.4; pos.push( x, y, z ); uv.push( x / 260, z / 260 ); wetAt.push( wet );
+		const near = [ [ r - 1, t ], [ r + 1, t ], [ r, t + 1 ], [ r, t + H.turns - 1 ] ].map( ( [ p, q ] ) => H.h[ Math.max( 0, Math.min( H.rings - 1, p ) ) * H.turns + q % H.turns ] ).filter( ( v ) => v !== - 9999 ), steep = near.length && ! wet ? Math.max( ...near.map( ( v ) => Math.abs( v - h ) ) ) / ( d * 0.03 ) : 0, n = noise( r, t % H.turns );
+		if ( wet ) c.copy( sea ); else { c.copy( town[ n * 4 | 0 ] ).lerp( grass, smooth( 0.05, 0.14, steep ) ).lerp( brush, smooth( 0.12, 0.3, steep ) * ( 0.6 + n * 0.4 ) ).lerp( rock, smooth( 0.45, 0.9, steep ) * 0.7 ); if ( h + H.base > line ) c.lerp( snow, smooth( line, line + 400, h + H.base ) ); } col.push( c.r, c.g, c.b );
+		if ( r && t ) { const w = H.turns + 1, i = r * w + t; for ( const q of [ [ i, i - w - 1, i - w ], [ i, i - 1, i - w - 1 ] ] ) ( q.every( ( k ) => wetAt[ k ] ) ? wetIdx : idx ).push( ...q ); }
+
+	}
+	const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.Float32BufferAttribute( pos, 3 ) ); g.setAttribute( 'color', new THREE.Float32BufferAttribute( col, 3 ) ); g.setAttribute( 'uv', new THREE.Float32BufferAttribute( uv, 2 ) ); g.setIndex( idx ); g.computeVertexNormals(); if ( g.attributes.normal.getY( 0 ) < 0 ) { idx.forEach( ( _, i ) => { if ( i % 3 === 1 ) [ idx[ i ], idx[ i + 1 ] ] = [ idx[ i + 1 ], idx[ i ] ]; } ); wetIdx.forEach( ( _, i ) => { if ( i % 3 === 1 ) [ wetIdx[ i ], wetIdx[ i + 1 ] ] = [ wetIdx[ i + 1 ], wetIdx[ i ] ]; } ); g.setIndex( idx ); g.computeVertexNormals(); }
+	const m = new THREE.Mesh( g, new THREE.MeshStandardMaterial( { name: 'place_hills', vertexColors: true, roughness: 1, map: scrub( THREE ) } ) ); m.name = 'place_hills'; m.userData.surface = 'hills'; m.userData.solid = false; m.raycast = () => {};
+	// from the edge of the map (a square) out to the first ring: water where the sea begins
+	const edge = [], R = data.radius, out = ( t, k ) => { const a = t / H.turns * Math.PI * 2, x = Math.cos( a ), z = Math.sin( a ), d = k ? H.from * 1.06 : R / Math.max( Math.abs( x ), Math.abs( z ) ) * 0.995; return [ x * d, 0.03, z * d ]; };
+	for ( let t = 0; t < H.turns; t ++ ) if ( H.h[ t ] === - 9999 && H.h[ ( t + 1 ) % H.turns ] === - 9999 ) edge.push( ...out( t, 0 ), ...out( t + 1, 0 ), ...out( t, 1 ), ...out( t + 1, 0 ), ...out( t + 1, 1 ), ...out( t, 1 ) );
+	if ( wetIdx.length ) { const s = new THREE.BufferGeometry(); s.setAttribute( 'position', g.attributes.position ); s.setAttribute( 'normal', new THREE.Float32BufferAttribute( pos.map( ( _, i ) => ( i % 3 === 1 ? 1 : 0 ) ), 3 ) ); s.setIndex( wetIdx ); const o = new THREE.Mesh( s, new THREE.MeshStandardMaterial( { name: 'place_sea', color: '#2b5468', roughness: 0.18, metalness: 0.1 } ) ); o.name = 'place_sea'; o.userData.surface = 'hills'; o.userData.solid = false; o.raycast = () => {}; m.add( o ); if ( edge.length ) { const e = new THREE.BufferGeometry(); e.setAttribute( 'position', new THREE.Float32BufferAttribute( edge, 3 ) ); e.setAttribute( 'normal', new THREE.Float32BufferAttribute( edge.map( ( _, i ) => ( i % 3 === 1 ? 1 : 0 ) ), 3 ) ); const w = new THREE.Mesh( e, o.material.clone() ); Object.assign( w.material, { polygonOffset: true, polygonOffsetFactor: - 6, polygonOffsetUnits: - 60 } ); w.name = 'place_sea_near'; w.userData.surface = 'hills'; w.userData.solid = false; w.raycast = () => {}; m.add( w ); } }
+	return m;
+
+}
+
+/** Many boxes, columns and so on in one mesh for each colour. */
+function kit( THREE ) {
+
+	const bins = new Map(), V = ( x, y, z ) => new THREE.Vector3( x, y, z ); let base = new THREE.Matrix4();
+	const add = ( color, g, x = 0, y = 0, z = 0, turn = 0, o = {} ) => { const k = color + JSON.stringify( o ); if ( ! bins.has( k ) ) bins.set( k, { color, o, l: [] } ); g = g.index ? g.toNonIndexed() : g; g.applyMatrix4( new THREE.Matrix4().makeRotationY( turn ).setPosition( x, y, z ) ).applyMatrix4( base ); bins.get( k ).l.push( g ); };
+	return { V, at( x, y, z, turn = 0 ) { base = new THREE.Matrix4().makeRotationY( turn ).setPosition( x, y, z ); }, add, box: ( color, w, h, d, x, y, z, turn, o ) => add( color, new THREE.BoxGeometry( w, h, d ), x, y, z, turn, o ), tube: ( color, r0, r1, h, x, y, z, o, n = 24 ) => add( color, new THREE.CylinderGeometry( r1, r0, h, n ), x, y, z, 0, o ),
+		meshes( name ) { return [ ...bins.values() ].map( ( b, i ) => { const n = b.l.reduce( ( s, g ) => s + g.attributes.position.count, 0 ), P = new Float32Array( n * 3 ), N = new Float32Array( n * 3 ); let k = 0; for ( const g of b.l ) { P.set( g.attributes.position.array, k ); N.set( g.attributes.normal.array, k ); k += g.attributes.position.array.length; g.dispose(); } const g = new THREE.BufferGeometry(); g.setAttribute( 'position', new THREE.BufferAttribute( P, 3 ) ); g.setAttribute( 'normal', new THREE.BufferAttribute( N, 3 ) ); const { night, ...o } = b.o, m = new THREE.Mesh( g, new THREE.MeshStandardMaterial( { name: `landmark_${ name }_${ i }`, color: b.color, roughness: 0.6, ...o, ...( night ? { emissive: night, emissiveIntensity: 0 } : {} ) } ) ); if ( night ) m.material.userData.night = 1.4; m.name = `place_landmark_${ name }_${ 'abcdefghij'[ i ] }`; m.castShadow = m.receiveShadow = true; m.userData.surface = 'building'; return m; } ); } };
+
+}
+// Letters of straight strokes on a field of 4 by 6: x0, y0, x1, y1
+const LETTERS = { H: [ [ 0, 0, 0, 6 ], [ 4, 0, 4, 6 ], [ 0, 3, 4, 3 ] ], O: [ [ 0, 1, 0, 5 ], [ 4, 1, 4, 5 ], [ 0, 5, 1, 6 ], [ 1, 6, 3, 6 ], [ 3, 6, 4, 5 ], [ 4, 1, 3, 0 ], [ 3, 0, 1, 0 ], [ 1, 0, 0, 1 ] ], L: [ [ 0, 0, 0, 6 ], [ 0, 0, 4, 0 ] ], Y: [ [ 0, 6, 2, 3 ], [ 4, 6, 2, 3 ], [ 2, 0, 2, 3 ] ], W: [ [ 0, 6, 1, 0 ], [ 1, 0, 2, 4 ], [ 2, 4, 3, 0 ], [ 3, 0, 4, 6 ] ], D: [ [ 0, 0, 0, 6 ], [ 0, 6, 2.6, 6 ], [ 2.6, 6, 4, 4.6 ], [ 4, 4.6, 4, 1.4 ], [ 4, 1.4, 2.6, 0 ], [ 2.6, 0, 0, 0 ] ], V: [ [ 0, 6, 2, 0 ], [ 2, 0, 4, 6 ] ], E: [ [ 0, 0, 0, 6 ], [ 0, 6, 4, 6 ], [ 0, 3, 3.2, 3 ], [ 0, 0, 4, 0 ] ], N: [ [ 0, 0, 0, 6 ], [ 0, 6, 4, 0 ], [ 4, 0, 4, 6 ] ], I: [ [ 2, 0, 2, 6 ] ], C: [ [ 4, 5, 3, 6 ], [ 3, 6, 1, 6 ], [ 1, 6, 0, 5 ], [ 0, 5, 0, 1 ], [ 0, 1, 1, 0 ], [ 1, 0, 3, 0 ], [ 3, 0, 4, 1 ] ] };
+/** One letter, its foot at y, facing +z. */
+function letter( THREE, K, ch, x, y, z, high, color, o, thick = 0.16 ) { const u = high / 6; for ( const [ a, b, c, d ] of LETTERS[ ch ] || [] ) { const L = Math.hypot( c - a, d - b ) * u, g = new THREE.BoxGeometry( L + high * thick * 0.8, high * thick, high * 0.05 ).rotateZ( Math.atan2( d - b, c - a ) ); K.add( color, g, x + ( ( a + c ) / 2 - 2 ) * u, y + ( b + d ) / 2 * u, z, 0, o ); } }
+
+const inRing = ( r, x, z ) => { let c = false; for ( let i = 0, j = r.length - 1; i < r.length; j = i ++ ) { const a = r[ i ], b = r[ j ]; if ( ( a[ 1 ] > z ) !== ( b[ 1 ] > z ) && x < ( b[ 0 ] - a[ 0 ] ) * ( z - a[ 1 ] ) / ( b[ 1 ] - a[ 1 ] ) + a[ 0 ] ) c = ! c; } return c; };
+const near = ( data, names ) => { const R = names.map( ( n ) => data.named.filter( ( e ) => n.test( e.n ) ).flatMap( ( e ) => e.p.slice( 1 ).map( ( b, i ) => [ e.p[ i ], b ] ) ) ); return R; };
+const cross = ( [ a, b ], [ c, d ] ) => { const rx = b[ 0 ] - a[ 0 ], rz = b[ 1 ] - a[ 1 ], sx = d[ 0 ] - c[ 0 ], sz = d[ 1 ] - c[ 1 ], k = rx * sz - rz * sx; if ( Math.abs( k ) < 1e-6 ) return null; const t = ( ( c[ 0 ] - a[ 0 ] ) * sz - ( c[ 1 ] - a[ 1 ] ) * sx ) / k, u = ( ( c[ 0 ] - a[ 0 ] ) * rz - ( c[ 1 ] - a[ 1 ] ) * rx ) / k, e = 0.15; return t > - e && t < 1 + e && u > - e && u < 1 + e ? [ a[ 0 ] + rx * t, a[ 1 ] + rz * t ] : null; };
+
+/** Each: where it stands (lat, lon), how far away it is still shown, and how it is built. */
+const MARKS = [
+	{ name: 'Hollywood Sign', lat: 34.13412, lon: - 118.32155, far: 11000, make( THREE, K, { x, z, data } ) { // twice its true size, or nobody would find it on the hill
+		if ( ! data.hills ) return false; const turn = Math.atan2( - x, - z ), s = Math.sin( turn ), c = Math.cos( turn ), high = 27, wide = 23, word = 'HOLLYWOOD'; K.at( 0, 0, 0 ); [ ...word ].forEach( ( ch, i ) => { const o = ( i - 4 ) * wide, X = x + c * o, Z = z - s * o, y = heightAt( data.hills, X, Z ); K.at( X, y - 2, Z, turn ); letter( THREE, K, ch, 0, 4, 0, high, '#ffffff', { roughness: 0.8, emissive: '#ffffff', emissiveIntensity: 0.12 }, 0.2 ); } ); } },
+	{ name: 'Chinese Theatre', lat: 34.10205, lon: - 118.34095, far: 1400, make( THREE, K, { data } ) { // in front of the wall that looks at Hollywood Boulevard
+		const shop = data.shops.find( ( s ) => /chinese theat/i.test( s.n ) ), b = shop && data.buildings.find( ( b ) => ! b.y && inRing( b.p[ 0 ], shop.x, shop.z ) ), road = near( data, [ /^hollywood b/i ] )[ 0 ]; if ( ! b || ! road.length ) return false;
+		const gap = ( x, z ) => Math.min( ...road.map( ( [ p, q ] ) => { const dx = q[ 0 ] - p[ 0 ], dz = q[ 1 ] - p[ 1 ], t = Math.max( 0, Math.min( 1, ( ( x - p[ 0 ] ) * dx + ( z - p[ 1 ] ) * dz ) / ( dx * dx + dz * dz || 1 ) ) ); return Math.hypot( x - p[ 0 ] - dx * t, z - p[ 1 ] - dz * t ); } ) );
+		let best = null; b.p[ 0 ].forEach( ( p, i ) => { const q = b.p[ 0 ][ ( i + 1 ) % b.p[ 0 ].length ], L = Math.hypot( q[ 0 ] - p[ 0 ], q[ 1 ] - p[ 1 ] ), n = [ ( q[ 1 ] - p[ 1 ] ) / L, - ( q[ 0 ] - p[ 0 ] ) / L ], m = [ ( p[ 0 ] + q[ 0 ] ) / 2, ( p[ 1 ] + q[ 1 ] ) / 2 ]; if ( L < 9 ) return; const g = gap( ...m ), look = gap( m[ 0 ] + n[ 0 ] * 6, m[ 1 ] + n[ 1 ] * 6 ) < g - 4; if ( look && ( ! best || g - L * 0.8 < best.v ) ) best = { v: g - L * 0.8, n, m, L }; } ); if ( ! best ) return false;
+		const w = Math.min( 24, Math.max( 14, best.L ) ), red = '#7d1710', stone = '#8d7a62', roof = '#3f6b57', gold = '#c79a3b', G = { metalness: 0.6, roughness: 0.4 }; K.at( best.m[ 0 ], 0, best.m[ 1 ], Math.atan2( best.n[ 0 ], best.n[ 1 ] ) ); K.box( stone, w, 13, 0.8, 0, 6.5, 0.4 ); K.box( '#2a1512', w * 0.36, 7.4, 0.5, 0, 3.7, 0.7 ); for ( const s of [ - 1, 1 ] ) { K.tube( red, 0.85, 0.75, 14.5, s * w * 0.25, 7.25, 1.9 ); K.box( gold, 2.3, 0.7, 2.3, s * w * 0.25, 14.7, 1.9, 0, G ); K.box( gold, 2.1, 0.5, 2.1, s * w * 0.25, 0.25, 1.9, 0, G ); K.box( stone, 2.6, 15.5, 2, s * ( w / 2 - 1.3 ), 7.75, 1 ); K.add( roof, new THREE.ConeGeometry( 2.3, 3.2, 4 ).rotateY( Math.PI / 4 ), s * ( w / 2 - 1.3 ), 17.1, 1, 0, G ); } K.box( red, w * 0.62, 1, 0.8, 0, 13.6, 2 ); K.box( gold, w * 0.62, 0.25, 0.9, 0, 14.2, 2, 0, G ); K.box( gold, w * 0.3, 3, 0.25, 0, 10.4, 1, 0, G );
+		for ( const [ y, r, h ] of [ [ 15.1, w * 0.36, 5 ], [ 20, w * 0.2, 4.4 ] ] ) { const P = [], n = 10; for ( let i = 0; i <= n; i ++ ) { const t = i / n; P.push( new THREE.Vector2( r * ( 1 - t ) ** 1.7 + 0.12, h * t + ( 1 - t ) ** 8 * 0.7 ) ); } K.add( roof, new THREE.LatheGeometry( P, 4 ).rotateY( Math.PI / 4 ).scale( 1.25, 1, 0.55 ), 0, y, 2.2, 0, { ...G, side: THREE.DoubleSide } ); } K.box( red, w * 0.16, 3, 2.4, 0, 19.2, 2.2 ); K.tube( gold, 0.12, 0.03, 3.4, 0, 26, 2.2, G ); } },
+	{ name: 'Capitol Records Building', lat: 34.10323, lon: - 118.32638, far: 1500, own: true, make( THREE, K, { x, z, data } ) { // a round tower like a stack of records, with a needle
+		const hit = data.buildings.map( ( b ) => { const c = [ 0, 1 ].map( ( i ) => b.p[ 0 ].reduce( ( s, p ) => s + p[ i ], 0 ) / b.p[ 0 ].length ); return [ Math.hypot( c[ 0 ] - x, c[ 1 ] - z ), b, c, Math.max( ...b.p[ 0 ].map( ( p ) => Math.hypot( p[ 0 ] - c[ 0 ], p[ 1 ] - c[ 1 ] ) ) ) ]; } ).filter( ( e ) => e[ 0 ] < 45 && e[ 3 ] < 22 && e[ 1 ].h > 25 ).sort( ( a, b ) => a[ 0 ] - b[ 0 ] )[ 0 ]; if ( ! hit ) return false; const [ , b, c, r ] = hit; K.at( c[ 0 ], 0, c[ 1 ] ); const n = Math.round( b.h / 3.5 ); for ( let i = 1; i < n; i ++ ) K.tube( '#e9e6dd', r + 1.1, r + 1.1, 0.35, 0, i * b.h / n, 0, {}, 40 ); K.tube( '#e9e6dd', r + 0.5, r + 0.5, 2.2, 0, b.h + 1.4, 0, {}, 40 ); K.tube( '#d8d6cf', 0.9, 0.12, 27, 0, b.h + 15, 0, { metalness: 0.4 }, 10 ); K.box( '#ff3b2f', 0.6, 0.6, 0.6, 0, b.h + 28.6, 0, 0, { night: '#ff3b2f' } ); } },
+	{ name: 'Venice Sign', lat: 33.98755, lon: - 118.4722, far: 1200, make( THREE, K, { x, z, data } ) { // across Windward Avenue, at Pacific Avenue
+		const [ A, B ] = near( data, [ /^windward av/i, /^pacific av/i ] ); let best = null; for ( const a of A ) for ( const b of B ) { const p = cross( a, b ); if ( p && ( ! best || Math.hypot( p[ 0 ] - x, p[ 1 ] - z ) < best.d ) ) best = { p, a, d: Math.hypot( p[ 0 ] - x, p[ 1 ] - z ) }; } if ( ! best || best.d > 90 ) return false;
+		let u = [ best.a[ 1 ][ 0 ] - best.a[ 0 ][ 0 ], best.a[ 1 ][ 1 ] - best.a[ 0 ][ 1 ] ]; const L = Math.hypot( ...u ); u = [ u[ 0 ] / L, u[ 1 ] / L ]; if ( u[ 0 ] * - 0.8 + u[ 1 ] * 0.6 < 0 ) u = [ - u[ 0 ], - u[ 1 ] ]; const X = best.p[ 0 ] + u[ 0 ] * 11, Z = best.p[ 1 ] + u[ 1 ] * 11, half = 8.4; K.at( X, 0, Z, Math.atan2( - u[ 0 ], - u[ 1 ] ) ); // read when you come from Pacific Avenue and look at the sea
+		for ( const s of [ - 1, 1 ] ) K.tube( '#2b2f33', 0.13, 0.1, 9, s * half, 4.5, 0, { metalness: 0.6 }, 10 ); for ( let i = 0; i < 16; i ++ ) { const f = ( t ) => 8.8 - ( 1 - ( t * 2 - 1 ) ** 2 ) * 0.9, a = i / 16, b = ( i + 1 ) / 16, g = new THREE.CylinderGeometry( 0.025, 0.025, Math.hypot( half * 2 / 16, f( b ) - f( a ) ), 5 ).rotateZ( Math.PI / 2 + Math.atan2( f( b ) - f( a ), half * 2 / 16 ) ); for ( const dy of [ 0, - 1.75 ] ) K.add( '#1c1e20', g.clone(), ( ( a + b ) / 2 * 2 - 1 ) * half, ( f( a ) + f( b ) ) / 2 + dy, 0 ); }
+		[ ...'VENICE' ].forEach( ( ch, i ) => { const o = ( i - 2.5 ) * 1.75, t = ( o / half + 1 ) / 2; letter( THREE, K, ch, o, 8.8 - ( 1 - ( t * 2 - 1 ) ** 2 ) * 0.9 - 1.65, 0, 1.5, '#f6f3ea', { night: '#ffe2ae' }, 0.12 ); } ); } },
+];
+export function makeLandmarks( THREE, data ) {
+
+	const parts = [], names = []; for ( const M of MARKS ) { const x = ( M.lon - data.lon ) * 111320 * Math.cos( data.lat * Math.PI / 180 ), z = - ( M.lat - data.lat ) * 110950; if ( ! ( Math.hypot( x, z ) < M.far ) ) continue; const K = kit( THREE ); try { if ( M.make( THREE, K, { x, z, data } ) === false ) continue; } catch { continue; } parts.push( ...K.meshes( M.name.toLowerCase().replace( /[^a-z]+/g, '_' ) ) ); names.push( M.name ); }
+	return { parts, names };
+
+}

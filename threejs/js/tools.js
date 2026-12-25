@@ -4,19 +4,20 @@
 // run(args) returns { text, image? }: `text` goes to the model as the tool result,
 // `image` (a data URL) is attached as a picture when the model can see images.
 
+import { REAL_LIGHT } from './looks.js';
 import { RECIPES, recipeProgram, recipeList, printCheck, openingsFromAbove, printerSize, toSTL } from './cad.js';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
-import { buildStandaloneHTML } from './export.js';
-import { findHero, modeFraming } from './framing-check.js';
+import { buildStandaloneHTML, exportedCast, creditsOf } from './export.js';
+import { findHero, modeFraming, startsAway, VIEWMODEL } from './framing-check.js';
 import { findFlicker, fixFlicker } from './flicker-check.js';
-import { findPlacement, fixPlacement, placementHelpers, looseParts, looseLine } from './placement.js';
+import { findPlacement, fixPlacement, placementHelpers, looseParts, looseLine, boxOf } from './placement.js';
 import { parsePlan, untick } from './plan.js';
 import { makeKit } from './kit.js';
 import { makeDeck } from './deck.js';
 import { makeVfx, vfxHint } from './vfx.js';
-import { makeStarter, attachStarter } from './starter.js';
+import { madeOnce, makeStarter, attachStarter, makeAfter } from './starter.js';
 import { zzfx, ZZFX } from '../vendor/zzfx/ZzFX.js';
 import { withHints } from './error-hints.js';
 import { checkLayout, drawLayout, zoneApi } from './layout.js';
@@ -30,6 +31,7 @@ import { controlsCheck } from './controls-check.js';
 import { attachAddonApi, rewriteImports } from './addons.js';
 import { createPhysics } from './physics.js';
 import { drawnFrames } from './frames.js';
+import { namedPlace } from './place.js';
 
 // Add-ons, fonts and Rapier for game scripts (js/addons.js): from the page's import map, all local, no network.
 const addonDeps = ( vp ) => ( { THREE, renderer: vp.renderer, state: vp.game, createPhysics,
@@ -38,26 +40,101 @@ const addonDeps = ( vp ) => ( { THREE, renderer: vp.renderer, state: vp.game, cr
 
 /** Third-person games: is the hero framed? Null when the scene has no player object. Plain words for the model. */
 /** What a playtest says about the camera. One short miss passes, and then nothing may ask for a fix (a model kept tuning a camera that had passed). */
-export function cameraVerdict( checks ) {
+export function cameraVerdict( checks, guide = 'third-person-camera' ) {
 
 	if ( ! checks ) return undefined;
 	const failed = checks.filter( ( x ) => ! x ).length, ok = failed / checks.length <= 0.2;
 	return { ok, failed_moves: failed, of: checks.length, ...( ! failed ? {} : ok ? { note: 'Passed. One short miss while the camera turns is normal: leave the camera as it is and go on.' }
-		: { fix: 'The hero was badly framed after some moves (see camera_problems). Fix the camera script: read the third-person-camera guide.' } ) };
+		: { fix: 'The hero was badly framed after some moves (see camera_problems). Fix the camera script: read the ' + guide + ' guide.' } ) };
+
+}
+
+/** The game's mode: set in the panel, said in the note, or seen. A camera at the eyes of a player without a body is first person, whatever the note forgot. */
+export function playMode( vp ) {
+
+	const set = vp.game.mode; if ( set && set !== 'auto' ) return set;
+	const said = modeFromNote( vp.progress ), hero = said ? null : findHero( vp.scene ); if ( said || ! hero ) return said || 'third-person';
+	let body = false; hero.traverseVisible( ( o ) => { if ( o.isMesh && ! o.userData.viewmodel && ! VIEWMODEL.test( o.name ) ) body = true; } );
+	const a = hero.getWorldPosition( new THREE.Vector3() ), b = vp.camera.getWorldPosition( new THREE.Vector3() );
+	return ! body && Math.hypot( a.x - b.x, a.z - b.z ) < 0.5 && b.y - a.y > - 0.5 && b.y - a.y < 2.5 ? 'first-person' : 'third-person';
+
+}
+
+/** A few lines saved under the name of a long script would throw that script away (two lines about the view once deleted a whole camera). '' when it is fine. */
+export function losesScript( name, old, code ) {
+
+	const bare = ( s ) => String( s || '' ).replace( /\/\*[\s\S]*?\*\/|\/\/.*$/gm, '' ).replace( /\s+/g, ' ' ).trim(), a = bare( old ), b = bare( code ); if ( a.length < 900 || ! b || b.length > a.length * 0.2 ) return '';
+	const doing = [ ...new Set( a.match( /\bonFrame\s*\(|\bgame\s*\.\s*(?:actions|moveVector|onPlay|look|people|shell|traffic|rides|ocean)\s*\(/g ) || [] ) ].map( ( s ) => s.replace( /\s/g, '' ) ), gone = doing.filter( ( s ) => ! b.replace( /\s/g, '' ).includes( s ) ); if ( ! gone.length || gone.length < doing.length ) return '';
+	return `Nothing was changed. The script "${ name }" is ${ String( old ).split( '\n' ).length } lines long (${ gone.map( ( s ) => s + ')' ).join( ', ' ) }), and this code would replace all of it, not add to it. For a one-time change run the code without "script". For something that belongs to the script, save it under a new name, or change the text of game.source( "${ name }" ) and save the whole of it. To get rid of the script on purpose, save "// removed" under its name first.`;
+
+}
+
+/** A script that failed is not kept: it would run again before every later one and fail those too (one wrong game.people call once made twenty good ones fail). The version before it runs again. */
+async function takeBack( vp, name, was, draft = null ) {
+
+	name = String( name ); if ( was === undefined ) vp.game.scripts.delete( name ); else vp.game.scripts.set( name, was ); if ( draft ) ( vp.game.drafts ??= new Map() ).set( name, draft );
+	vp.resetCallbacks(); for ( const [ n, c ] of [ ...vp.game.scripts ] ) try { await runCode( vp, c, undefined, n ); } catch { /* said when it is saved */ }
+
+}
+
+/** What a ride did, in words. The last speed alone said 0 km/h after a car had driven 17 m into a parked one, and a model then looked for a fault for 30 steps. */
+export function tripSaid( r, keys ) {
+
+	const t = r?.trip; if ( ! t || ! keys ) return ''; const HIT = { wall: 'a wall', thing: 'a tree, a post or something else that stands there', person: 'a person', ride: 'a parked vehicle', car: 'a car in traffic' };
+	return ` It drove ${ Math.round( t.far ) } m, top speed ${ Math.round( t.top * 3.6 ) } km/h.${ t.hit ? ` On the way it ran into ${ HIT[ t.hit ] || 'something' }${ Math.abs( r.v ) < 1 ? ' and stands there now' : '' }.${ t.far > 4 ? ' The ride works; that is only where straight ahead leads. Steer (a, d) or hold the keys for less time.' : '' }` : '' }`;
+
+}
+
+/** The playtest move { ride: "car" }: the player stands beside the nearest one; the caller then presses E like anybody else. */
+async function stepUpTo( vp, kind ) {
+
+	const g = vp.gameApi, all = g?.riding?.all || [], hero = findHero( vp.scene ), word = String( kind ).toLowerCase(); if ( ! hero ) throw new Error( 'ride: there is no object named "player".' ); if ( g?.riding?.now ) g.riding.leave();
+	const p = hero.getWorldPosition( new THREE.Vector3() ), far = ( r ) => Math.hypot( r.x - p.x, r.z - p.z ), r = all.filter( ( e ) => word.includes( e.kind ) || e.kind.includes( word ) ).sort( ( a, b ) => far( a ) - far( b ) )[ 0 ];
+	if ( ! r ) throw new Error( `ride: there is no "${ kind }" to take. ${ all.length ? 'There are: ' + [ ...new Set( all.map( ( e ) => e.kind ) ) ].join( ', ' ) + '.' : 'Park a car (add_asset), then call game.traffic or game.rides in a script.' }` );
+	const out = r.w / 2 + 0.7, spot = [ 1, - 1 ].map( ( s ) => [ r.x + s * Math.cos( r.a ) * out, r.z - s * Math.sin( r.a ) * out ] ).find( ( s ) => { const n = g.riding.near( s[ 0 ], s[ 1 ] ); return n && ( n.ride === r || n.kind === r.kind ); } ) || [ r.x + Math.cos( r.a ) * out, r.z - Math.sin( r.a ) * out ];
+	hero.position.x += spot[ 0 ] - p.x; hero.position.z += spot[ 1 ] - p.z; g.jumped = true; await new Promise( ( f ) => setTimeout( f, 400 ) );
 
 }
 
 function cameraCheck( vp ) {
 
+	if ( vp.gameApi?.riding?.now ) return null; // the driver sits inside: the ride has a camera of its own
+
 	const hero = findHero( vp.scene );
-	let mode = vp.game.mode;
-	if ( mode === 'auto' ) mode = modeFromNote( vp.progress ) || 'third-person'; // the model chose: read it from the note
+	const mode = playMode( vp );
 	if ( ! hero && mode !== 'first-person' ) return null;
 	if ( mode === 'scene' ) return null;
 	const r = modeFraming( THREE, vp.scene, vp.camera, hero, mode, document );
 	const guide = MODE_GUIDES[ r.mode ] || 'third-person-camera';
 	if ( r.ok ) return { ok: true, mode: r.mode, ...( r.height_frac != null ? { hero_height: r.height_frac, hero_center: r.center } : {} ) };
 	return { ok: false, mode: r.mode, problems: r.problems, fix: `Fix the camera script before anything else: read the ${ guide } guide (skill "${ guide }").` };
+
+}
+
+/** The playtest move { meet: "Anna" }: the player stands before somebody and looks at them; after() says in words what they did. */
+async function walkUpTo( vp, name, turn ) {
+
+	const who = vp.scene.getObjectByName( name ), hero = findHero( vp.scene ), p = vp.people?.all.find( ( x ) => x.root === who );
+	if ( ! who ) throw new Error( `meet: there is nobody named "${ name }".${ vp.people?.all.length ? ' There are ' + vp.people.all.map( ( x ) => x.name ).join( ', ' ) + '.' : '' }` );
+	if ( ! hero ) throw new Error( 'meet: there is no object named "player".' );
+	const w = who.getWorldPosition( new THREE.Vector3() ), h = hero.getWorldPosition( new THREE.Vector3() ), f = new THREE.Vector3( 0, 0, 1 ).applyQuaternion( who.getWorldQuaternion( new THREE.Quaternion() ) ), face = Math.atan2( f.x, f.z );
+	const ground = vp.people?.ground, floor = ( x, z, y ) => ground ? ground.floor( x, z, y ) : y, own = h.y - ( floor( h.x, h.z, h.y ) ?? h.y );
+	const spots = [ 0, 0.7, - 0.7, 1.5, - 1.5, 2.3, - 2.3, Math.PI ].map( ( a ) => { const x = w.x + Math.sin( face + a ) * 2.2, z = w.z + Math.cos( face + a ) * 2.2; return [ x, floor( x, z, w.y ), z ]; } );
+	const to = spots.find( ( s ) => s[ 1 ] !== null && Math.abs( s[ 1 ] - w.y ) < 0.6 && ( ! ground || ground.sees( [ s[ 0 ], s[ 1 ] + 1.5, s[ 2 ] ], [ w.x, w.y + 1.5, w.z ] ) ) );
+	if ( ! to ) return { after: () => `There is no free place to stand in front of ${ name }: something is in the way or there is no ground.` };
+	const before = { noticed: 0, greeted: 0, said: 0, ...p?.did }; // counted before the player arrives: a greeting can come at once
+	const at = new THREE.Vector3( to[ 0 ], to[ 1 ] + own, to[ 2 ] ); hero.position.copy( hero.parent ? hero.parent.worldToLocal( at ) : at );
+	const frames = ( n ) => new Promise( ( r ) => { const go = () => n -- > 0 ? requestAnimationFrame( go ) : r(); go(); } ), wrap = ( a ) => Math.atan2( Math.sin( a ), Math.cos( a ) );
+	const yaw = () => { const d = vp.camera.getWorldDirection( new THREE.Vector3() ); return Math.atan2( d.x, d.z ); }, off = () => { const c = vp.camera.getWorldPosition( new THREE.Vector3() ), n = who.getWorldPosition( new THREE.Vector3() ); return wrap( Math.atan2( n.x - c.x, n.z - c.z ) - yaw() ); };
+	await frames( 4 ); const y0 = yaw(); turn( 60 ); await frames( 4 ); let k = wrap( yaw() - y0 ) / 60; // how far this game's mouse look turns
+	if ( Math.abs( k ) > 1e-4 ) for ( let i = 0; i < 3 && Math.abs( off() ) > 0.05; i ++ ) { turn( Math.round( off() / k ) ); await frames( 4 ); }
+	return { after() {
+
+		if ( ! p ) return `${ name } does not react: they are not in game.people.`; const did = p.did || {}, d = who.getWorldPosition( new THREE.Vector3() ).distanceTo( hero.getWorldPosition( new THREE.Vector3() ).setY( who.position.y ) );
+		const saw = did.noticed > before.noticed || p.looking > 0, hello = did.greeted > before.greeted, said = did.said > before.said;
+		return `${ name } ${ hello ? 'greeted the player' + ( said ? ' and spoke' : '' ) : saw ? before.greeted ? 'looked at the player (they had met already)' : 'looked at the player' : 'did not look at the player' }, ${ r3( d ).toFixed( 1 ) } m away.`;
+
+	} };
 
 }
 
@@ -190,8 +267,12 @@ function makeLight( type, a ) {
 
 function applyTransform( o, a ) {
 
-	if ( a.position ) o.position.fromArray( a.position.map( Number ) );
-	if ( a.rotation ) o.rotation.set( ...a.rotation.map( ( d ) => + d * DEG ) );
+	// one number that is missing makes the whole picture black (NaN reaches the light and the sound), so every list is checked first
+	const three = ( v, what ) => { const l = ( Array.isArray( v ) ? v : [ v ] ).map( Number ); if ( l.length !== 3 || ! l.every( Number.isFinite ) ) throw new Error( `${ what } is three numbers, got ${ JSON.stringify( v ) }.` ); return l; };
+	const place = a.position && three( a.position.length === 2 ? [ a.position[ 0 ], o.position.y, a.position[ 1 ] ] : a.position, 'position: [ x, y, z ], or [ x, z ] to keep the height,' ), turned = a.rotation != null && three( typeof a.rotation === 'number' ? [ 0, a.rotation, 0 ] : a.rotation, 'rotation: [ x, y, z ] in degrees' );
+	if ( a.scale != null ) three( Array.isArray( a.scale ) ? a.scale : [ a.scale, a.scale, a.scale ], 'scale: one number, or [ x, y, z ],' );
+	if ( place ) o.position.fromArray( place );
+	if ( turned ) o.rotation.set( ...turned.map( ( d ) => d * DEG ) );
 	if ( a.scale != null ) {
 
 		const s = Array.isArray( a.scale ) ? a.scale.map( Number ) : [ + a.scale, + a.scale, + a.scale ];
@@ -212,16 +293,16 @@ function applyTransform( o, a ) {
 function dropTo( o, floorY = 0 ) {
 
 	o.updateWorldMatrix( true, true );
-	const box = new THREE.Box3().setFromObject( o );
-	if ( box.isEmpty() ) return;
+	const box = boxOf( THREE, o );
+	if ( ! box ) return;
 	o.position.y += floorY - box.min.y;
 
 }
 
 function worldBox( o ) {
 
-	const b = new THREE.Box3().setFromObject( o );
-	return b.isEmpty() ? null : { min: vec( b.min ), max: vec( b.max ) };
+	const b = boxOf( THREE, o );
+	return ! b ? null : { min: vec( b.min ), max: vec( b.max ) };
 
 }
 
@@ -369,6 +450,41 @@ function noteKinds( vp, findings ) {
 export const intendedLines = ( note ) => String( note || '' ).split( /\r?\n/ ).filter( ( l ) => /^\s*(?:[-*]\s*)?intended\b/i.test( l ) ).join( '\n' );
 
 /** Run JavaScript with the same scope run_js gives the model. */
+/** The user has models sorted by look and none was chosen: said with the layout, and once when houses or cars are about to be made of boxes. */
+function modelsFirst( vp, code = null ) {
+
+	if ( ! vp.hasLooks ) return realModels( vp, code );
+	if ( vp.looks?.length || vp.testing || ( code !== null && ( vp.looksAsked || ! /\bgame\s*\.\s*kit\b|\b(k|kit)\s*\.\s*(house|tree|lampPost|bench|fence)\s*\(/.test( code ) ) ) ) return {};
+	if ( code !== null ) vp.looksAsked = true;
+	return { models_first: 'The user has thousands of finished models sorted by look (houses, cars, trees, lamps, furniture, people). Call asset_looks() and choose a look that fits the request before you build such things from game.kit or shapes; they look far better.' };
+
+}
+
+/** No library of their own, but a realistic build: the free online libraries have houses, lamps, trees, cars and people. Said with the layout, and at most twice when such things are made of plain shapes without having looked. */
+const KIT_WORDS = { house: [ 'house', /house|building|home|cottage|villa|apartment/, /house|building|home|cottage|villa|shop|hall|apartment|storey/i ], tree: [ 'tree', /tree|oak|pine|maple|birch/ ], lampPost: [ 'street lamp', /lamp|street ?light|lantern/, /lamp|light/i ], bench: [ 'bench', /bench/ ], car: [ 'car', /car|van|truck|vehicle|taxi/, /car|van|truck|taxi|jaguar|vaz|zaz/i ], fence: [ 'fence', /fence/ ], well: [ 'well', /\bwell\b/ ], boat: [ 'boat', /boat/ ], barrel: [ 'barrel', /barrel/ ], crate: [ 'crate', /crate/ ], rock: [ 'rock', /rock|stone|boulder/ ], bush: [ 'bush', /bush|shrub/ ] };
+/** Houses, trees, lamps, benches and cars that code makes itself: a function or a name for one, together with solid shapes. */
+const OWN = [ [ 'house', 'house|building|cottage|townhouse' ], [ 'tree', 'tree' ], [ 'lampPost', 'lamp|street_?light|lamp_?post' ], [ 'bench', 'bench' ], [ 'car', 'car|van|truck' ] ].map( ( [ k, w ] ) => [ k, new RegExp( `function\\s+(?:make|build|add|create)?_?(?:${ w })s?\\s*\\(|\\b(?:make|build|add|create)_?(?:${ w })s?\\s*=|\\bname\\s*[=:]\\s*['"\`](?:${ w })(?:_|\\d|['"\`$])`, 'i' ) ] );
+const ownShapes = ( code ) => ( /new\s+THREE\s*\.\s*(Box|Cylinder|Cone|Sphere|Lathe|Extrude|Capsule)Geometry/.test( code ) ? OWN.filter( ( [ , re ] ) => re.test( code ) ).map( ( [ k ] ) => k ) : [] );
+export function realModels( vp, code = null ) {
+
+	const asked = String( vp.request || '' );
+	if ( ! vp.libraries || vp.testing || vp.looks?.length || ! /\breal(istic\w*|ism)?\b|photo-?real|life-?like|true to life/i.test( asked ) || /low.?poly|cartoon|toon\b|blocky|voxel|styli[sz]ed/i.test( asked ) ) return {};
+	if ( code === null ) return { models_first: 'The user wants it realistic. The free online libraries have real models, and game.kit only plain shapes. Before you build, call search_assets (kind "model", one or two plain words) for each kind of thing in the request, such as "house", "street lamp", "bench", "tree", "car" or "person". Look at the picture that comes with the results, choose two or three that fit together, and place them with add_asset (many at once with places). size_m says how much room each needs: keep that free and change the layout if it does not fit. Make only the ground, roads and pavements yourself.' };
+	const made = [ ...new Set( [ ...[ ...code.matchAll( /\b(?:k|kit)\s*\.\s*(\w+)\s*\(/g ) ].map( ( m ) => m[ 1 ] ), ...ownShapes( code ) ] ) ].filter( ( k ) => KIT_WORDS[ k ] ), used = new Set(), ready = [], look = [];
+	vp.scene?.traverse( ( o ) => { if ( o.userData?.source ) used.add( o.userData.source ); } );
+	for ( const k of made ) {
+
+		const [ word, asked, is = asked ] = KIT_WORDS[ k ], hits = ( vp.foundModels || [] ).filter( ( f ) => asked.test( f.q ) ), good = [ ...new Map( hits.flatMap( ( f ) => f.items ).filter( ( x ) => is.test( x.name.toLowerCase() ) ).map( ( x ) => [ x.id, x ] ) ).values() ];
+		if ( good.some( ( x ) => used.has( x.id ) ) ) continue; // real ones stand there already; this one is an extra
+		if ( good.length ) ready.push( `${ word }: ${ good.slice( 0, 3 ).map( ( x ) => `${ x.id }${ x.size ? ` (${ x.size.join( ' x ' ) } m)` : '' }` ).join( ', ' ) }` ); else if ( ! hits.length ) look.push( word );
+
+	}
+	if ( ! ( ready.length || look.length ) || ( vp.modelNotes || 0 ) >= 3 ) return {};
+	vp.modelNotes = ( vp.modelNotes || 0 ) + 1;
+	return { models_first: `The user wants it realistic, and this code makes such things from plain shapes. ${ ready.length ? `Your search found real ones (width x height x depth): ${ ready.join( '; ' ) }. ` : '' }${ look.length ? `Not searched for yet: ${ look.join( ', ' ) } (search_assets, kind "model", one word). ` : '' }Delete the plain ones and put real ones in the same places: add_asset( { id, name, places: [ [ x, z, turn ], ... ] } ) sets many at once.` };
+
+}
+
 /** "This effect is ready-made", for a plan or a script that is about to build one by hand: twice per build at most, and never once a script uses game.vfx. */
 function effectsNote( vp, text ) {
 
@@ -379,18 +495,58 @@ function effectsNote( vp, text ) {
 
 }
 
+/** A sun, fog or rain written by hand in a build of realistic models: the realistic look has all of it. Three times per build at most. */
+function realLightNote( vp, code ) {
+
+	const on = vp.gameApi?.look?.real?.(), sun = /new\s+THREE\s*\.\s*(DirectionalLight|HemisphereLight|AmbientLight|Fog|FogExp2)\b/.test( code );
+	const rain = /\b(rain|snow)/i.test( code ) && /new\s+THREE\s*\.\s*(InstancedMesh|Points|LineSegments)\b/.test( code );
+	if ( vp.renderer?.isWebGPURenderer || ( vp.game.realNotes || 0 ) >= 3 || ! ( on ? rain : vp.looksReal && ( sun || rain ) ) ) return {};
+	vp.game.realNotes = ( vp.game.realNotes || 0 ) + 1;
+	return { light_and_weather: on ? 'The realistic look already has rain and snow, with wet streets, splashes and sound: game.weather( "rain", 20 ) in a script turns to it within 20 seconds. Take your own drops out again.' : `Take this ${ sun ? 'light and fog' : 'rain' } out again. ${ REAL_LIGHT }` };
+
+}
+
 /** game.sfx, game.burst, game.trail (js/deck.js) and game.vfx (js/vfx.js): attached once per scene, for scripts and for play_sound. */
 export function attachDeck( vp, scriptGame = vp.gameApi ) {
 
-	if ( vp.deckScene !== vp.scene ) { vp.deck = { ...makeDeck( THREE, vp.scene, vp.game, { zzfx, ZZFX } ), ...makeVfx( THREE, vp.scene, { load: ( p ) => import( '../vendor/' + p ) } ) }; vp.deckScene = vp.scene; }
+	if ( vp.deckScene !== vp.scene ) { vp.deck = { ...makeDeck( THREE, vp.scene, vp.game, { zzfx, ZZFX, recorded: ( ...x ) => vp.playRecorded?.( ...x ) } ), ...makeVfx( THREE, vp.scene, { load: ( p ) => import( '../vendor/' + p ) } ) }; vp.deckScene = vp.scene; }
 	Object.assign( vp.game, vp.deck ); // the tools' side
 	if ( scriptGame ) Object.assign( scriptGame, vp.deck ); // the `game` that run_js scripts see
 	return vp.game;
 
 }
 
-export async function runCode( vp, code, print = ( ...a ) => console.log( ...a ) ) {
+const standing = ( o ) => [ ...o.position.toArray(), ...o.quaternion.toArray(), ...o.scale.toArray(), o.visible ].join();
 
+/**
+ * A value as the model gets it: plain data stays whole, a model, a material or a page element becomes a few words.
+ * JSON.stringify writes out every triangle of an object: one car was 220 MB, and the answer ended the run.
+ */
+export function brief( v, depth = 0, path = [] ) {
+
+	if ( typeof v === 'function' ) return 'function';
+	if ( typeof v === 'bigint' ) return String( v );
+	if ( ! v || typeof v !== 'object' ) return v;
+	if ( v.isObject3D ) return `[${ v.type } "${ v.name || '' }" at ${ v.position.toArray().map( ( n ) => + n.toFixed( 2 ) ).join( ', ' ) }]`;
+	if ( v.isMaterial || v.isBufferGeometry || v.isTexture ) return `[${ v.type || 'Texture' } "${ v.name || '' }"]`;
+	if ( typeof Node !== 'undefined' && v instanceof Node ) return `[${ v.nodeName.toLowerCase() } element]`;
+	if ( path.includes( v ) ) return '[the same object again]';
+	if ( depth > 6 ) return '[more inside]';
+	const on = [ ...path, v ], go = ( x ) => brief( x, depth + 1, on );
+	if ( v instanceof Map ) return go( Object.fromEntries( v ) );
+	if ( v instanceof Date ) return v;
+	if ( Array.isArray( v ) || ArrayBuffer.isView( v ) || v instanceof Set ) { const l = [ ...( v.length > 400 ? v.slice( 0, 400 ) : v ) ].slice( 0, 400 ).map( go ), n = v.length ?? v.size ?? l.length; if ( n > l.length ) l.push( `... ${ n - l.length } more` ); return l; }
+	const keys = Object.keys( v ), out = {}; for ( const k of keys.slice( 0, 200 ) ) out[ k ] = go( v[ k ] ); if ( keys.length > 200 ) out[ '...' ] = `${ keys.length - 200 } more`;
+	return out;
+
+}
+
+/** Never more than this in one answer: it has to fit beside the rest of the talk. */
+const MOST = 40000, short = ( s ) => typeof s === 'string' && s.length > MOST ? s.slice( 0, MOST ) + ` ... (${ s.length - MOST } more characters left out: print less)` : s;
+
+export async function runCode( vp, code, print = ( ...a ) => console.log( ...a ), script = '' ) {
+
+	vp.finishPops?.(); // a hero still growing in would be measured as a dwarf, and the camera would sit at his ankles
 	const byName = ( n ) => findByName( vp, n );
 	// One game object per viewport, so values a script stores on it (game.score, game.state) are visible to
 	// every later script, playtest watch and the exported game.
@@ -415,18 +571,20 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 		onStop: ( f ) => { vp.game.stopFns.add( f ); return () => vp.game.stopFns.delete( f ); },
 		get ui() { return gameUI(); },
 		scripts: () => [ ...vp.game.scripts.keys() ],
-		source: ( name ) => vp.game.scripts.get( name ) ?? null,
+		source: ( name ) => vp.game.drafts?.get( name ) ?? vp.game.scripts.get( name ) ?? null, // a draft: text that failed and was not saved
 		// Save (or replace) a game script from code, e.g. after editing game.source(name). Same effect as
 		// run_js with script: the old callbacks are dropped and every script runs again.
 		saveScript: async ( name, code ) => {
 
-			vp.game.scripts.set( String( name ), String( code ?? '' ) );
+			const lost = losesScript( name, vp.game.scripts.get( String( name ) ), code ); if ( lost ) throw new Error( lost );
+			const before = vp.game.scripts.get( String( name ) ); vp.game.scripts.set( String( name ), String( code ?? '' ) );
 			vp.resetCallbacks();
 			for ( const [ n, c ] of vp.game.scripts ) {
 
-				try { await runCode( vp, c ); } catch ( e ) { throw new Error( `script "${ n }" failed after saving: ${ e.message || e }` ); }
+				try { await runCode( vp, c, undefined, n ); } catch ( e ) { await takeBack( vp, name, before, String( code ?? '' ) ); throw new Error( n === String( name ) ? `The script "${ n }" was not saved, it fails: ${ e.message || e }` : `"${ name }" was not saved: the saved script "${ n }" fails: ${ e.message || e }` ); }
 
 			}
+			vp.game.drafts?.delete( String( name ) );
 
 			return `saved script "${ name }"`;
 
@@ -435,9 +593,14 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 	if ( ! game.zone ) Object.assign( game, zoneApi( () => vp.layout?.zones ) ); // game.zone('Terrace_1'): the layout's zones (js/layout.js)
 	game.size ??= ( word ) => { const s = sizeOf( SIZES, word ); return s ? { measure: s.measure, min: s.min, max: s.max, typical: s.typical, ...( s.note ? { note: s.note } : {} ) } : null; }; // the size sheet: game.size('door')
 	if ( game.placeScene !== vp.scene ) { const place = placementHelpers( THREE, vp.scene ); Object.assign( game, place, { placeScene: vp.scene, kit: makeKit( THREE, vp.scene, place ) } ); } // game.kit.house(...): js/kit.js // game.placeOn, stack, beside, scatter (js/placement.js)
-	if ( ! game.starter ) { attachStarter( game, makeStarter( THREE, { scene: vp.scene, camera: vp.camera, renderer: vp.renderer, game } ) ); vp.game.resetStarter = () => game.starter.reset(); } // game.look('dusk'), game.shell({...}), game.hud, win, lose, running
+	if ( ! game.starter ) { attachStarter( game, makeStarter( THREE, { scene: vp.scene, camera: vp.camera, renderer: vp.renderer, game, onFrame: ( f ) => vp.onFrame( f ), part: ( p ) => import( './' + p ) } ) ); vp.game.resetStarter = () => game.starter.reset(); } // game.look('dusk'), game.shell({...}), game.hud, win, lose, running
+	if ( vp.people ) game.people = Object.assign( vp.people.people, { report: vp.people.report } ); // game.people({...}) (js/people.js)
+	if ( vp.actors ) Object.assign( game, vp.actors.api, { newRun: () => { vp.actors.again(); vp.timers?.again(); vp.people?.again(); } } ); // game.say, game.animate, game.speaking (js/cast.js)
+	if ( ! game.after ) { vp.timers = makeAfter( game, ( f ) => vp.onFrame( f ), () => vp.loadingScript > 0 ); game.after = vp.timers.after; } // game.after( 40, f )
 	attachDeck( vp, game ); // game.sfx.play('coin'), game.burst('sparks', pos), game.trail(obj)
 	const src = rewriteImports( String( code || '' ) ); // import lines from the official examples work as they are
+	vp.loadingScript = ( vp.loadingScript || 0 ) + 1;
+	const once = script ? madeOnce( vp.scene, String( script ) ) : null; // js/starter.js
 	try {
 
 		const fn = new AsyncFunction( 'scene', 'THREE', 'camera', 'renderer', 'controls', 'byName', 'print', 'onFrame', 'game', src );
@@ -452,7 +615,7 @@ export async function runCode( vp, code, print = ( ...a ) => console.log( ...a )
 		if ( line != null && e instanceof Error ) e.message += ` (line ${ n }: ${ line.trim().slice( 0, 160 ) })`;
 		throw e;
 
-	}
+	} finally { vp.loadingScript --; if ( once ) vp.madeAgain = once(); }
 
 }
 
@@ -461,7 +624,7 @@ export async function runScripts( vp ) {
 
 	for ( const [ name, code ] of vp.game.scripts ) {
 
-		try { await runCode( vp, code ); } catch ( e ) { console.error( `script "${ name }" failed: ${ e.message || e }` ); }
+		try { await runCode( vp, code, undefined, name ); } catch ( e ) { console.error( `script "${ name }" failed: ${ e.message || e }` ); }
 
 	}
 
@@ -576,6 +739,24 @@ export function notInPicture( vp, max = 5 ) {
 
 export function buildTools( vp, opts = {} ) {
 
+	// a capsule in the middle of a realistic street, left over from the first minute
+	vp.placeholder = () => { const h = findHero( vp.scene ), third = /third|top/.test( playMode( vp ) || '' ), parts = []; if ( h && third && ( vp.looksReal || vp.scene.children.some( ( o ) => o.userData.place ) ) ) h.traverse( ( o ) => { if ( o.isMesh && o.visible ) parts.push( o ); } ); return parts.length && parts.length < 4 && parts.every( ( o ) => /^(Capsule|Box|Sphere|Cylinder|Cone)Geometry$/.test( o.geometry.type ) ) ? { player_is_a_placeholder: `"${ h.name }" is still a plain ${ parts[ 0 ].geometry.type.replace( 'Geometry', '' ).toLowerCase() } in a realistic scene. Not finished: remove it (modify_object remove: true), add_asset a person with the name "${ h.name }", save the camera script again.` } : {}; };
+	const SILENT = 'No looping sound is on, so this street is silent. search_assets({ kind: "sound", query: "city traffic" }) (or "sea waves" at a beach), then play_sound with loop: true and volume 0.25.';
+	const NO_MENU = 'There is no main menu. run_js with script: "menu" and this code: game.shell( { title: "<a name for this game>", tagline: "<one short line>" } ); The font, Play, How to play, Graphics, pause and the controller come by themselves.';
+	const NO_TRAFFIC = 'The streets are empty: no car moves. run_js with script: "traffic" and code: await game.traffic( { cars: 32 } ); then script: "rides" and code: await game.rides( { bikes: 2 } ); so that the player can drive (guide traffic-and-rides). Leave it out only if the user wants empty streets.';
+	const PANEL_MENU = '// The main menu, added by the panel.';
+	/** A real place that somebody can walk through gets its main menu by itself: a model that runs out of steps never comes to it. */
+	async function placeMenu() {
+
+		const place = vp.scene.children.find( ( o ) => o.userData.place ), all = [ ...vp.game.scripts.values() ]; if ( ! place || ! findHero( vp.scene ) || all.some( ( c ) => /\bgame\s*\.\s*shell\s*\(/.test( c ) ) || ! all.some( ( c ) => /\b(moveVector|game\s*\.\s*actions)\s*\(/.test( c ) ) ) return '';
+		const title = String( place.userData.label || place.userData.place.name || place.name ).split( ',' )[ 0 ]; vp.game.scripts.set( 'menu', `${ PANEL_MENU }\ngame.shell( { title: ${ JSON.stringify( title ) } } );` ); await runCode( vp, vp.game.scripts.get( 'menu' ) );
+		return `The main menu is there, called "${ title }". For a name and a line of your own: run_js with script: "menu" and game.shell( { title: "...", tagline: "..." } ).`;
+
+	}
+	vp.silentStreet = () => ( ! vp.soundsUsedUp && vp.scene.children.some( ( o ) => o.userData.place ) && ! [ ...( vp.sounds?.values() || [] ) ].some( ( s ) => s.getLoop?.() ) ? { silent_street: SILENT } : {} );
+	/** What a real place still lacks when the model says it is done (js/agent.js asks once). */
+	vp.stillOpen = () => { if ( ! vp.scene.children.some( ( o ) => o.userData.place ) ) return []; const out = [ ...Object.values( vp.placeholder() ), ...Object.values( vp.silentStreet() ), ...( vp.gameApi?.shell?.made || ! findHero( vp.scene ) ? [] : [ NO_MENU ] ), ...( vp.gameApi?.cars || ! vp.scene.children.some( ( o ) => o.userData.traffic?.roads?.length ) ? [] : [ NO_TRAFFIC ] ) ], hero = findHero( vp.scene ), idle = vp.scene.children.filter( ( o ) => o !== hero && /rocketbox|real_people/.test( o.userData.source || '' ) && ! ( vp.people?.all || [] ).some( ( p ) => p.root === o ) ); if ( idle.length > 1 ) out.push( `${ idle.map( ( o ) => o.name ).slice( 0, 8 ).join( ', ' ) } stand still for ever: one call to game.people for all of them (guide people).` ); return out; };
+
 	const modelBase = opts.modelBase || 'models/';
 	const loader = new GLTFLoader();
 	loader.setMeshoptDecoder( MeshoptDecoder ); // meshopt-compressed files (many free motion and model sets) open too
@@ -610,6 +791,7 @@ export function buildTools( vp, opts = {} ) {
 		if ( a.on_ground !== false ) dropTo( root, a.position ? +a.position[ 1 ] : 0 );
 		if ( gltf.animations.length ) {
 
+			vp.cast?.rest( root ); vp.cast?.own( root, gltf.animations[ 0 ] );
 			const mixer = new THREE.AnimationMixer( root );
 			mixer.clipAction( gltf.animations[ 0 ] ).play();
 			vp.mixers.add( mixer );
@@ -823,7 +1005,7 @@ export function buildTools( vp, opts = {} ) {
 			name: 'run_js',
 			icon: 'pi-bolt',
 			label: ( a ) => { const m = String( a.code || '' ).match( /name\s*=\s*[`'"]([^`'"$]+)/ ); return m ? `Building the ${ human( m[ 1 ] ) } with code` : 'Building with code'; },
-			description: 'Escape hatch: run JavaScript in the page for anything the other tools cannot do (loops of many objects, custom geometry, fog, shadows, animation). In scope: `scene`, `THREE` (three.js r188), `camera`, `renderer`, `controls` (the orbit controls), `byName(name)`, `print(...)` to send text back, `onFrame((t, dt) => ...)` to animate, and `game` (game.playing, game.key("w"), game.onPlay(fn), game.onStop(fn), game.scripts() lists saved scripts, game.source(name) returns its code, await game.saveScript(name, code) saves an edited version) for play mode. Variables do not carry over between calls: find objects again with byName. Pass `script: "name"` to save the code as a game script: it is kept, re-run after undo, and included in the exported game, so a script must find its objects with byName and only create the ones that are missing. Same name = replace. Top-level await works; a returned value is printed. Official three.js add-ons work with their usual import lines (import { Sky } from "three/addons/objects/Sky.js"); game.physics() gives real physics, game.composer = an EffectComposer turns on post effects (guides: addons, physics, post-effects, sky-and-water, text-3d). Batch a whole step into one call (but keep each call under about 150 lines: split a big game into several named scripts), set .name on every object you add, and print what you made. Units are metres, Y up.',
+			description: 'Escape hatch: run JavaScript in the page for anything the other tools cannot do (loops of many objects, custom geometry, fog, shadows, animation). In scope: `scene`, `THREE` (three.js r188), `camera`, `renderer`, `controls` (the orbit controls), `byName(name)`, `print(...)` to send text back, `onFrame((t, dt) => ...)` to animate (t is not 0 at Play: for something 40 seconds into the game use game.after(40, fn)), and `game` (game.playing, game.key("w"), game.onPlay(fn), game.onStop(fn), game.scripts() lists saved scripts, game.source(name) returns its code, await game.saveScript(name, code) saves an edited version) for play mode. Variables do not carry over between calls: find objects again with byName. Pass `script: "name"` to save the code as a game script: it is kept, re-run after undo, and included in the exported game, so a script must find its objects with byName and only create the ones that are missing. Same name = replace. Top-level await works; a returned value is printed. Official three.js add-ons work with their usual import lines (import { Sky } from "three/addons/objects/Sky.js"); game.physics() gives real physics, game.composer = an EffectComposer turns on post effects (guides: addons, physics, post-effects, sky-and-water, text-3d). Batch a whole step into one call (but keep each call under about 150 lines: split a big game into several named scripts), set .name on every object you add, and print what you made. Units are metres, Y up.',
 			parameters: {
 				type: 'object',
 				properties: {
@@ -838,24 +1020,60 @@ export function buildTools( vp, opts = {} ) {
 				// from another skeleton turning the character upside down. Those jobs have tools.
 				if ( /\bAudioContext\b|createOscillator|\bnew Audio\(/.test( a.code || '' ) ) throw new Error( 'run_js does not take hand-written sound code. Sounds are ready: game.sfx.play("coin") with coin, pickup, jump, land, step, hit, hurt, explode, laser, powerup, click, door, splash, win, lose (options: { volume, pitch }). They also work in the exported game. Replace your sound functions with game.sfx.play calls and send the code again. Guide: sfx.' );
 				if ( /\bAnimationMixer\b|\b(GLTF|FBX)Loader\b|\bAnimationClip\b|KeyframeTrack\b|\.isBone\b|\.skeleton\b/.test( a.code || '' ) ) throw new Error( 'run_js does not load model files, drive AnimationMixer or edit skeletons and clips. Use the tools: search_assets to find a file, add_asset to place it, play_animation to play clips on a character (one body, many clips, with steps and move_to). A clip that does not fit a character\'s skeleton cannot be converted in this panel, by any tool or code: stop trying, finish the rest of the build, and tell the user plainly, offering clips that fit or the clip\'s own body.' );
-				const printed = [];
-				const print = ( ...v ) => printed.push( v.map( ( x ) => typeof x === 'string' ? x : JSON.stringify( x ) ).join( ' ' ) );
-				const before = new Set( vp.contentRoots() );
-				if ( a.script ) {
+				// A tool called as if it were a function: the browser's own error ("not defined") sent a model hunting for it for 15 steps.
+				const asCall = /(?<![\w$.])(?:(?:game|window|panel|__vp)\.)?(add_?asset|search_?assets|asset_?looks|play_animation)\s*\(/i.exec( String( a.code || '' ).replace( /\/\*[\s\S]*?\*\/|\/\/.*$/gm, '' ) );
+				if ( asCall && ! new RegExp( `(function|const|let|var)\\s+${ asCall[ 1 ] }\\b|${ asCall[ 1 ] }\\s*\\([^)]*\\)\\s*\\{` ).test( a.code ) ) { // its own helper of that name is fine
 
-					// Replacing a script: stop the old version's callbacks by re-running all scripts fresh.
-					const had = vp.game.scripts.has( a.script );
-					vp.game.scripts.set( a.script, String( a.code || '' ) );
-					if ( had ) { vp.resetCallbacks(); for ( const [ n, c ] of vp.game.scripts ) if ( n !== a.script ) await runCode( vp, c ); }
+					const t = { a: 'add_asset', s: 'search_assets', p: 'play_animation' }[ asCall[ 1 ][ 0 ].toLowerCase() ], tool = /looks/i.test( asCall[ 1 ] ) ? 'asset_looks' : t;
+					throw new Error( `${ asCall[ 1 ] } is not a function in run_js, and there is none to look for: ${ tool } is one of your tools, so call the tool itself.${ tool === 'add_asset' ? ' For the same model in many places (tiles, lamps, trees) one call is enough: add_asset({ id, name, places: [ [x, z, turn], ... ] }), turn in degrees. Nothing of this code ran; keep run_js for the parts without models.' : '' }` );
 
 				}
 
-				const result = await runCode( vp, a.code, print );
+				const printed = [];
+				const print = ( ...v ) => printed.push( v.map( ( x ) => short( typeof x === 'string' ? x : JSON.stringify( brief( x ) ) ) ).join( ' ' ) );
+				const before = new Set( vp.contentRoots() );
+				// A look switched on by a one-off run is gone as soon as any script is saved again, without a word: keep it as the script "look".
+				const bare = String( a.code || '' ).replace( /\/\*[\s\S]*?\*\/|\/\/.*$/gm, '' ), lights = ! a.script && /\bgame\s*\.\s*look\s*\(/.test( bare ), builds = lights && /\bscene\s*\.\s*add\b|\bnew\s+THREE\.(?!Color|Vector)|\bgame\s*\.\s*(kit|scatter|place\w*|beside)\b/.test( bare );
+				const folk = ! a.script && ! lights && /\bgame\s*\.\s*people\s*\(/.test( bare ), oldFolk = vp.game.scripts.get( 'people' ); if ( folk ) a = { ...a, script: 'people' }; // the same for the people
+				const oldLook = vp.game.scripts.get( 'look' ); if ( lights && ! builds ) a = { ...a, script: 'look' };
+				// Saving a script while the game runs starts the game again, so its onPlay runs (an aim dot shown there stayed hidden before).
+				const lost = a.script && losesScript( a.script, vp.game.scripts.get( a.script ), a.code ); if ( lost ) throw new Error( lost );
+				let was, others = null, at = 0; const again = a.script && vp.game.playing; if ( again ) vp.play( false );
+				if ( a.script ) {
+
+					// Replacing a script: stop the old version's callbacks by re-running all scripts fresh.
+					const own = a.script !== 'menu' && /\bgame\s*\.\s*shell\s*\(/.test( a.code || '' ) && vp.game.scripts.get( 'menu' )?.startsWith( PANEL_MENU ); if ( own ) vp.game.scripts.delete( 'menu' ); // the game brings its own menu
+					const had = own || vp.game.scripts.has( a.script );
+					was = vp.game.scripts.get( a.script );
+					vp.game.scripts.set( a.script, String( a.code || '' ) );
+					others = async ( from, to ) => { for ( const [ n, c ] of [ ...vp.game.scripts ].slice( from, to ) ) try { await runCode( vp, c, undefined, n ); } catch ( e ) { await takeBack( vp, a.script, was ); throw new Error( `The fault is in the saved script "${ n }", not in the code you sent (which was not saved): ${ e.message || e } Correct "${ n }" first, or save "// removed" under its name.` ); } };
+					// in the saved order, as in the exported game: the scripts after this one look things up again and find what it makes now
+					at = [ ...vp.game.scripts.keys() ].indexOf( String( a.script ) ); if ( had ) { vp.resetCallbacks(); await others( 0, at ); }
+
+				}
+
+				const turned = new Map( vp.contentRoots().map( ( o ) => [ o, o.rotation.toArray().slice( 0, 3 ).join() ] ) );
+				// Moving things while the game runs: Stop puts them back, and a player turned the right way round faced backwards again. Said, not kept: it may be a test.
+				const stood = vp.game.playing ? new Map( vp.contentRoots().map( ( o ) => [ o, standing( o ) ] ) ) : null; let undone = [];
+				let result; try { const going = runCode( vp, a.code, print, a.script ); if ( stood ) undone = [ ...stood ].filter( ( [ o, was ] ) => o.parent && standing( o ) !== was ).map( ( [ o ] ) => o.name || o.type ); result = await going; if ( /\bgame\s*\.\s*look\s*\(/.test( bare ) ) await vp.gameApi?.look?.settled?.(); } catch ( e ) { if ( lights && ! builds ) { await takeBack( vp, 'look', oldLook ); if ( oldLook !== undefined ) e.message += ' The look from before is back.'; } else if ( a.script ) { await takeBack( vp, a.script, was, String( a.code || '' ) ); e.message += ` The script "${ a.script }" was not saved${ was === undefined ? '' : ', the version before it is back' } (game.source( "${ a.script }" ) gives the failed text).`; } throw e; } finally { if ( again ) vp.play( true ); }
+				const remade = a.script ? vp.madeAgain || [] : []; if ( others ) await others( at + 1 );
+				// An earlier script that looked such a thing up once, at its top, holds the one that was replaced.
+				const holders = remade.flatMap( ( n ) => [ ...vp.game.scripts ].slice( 0, at ).filter( ( [ , c ] ) => c.includes( `'${ n }'` ) || c.includes( `"${ n }"` ) ).map( ( [ s ] ) => `"${ s }" uses "${ n }"` ) );
+				// Tools take degrees, code takes radians: rotation.y = 90 is a common slip and leaves things a little off.
+				const slip = vp.contentRoots().filter( ( o ) => { const r = o.rotation.toArray().slice( 0, 3 ); return turned.get( o ) !== r.join() && r.some( ( x ) => Math.abs( x ) >= 10 && Number.isInteger( x ) ); } ).map( ( o ) => o.name || o.type );
 				for ( const o of vp.contentRoots() ) if ( ! before.has( o ) ) vp.added?.( o );
 				if ( result !== undefined ) print( result );
+				const parts = a.script ? await vp.prepareCast?.() : null; // clips and lines the scripts name: loaded now, wrong names said now
+				const lives = /\bgame\s*\.\s*people\s*\(/.test( a.code || '' ) ? ( await vp.people?.ready(), vp.people?.said() ) : '';
+				if ( lives && vp.people.failed() ) { if ( a.script ) await takeBack( vp, a.script, folk ? oldFolk : was, String( a.code || '' ) ); throw new Error( `${ lives } Nobody lives here yet: correct it and run the call again.` ); }
+				if ( a.script ) vp.game.drafts?.delete( a.script );
+				const menu = a.script ? await placeMenu() : '';
 				const sum = sceneSummary( vp, 0 );
 				const ready = /new THREE\./.test( a.code || '' ) ? effectsNote( vp, a.code ) : '';
-				return { text: JSON.stringify( { ok: true, ...( ready ? { ready_made: ready } : {} ), printed: printed.join( '\n' ).slice( 0, 4000 ), object_count: sum.count, saved_as: a.script || undefined, scripts: [ ...vp.game.scripts.keys() ] } ) };
+				// Said here because a model that does not print the answer of game.traffic never learns it, and then writes driving of its own.
+				const taken = [ ...new Set( ( vp.gameApi?.riding?.all || [] ).map( ( r ) => r.kind ) ) ], own = a.script && ! /\bgame\s*\.\s*(rides|traffic|riding)\b/.test( bare ) && /\bdriv(?:e|ing|able)\b|\bgetIn|\benterCar/i.test( a.code || '' ) && /\bonFrame\s*\(/.test( bare );
+				const wheel = taken.length && ( own || /\bgame\s*\.\s*(rides|traffic)\s*\(/.test( bare ) ) ? `The player can already take these: ${ taken.join( ', ' ) } (E or X beside it; camera, controls and sound are included).${ own && taken.includes( 'car' ) ? ` The script "${ a.script }" does the same a second time and the two will fight: remove it by saving "// removed" under its name, and keep the third-person camera as it is.` : ' Write no driving of your own.' }` : '';
+				return { text: JSON.stringify( { ok: true, ...( holders.length ? { made_again: `This script makes things anew each time the scripts run, and an earlier script may hold the old one: ${ holders.slice( 0, 4 ).join( ', ' ) }. Either make it here only if ( ! byName( ... ) ), or call byName( ... ) inside onFrame there, not once at the top.` } : {} ), ...( /\bgame\s*\.\s*traffic\s*\(/.test( bare ) && vp.gameApi?.cars?.said ? { traffic: vp.gameApi.cars.said } : {} ), ...( wheel ? { rides_ready: wheel } : {} ), ...( lives ? { people: lives } : {} ), ...( menu ? { main_menu: menu } : {} ), ...( undone.length ? { stop_undoes_this: `The game is running, and Stop puts back what this code moved or turned: ${ undone.slice( 0, 6 ).join( ', ' ) }${ undone.length > 6 ? ' ...' : '' }. If it should stay, call game({ action: "stop" }) first and run the code again.` } : {} ), ...( slip.length ? { check_rotation: `${ slip.slice( 0, 6 ).join( ', ' ) }: rotation in code is in radians, and these look like degrees. Use THREE.MathUtils.degToRad( 90 ), or modify_object, which takes degrees.` } : {} ), ...( parts?.problems.length ? { check_characters: parts.problems } : {} ), ...( ready ? { ready_made: ready } : {} ), ...( builds ? { look_not_saved: 'game.look lasts only until the next script is saved. Call run_js once more with script: "look" and only the game.look line.' } : {} ), ...modelsFirst( vp, bare ), ...realLightNote( vp, a.code || '' ), printed: printed.join( '\n' ).slice( 0, 4000 ), object_count: sum.count, saved_as: a.script || undefined, scripts: [ ...vp.game.scripts.keys() ] } ) };
 
 			},
 		},
@@ -947,7 +1165,7 @@ export function buildTools( vp, opts = {} ) {
 				properties: {
 					action: { type: 'string', enum: [ 'play', 'stop', 'press', 'playtest', 'controls', 'live', 'act', 'export' ] },
 					move: { type: 'object', description: 'act: one move, same form as a playtest step, e.g. {"keys":["w"],"seconds":0.5} or {"click":[0.5,0.4]} or {"look":[-150,0]}.' },
-					steps: { type: 'array', description: 'playtest: up to 8 moves, played in order. Each: { "keys": ["w","space"], "seconds": 1 } holds keys; { "click": [0.5, 0.5] } clicks at that point of the view (0 to 1); { "look": [dx, dy] } moves the mouse by pixels (mouse-look); { "wait": 1 } just waits. Add "note" to say what you expect.', items: { type: 'object' } },
+					steps: { type: 'array', description: 'playtest: up to 8 moves, played in order. Each: { "keys": ["w","space"], "seconds": 1 } holds keys; { "click": [0.5, 0.5] } clicks at that point of the view (0 to 1); { "look": [dx, dy] } moves the mouse by pixels (mouse-look); { "wait": 1 } just waits; { "meet": "Anna" } takes the player to a person of game.people, looks at them and says how they reacted; { "ride": "car", "keys": ["w"], "seconds": 3 } takes the player to the nearest car (bike, plane ...), presses E and then holds the keys: the way to test driving, never move the player or a car for it. Add "note" to say what you expect.', items: { type: 'object' } },
 					watch: { type: 'array', items: { type: 'string' }, description: 'playtest: JavaScript expressions read after every move, e.g. "byName(\'player\').position.y", "game.score". Same scope as run_js.' },
 					keys: { type: 'array', items: { type: 'string' }, description: 'press: key names, e.g. "w", "a", "space", "shift", "e", "arrowup".' },
 					seconds: { type: 'number', description: 'press: how long to hold them (default 1, max 10).' },
@@ -957,6 +1175,8 @@ export function buildTools( vp, opts = {} ) {
 			},
 			async run( a ) {
 
+				// moves are for the game: with the main menu still open nothing would happen, and a model looks for the fault in its own code
+				const pastMenu = ( keys, click ) => ( ! click && ! ( keys || [] ).some( ( k ) => /^(enter|return|esc|escape|arrow\w+|up|down|left|right)$/i.test( k ) ) && vp.gameApi?.shell?.begin?.() ? { menu: 'The main menu was open. Play was pressed first, as a player does.' } : {} );
 				const state = () => ( { playing: vp.game.playing, scripts: [ ...vp.game.scripts.keys() ] } );
 				if ( a.action === 'play' ) { vp.play( true ); return { text: JSON.stringify( { ok: true, ...state() } ) }; }
 				if ( a.action === 'stop' ) { vp.play( false ); return { text: JSON.stringify( { ok: true, ...state() } ) }; }
@@ -966,13 +1186,13 @@ export function buildTools( vp, opts = {} ) {
 					const names = { space: ' ', spacebar: ' ', esc: 'Escape', escape: 'Escape', enter: 'Enter', shift: 'Shift', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft', right: 'ArrowRight' };
 					const keys = ( a.keys || [] ).map( ( k ) => names[ String( k ).toLowerCase() ] || String( k ) );
 					const fire = ( type, key ) => window.dispatchEvent( new KeyboardEvent( type, { key, code: key.length === 1 ? 'Key' + key.toUpperCase() : key, bubbles: true } ) );
-					const n0 = consoleLines.length;
+					const n0 = consoleLines.length, menu = pastMenu( a.keys );
 					for ( const k of keys ) fire( 'keydown', k );
 					await new Promise( ( r ) => setTimeout( r, Math.min( 10, Math.max( 0.1, + a.seconds || 1 ) ) * 1000 ) );
 					for ( const k of keys ) fire( 'keyup', k );
 					const image = vp.capture( { width: opts.lookWidth || 896, height: opts.lookHeight || 560 } );
 					const cam = cameraCheck( vp );
-					return { text: JSON.stringify( { ok: true, ...state(), held: keys, new_console: consoleLines.slice( n0 ).slice( - 15 ), ...( cam ? { camera_check: cam } : {} ) } ), image };
+					return { text: JSON.stringify( { ok: true, ...menu, ...state(), held: keys, ...( vp.people?.all.length ? { people: vp.people.report() } : {} ), new_console: consoleLines.slice( n0 ).slice( - 15 ), ...( cam ? { camera_check: cam } : {} ) } ), image };
 
 				}
 
@@ -988,6 +1208,7 @@ export function buildTools( vp, opts = {} ) {
 
 							let v = await runCode( vp, 'return (' + ex + ')' );
 							if ( v && typeof v === 'object' && 'x' in v && 'y' in v ) v = [ v.x, v.y, v.z ].filter( ( n ) => n !== undefined ).map( ( n ) => + Number( n ).toFixed( 2 ) );
+							v = brief( v ); const text = typeof v === 'object' && v ? JSON.stringify( v ) : v; if ( typeof text === 'string' && text.length > 3000 ) v = text.slice( 0, 3000 ) + ' ... (more left out: watch one value of it)';
 							out[ ex ] = v === undefined ? 'undefined' : typeof v === 'number' ? + v.toFixed( 3 ) : v;
 
 						} catch ( e ) { out[ ex ] = 'error: ' + ( e.message || e ); }
@@ -1008,7 +1229,7 @@ export function buildTools( vp, opts = {} ) {
 				// one move: keys held for `seconds`, a click, mouse-look or a wait; returns what happened during it
 				const doMove = async ( st = {} ) => {
 
-					const c0 = consoleLines.length;
+					const c0 = consoleLines.length, menu = st.keys?.length || st.meet || st.ride || st.look ? pastMenu( st.keys, st.click ) : {}; if ( menu.menu ) await new Promise( ( r ) => setTimeout( r, 150 ) );
 					let fps = 0, running = true;
 					const count = () => { if ( running ) { fps ++; requestAnimationFrame( count ); } };
 					requestAnimationFrame( count );
@@ -1029,6 +1250,9 @@ export function buildTools( vp, opts = {} ) {
 
 					}
 
+					const meeting = st.meet ? await walkUpTo( vp, String( st.meet ), ( dx ) => { for ( const t of [ 'pointermove', 'mousemove' ] ) mouse( t, 0.5, 0.5, { movementX: dx, movementY: 0, buttons: 0 } ); } ) : null;
+					let rode = null; if ( st.ride ) { const drawn = async ( n ) => { const f0 = vp.game.frameNo, end = performance.now() + 8000; while ( vp.game.frameNo < f0 + n && performance.now() < end ) await new Promise( ( r ) => setTimeout( r, 20 ) ); }; await drawn( 2 ); await stepUpTo( vp, st.ride ); await drawn( 3 ); fireKey( 'keydown', 'e' ); await drawn( 3 ); fireKey( 'keyup', 'e' ); await drawn( 3 ); rode = vp.gameApi.riding.now?.kind || ''; }
+					if ( st.meet ) st = { wait: 4, ...st };
 					const keys = ( st.keys || [] ).map( keyName );
 					for ( const k of keys ) fireKey( 'keydown', k );
 					const secs = Math.min( 5, Math.max( 0.1, + ( st.seconds ?? st.wait ?? ( keys.length ? 1 : 0.3 ) ) ) );
@@ -1036,7 +1260,7 @@ export function buildTools( vp, opts = {} ) {
 					for ( const k of keys ) fireKey( 'keyup', k );
 					running = false;
 					const s = ( performance.now() - t0 ) / 1000;
-					return { what: st.note || [ keys.length ? 'hold ' + keys.join( '+' ) + ' ' + secs + 's' : '', st.click ? 'click ' + st.click : '', st.look ? 'look ' + st.look : '', ! keys.length && ! st.click && ! st.look ? 'wait ' + secs + 's' : '' ].filter( Boolean ).join( ', ' ),
+					return { ...menu, ...( meeting ? { met: meeting.after() } : {} ), ...( rode === null ? {} : { rode: rode ? `The player got in: ${ rode }.${ tripSaid( vp.gameApi.riding.now, keys.length ) }` : `E beside the ${ st.ride } did nothing.` } ), what: st.note || [ st.meet ? 'meet ' + st.meet : '', st.ride ? 'ride ' + st.ride : '', keys.length ? 'hold ' + keys.join( '+' ) + ' ' + secs + 's' : '', st.click ? 'click ' + st.click : '', st.look ? 'look ' + st.look : '', ! keys.length && ! st.click && ! st.look && ! st.meet ? 'wait ' + secs + 's' : '' ].filter( Boolean ).join( ', ' ),
 						fps: Math.round( fps / s ), errors: consoleLines.slice( c0 ).filter( ( l ) => /^\[(error|warn)\]/.test( l ) ).slice( - 3 ) };
 
 				};
@@ -1057,18 +1281,24 @@ export function buildTools( vp, opts = {} ) {
 					const st = a.move || { keys: a.keys, seconds: a.seconds, click: a.click, look: a.look, wait: a.wait, note: a.note };
 					vp.game.frozen = false;
 					let m;
-					try { m = await doMove( st ); } finally { vp.game.frozen = true; }
+					try {
+
+						m = await doMove( st );
+						// the game sees the keys go up before time stops, or it takes the next press of the same key for one long hold
+						for ( const f0 = vp.game.frameNo, end = performance.now() + 3000; vp.game.frameNo < f0 + 3 && performance.now() < end; ) await new Promise( ( r ) => setTimeout( r, 15 ) );
+
+					} finally { vp.game.frozen = true; }
 					const image = vp.capture( { width: 768, height: 480 } );
 					const cam = cameraCheck( vp );
 					return { text: JSON.stringify( { ok: true, ...m, values: await read(), hud: hudText(), ...( cam ? { camera_check: cam } : {} ) } ), image };
 
 				}
 
+				const stand = () => vp.placeholder();
 				if ( a.action === 'controls' ) {
 
 					// Press every action and check the screen-space result (js/controls-check.js). The hero is put back afterwards.
-					let mode = vp.game.mode;
-					if ( mode === 'auto' || ! mode ) mode = modeFromNote( vp.progress ) || 'third-person';
+					let mode = playMode( vp );
 					if ( mode === 'scene' ) return JSON.stringify( { ok: true, skipped: 'scene mode has no controls' } );
 					const was = vp.game.playing;
 					if ( ! was ) vp.play( true );
@@ -1079,7 +1309,7 @@ export function buildTools( vp, opts = {} ) {
 					const r = await controlsCheck( { THREE, scene: vp.scene, camera: vp.camera, hero, mode, invertY: !! vp.gameApi?.input?.invertY, inMenu: () => !! vp.gameApi?.pad?.().inMenu } );
 					if ( saved ) { hero.position.copy( saved.p ); hero.rotation.copy( saved.r ); }
 					if ( ! was ) vp.play( false ); // or the next playtest starts in the middle of this run, with its clock half gone
-					return JSON.stringify( { ok: r.ok, mode, passed: `${ r.passed ?? 0 }/${ r.of ?? 0 }`, actions: r.actions.map( ( x ) => `${ x.ok ? 'ok' : 'WRONG' } ${ x.action }: ${ x.observed }` ),
+					return JSON.stringify( { ok: r.ok, mode, ...stand(), passed: `${ r.passed ?? 0 }/${ r.of ?? 0 }`, actions: r.actions.map( ( x ) => `${ x.ok ? 'ok' : 'WRONG' } ${ x.action }: ${ x.observed }` ),
 						...( r.menus ? { menus: `got through ${ r.menus } menu${ r.menus > 1 ? 's' : '' } with A, like a player` } : {} ),
 						...( r.ok ? {} : { problems: r.problems, fix: 'Read the controls guide (skill "controls"): take every input from game.actions() and move with game.moveVector(camera). Then run controls again.' } ),
 						new_errors: consoleLines.slice( n0 ).filter( ( l ) => /^\[error\]/.test( l ) ).slice( - 4 ) } );
@@ -1087,19 +1317,21 @@ export function buildTools( vp, opts = {} ) {
 				}
 				if ( a.action === 'playtest' ) {
 
-					if ( ! vp.game.playing ) vp.play( true );
+					const fresh = ! vp.game.playing; if ( fresh ) vp.play( true );
 					const steps = ( Array.isArray( a.steps ) ? a.steps : [] ).slice( 0, 8 );
 					if ( ! steps.length ) throw new Error( 'playtest needs steps, e.g. [{"keys":["w"],"seconds":2},{"keys":["space"],"seconds":0.5}]' );
 					const n0 = consoleLines.length;
 					const log = [ { step: 0, what: 'start', values: await read(), hud: hudText() } ];
 					const frames = [];
-					let camChecks = null;
+					let camChecks = null, away = null;
+					if ( fresh ) await new Promise( ( r ) => setTimeout( r, 150 ) );
+					if ( fresh && playMode( vp ) === 'first-person' ) { away = startsAway( THREE, vp.scene, vp.camera, findHero( vp.scene ) ); }
 					for ( let i = 0; i < steps.length; i ++ ) {
 
 						const m = await doMove( steps[ i ] || {} );
 						frames.push( vp.capture( { width: 384, height: 240 } ) );
 						const cam = cameraCheck( vp );
-						log.push( { step: i + 1, what: m.what, values: await read(), hud: hudText(), fps: m.fps, errors: m.errors, ...( cam && ! cam.ok ? { camera_problems: cam.problems } : {} ) } );
+						log.push( { step: i + 1, what: m.what, values: await read(), hud: hudText(), fps: m.fps, errors: m.errors, ...( m.met ? { met: m.met } : {} ), ...( m.rode ? { rode: m.rode } : {} ), ...( cam && ! cam.ok ? { camera_problems: cam.problems } : {} ) } );
 						if ( cam ) ( camChecks ??= [] ).push( cam.ok );
 
 					}
@@ -1107,8 +1339,8 @@ export function buildTools( vp, opts = {} ) {
 					// drop repeated HUD text to keep the result short
 					for ( let i = log.length - 1; i > 0; i -- ) if ( log[ i ].hud === log[ i - 1 ].hud ) delete log[ i ].hud;
 					const image = await tileImages( frames );
-					const camera_check = cameraVerdict( camChecks );
-					return { text: JSON.stringify( { ok: true, playing: vp.game.playing, ...( camera_check ? { camera_check } : {} ), moves: log, all_errors: consoleLines.slice( n0 ).filter( ( l ) => /^\[error\]/.test( l ) ).slice( - 6 ), picture: 'one numbered frame per move, left to right, top to bottom' } ), image };
+					const camera_check = cameraVerdict( camChecks, MODE_GUIDES[ playMode( vp ) ] ), folk = vp.people?.all || [], alone = folk.length && ! steps.some( ( s ) => s?.meet ) && ! folk.some( ( p ) => p.did?.noticed || p.did?.greeted );
+					return { text: JSON.stringify( { ok: true, playing: vp.game.playing, ...stand(), ...( away ? { start_view: away } : {} ), ...( camera_check ? { camera_check } : {} ), moves: log, ...( vp.people?.all.length ? { people: vp.people.report() } : {} ), ...vp.silentStreet(), ...( alone ? { people_note: `The player did not come near anybody (they notice within 7 m), so nothing is wrong. To see a meeting, play a move { "meet": "${ folk[ 0 ].name }" }: it takes the player to them.` } : {} ), all_errors: consoleLines.slice( n0 ).filter( ( l ) => /^\[error\]/.test( l ) ).slice( - 6 ), picture: 'one numbered frame per move, left to right, top to bottom' } ), image };
 
 				}
 
@@ -1118,7 +1350,7 @@ export function buildTools( vp, opts = {} ) {
 					const html = await buildStandaloneHTML( vp, { title } );
 					const r = await fetch( '/api/export?name=' + encodeURIComponent( title ), { method: 'POST', headers: { 'Content-Type': 'text/html' }, body: html } ).then( ( x ) => x.json() );
 					if ( ! r.ok ) throw new Error( r.error || 'export failed' );
-					return { text: JSON.stringify( { ok: true, file: r.file, url: r.url, bytes: html.length, scripts: state().scripts } ) };
+					return { text: JSON.stringify( { ok: true, file: r.file, url: r.url, bytes: html.length, scripts: state().scripts, ...( creditsOf( vp ).lines.length ? { credits: 'The makers of the models, clips and sounds are named inside the game, under Credits.' } : {} ), ...( vp.soundsLeft?.length ? { sounds_left_out: vp.soundsLeft } : {} ), ...exportedCast( vp ) } ) };
 
 				}
 
@@ -1156,11 +1388,12 @@ export function buildTools( vp, opts = {} ) {
 				items: { type: 'object', properties: { name: { type: 'string' }, kind: { type: 'string' }, x: { type: 'number' }, z: { type: 'number' }, w: { type: 'number' }, d: { type: 'number' }, y: { type: 'number' } }, required: [ 'name', 'kind', 'x', 'z', 'w', 'd' ] } } }, required: [ 'zones' ] },
 			run( a ) {
 
+				const city = ! vp.scene.children.some( ( o ) => o.userData.place ) && namedPlace( vp.request ); if ( city ) return { text: JSON.stringify( { ok: false, problems: [ `${ city } is a real place, so its streets and buildings are not laid out by hand. Call real_place({ where: "..." }) now (another place than the listed ones: with lat and lon). It builds them from the map and returns where people, cars, trees and lamps go. No layout is needed after it.` ] } ) };
 				const r = checkLayout( a.zones );
 				if ( ! r.zones.length ) return { text: JSON.stringify( { ok: false, problems: r.problems.length ? r.problems : [ 'no zones given' ] } ) };
 				vp.layout = { zones: r.zones, map: drawLayout( r.zones ), problems: r.problems.length };
 				return { text: JSON.stringify( { ok: ! r.problems.length, zones: r.zones.length, ...( r.problems.length ? { problems: r.problems.slice( 0, 12 ), next: 'Send layout again with these fixed, then build.' }
-					: { next: 'Build each zone where the layout says: game.zone(name) gives its x, z, w, d, y and area.' } ) } ) };
+					: { next: 'Build each zone where the layout says: game.zone(name) gives its x, z, w, d, y and area.', ...modelsFirst( vp ) } ) } ) };
 
 			},
 		},
@@ -1174,7 +1407,7 @@ export function buildTools( vp, opts = {} ) {
 			run( a ) {
 
 				const old = parsePlan( vp.progress || '' ), before = old.done;
-				if ( ! vp.progress ) vp.game.effectNotes = 0; // a new build
+				if ( ! vp.progress ) vp.game.effectNotes = vp.game.realNotes = 0; // a new build
 				vp.progress = String( a.text || '' ).slice( 0, 8000 );
 				// A stage was ticked: run the scripted checks and hand back only what is new since the last check.
 				let check = null;
@@ -1564,7 +1797,7 @@ export function androidTool( vp ) {
 				if ( ! e.ok ) throw new Error( e.error || 'export failed' );
 				const r = await post( '/api/android/build', { name: title, title, icon: icon(), orientation: a.orientation } );
 				if ( ! r.ok ) throw new Error( r.error || 'the app could not be built' );
-				return { text: JSON.stringify( { ...r, next: 'Built, not installed. Use install with device phone, tablet or all if the user asked for it on a device.' } ) };
+				return { text: JSON.stringify( { ...r, ...exportedCast( vp ), next: 'Built, not installed. Use install with device phone, tablet or all if the user asked for it on a device.' } ) };
 
 			}
 

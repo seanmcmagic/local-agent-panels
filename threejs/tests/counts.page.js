@@ -6,17 +6,17 @@ const sleep = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
 export async function testCounts() {
 
 	const out = {}, realFetch = window.fetch;
-	let dataset = null;
+	let dataset = null, answered = 0;
 	window.fetch = async ( url, opts ) => {
 
 		const r = await realFetch( url, opts );
-		if ( String( url ).split( '?' )[ 0 ].endsWith( '/api/tests' ) ) { const j = await r.json(); return new Response( JSON.stringify( { ...j, dataset } ), { headers: { 'content-type': 'application/json' } } ); }
+		if ( String( url ).split( '?' )[ 0 ].endsWith( '/api/tests' ) ) { const j = await r.json(); setTimeout( () => { answered ++; }, 50 ); return new Response( JSON.stringify( { ...j, dataset } ), { headers: { 'content-type': 'application/json' } } ); }
 		return r;
 
 	};
-	const tabs = document.querySelectorAll( '.view-tabs button' );
+	const tabs = document.querySelectorAll( '.view-tabs button' ), tests = [ ...tabs ].find( ( b ) => /Test prompts/.test( b.textContent ) );
 	const rail = () => Object.fromEntries( [ ...document.querySelectorAll( '.tp-rail button' ) ].map( ( b ) => [ b.children[ 1 ].textContent, b.querySelector( '.n' ).textContent ] ) );
-	const open = async () => { tabs[ 0 ].click(); tabs[ 1 ].click(); await sleep( 700 ); return rail(); };
+	const open = async () => { const n = answered; tabs[ 0 ].click(); tests.click(); for ( let i = 0; i < 100 && answered === n; i ++ ) await sleep( 100 ); await sleep( 400 ); return rail(); }; // the answer, not a fixed time: four tests at once are slow
 	try {
 
 		out.no_dataset = await open();
@@ -28,7 +28,7 @@ export async function testCounts() {
 		dataset = { name: 'ok', count: 12345, domains: [] };
 		out.with_count = ( await open() ).Dataset;
 
-	} finally { window.fetch = realFetch; tabs[ 1 ].click(); await sleep( 300 ); [ ...document.querySelectorAll( '.tp-rail button' ) ][ 0 ]?.click(); }
+	} finally { window.fetch = realFetch; tests.click(); await sleep( 300 ); [ ...document.querySelectorAll( '.tp-rail button' ) ][ 0 ]?.click(); }
 
 	const bad = [];
 	for ( const k of [ 'no_dataset', 'no_count' ] ) for ( const [ name, n ] of Object.entries( out[ k ] ) ) if ( /NaN|undefined|null/.test( n ) ) bad.push( `${ k }: ${ name } shows "${ n }"` );

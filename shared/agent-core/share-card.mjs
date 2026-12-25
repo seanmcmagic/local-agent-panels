@@ -30,12 +30,12 @@ const KEY_RES = [
 const PATH_RES = [ /\b[A-Za-z]:[\\/](?:[^\s"'<>|*?]+)/g, /(?:^|[\s"'(])(\/(?:Users|home|root|mnt|Volumes|var|tmp)\/[^\s"')]+)/g, /\\\\[A-Za-z0-9._-]+\\[^\s"']+/g ];
 const esc = ( s ) => String( s ).replace( /[.*+?^${}()|[\]\\]/g, '\\$&' );
 
-export function scrub( text, secrets = [], words = [] ) {
+export function scrub( text, secrets = [], words = [], { paths = true } = {} ) {
 
 	let s = String( text ?? '' );
 	for ( const k of secrets.filter( ( x ) => x && String( x ).length >= 6 ) ) s = s.split( String( k ) ).join( '<key>' );
 	for ( const re of KEY_RES ) s = s.replace( re, ( m, pre ) => typeof pre === 'string' && pre && m.startsWith( pre ) ? pre + '"<key>"' : '<key>' );
-	for ( const re of PATH_RES ) s = s.replace( re, ( m, inner ) => typeof inner === 'string' ? m.replace( inner, '<path>' ) : '<path>' );
+	if ( paths ) for ( const re of PATH_RES ) s = s.replace( re, ( m, inner ) => typeof inner === 'string' ? m.replace( inner, '<path>' ) : '<path>' );
 	for ( const w of [ ...words ].sort( ( a, b ) => String( b ).length - String( a ).length ) ) s = s.replace( new RegExp( esc( w ), 'gi' ), '<name>' );
 	return s;
 

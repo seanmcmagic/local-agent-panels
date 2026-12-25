@@ -205,6 +205,42 @@ export function createModelStarter( { dir, gpuLock = () => ( { held: false } ), 
 			return { ok: true, id: p.id, state: job.state };
 
 		},
+		/**
+		 * Free the graphics card for another job on this PC (materials.mjs): unload the chat model that answers on this
+		 * port and give back how to load it again. chat: { port, model }. A model this panel cannot start again is left alone.
+		 */
+		async pause( chat ) {
+
+			const port = Number( chat?.port ), here = profiles().filter( ( m ) => m.port === port );
+			if ( ! port || busy() ) return null;
+			const via = here.length ? viaOf( here[ 0 ] ) : port === 1234 ? 'lmstudio' : port === 11434 ? 'ollama' : null;
+			if ( via ) {
+
+				const on = ( await loaded( via, port ) ) || [];
+				for ( const x of on ) await ( via === 'lmstudio' ? http( base( port ) + '/api/v1/models/unload', { method: 'POST', body: { instance_id: x.id }, timeout: 30000 } ) : http( base( port ) + '/api/generate', { method: 'POST', body: { model: x.id, keep_alive: 0 }, timeout: 30000 } ) ).catch( () => null );
+				const again = on.find( ( x ) => x.key === chat.model || x.name === chat.model || x.id === chat.model ) || on[ 0 ];
+				if ( ! again ) return null;
+				return { resume: async () => { const r = await ( via === 'lmstudio' ? http( base( port ) + '/api/v1/models/load', { method: 'POST', body: { model: again.key }, timeout: 300000 } ) : http( base( port ) + '/api/generate', { method: 'POST', body: { model: again.key }, timeout: 300000 } ) ); return { ok: r.ok, error: r.ok ? undefined : `it answered ${ r.status }` }; } };
+
+			}
+			if ( ! await up( port ) ) return null;
+			const both = here.filter( ( m ) => cmd( userModels()[ m.id ]?.start ) && cmd( userModels()[ m.id ]?.stop ) );
+			const m = both.find( ( x ) => [ x.id, x.model, x.load ].includes( chat.model ) ) || ( both.length === 1 ? both[ 0 ] : null );
+			if ( ! m ) return { note: 'The chat model stayed loaded because the panel does not know how to start it again, so this was slower.' };
+			const u = userModels()[ m.id ];
+			await run( cmd( u.stop ), typeof u.cwd === 'string' ? u.cwd : undefined, { wait: true } );
+			for ( let i = 0; i < 60 && await up( port ); i ++ ) await sleep( 500 );
+			return { resume: async () => {
+
+				if ( await ready( port ) ) return { ok: true }; // something else brought it back
+				const r = await this.start( m.id );
+				if ( ! r.ok ) return r;
+				while ( busy() ) await sleep( 500 );
+				return { ok: job.state === 'ready', error: job.error };
+
+			} };
+
+		},
 		status( id ) { return job && ( ! id || job.id === id ) ? { id: job.id, state: job.state, error: job.error } : { id: id || null, state: 'idle' }; },
 	};
 

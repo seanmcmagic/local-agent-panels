@@ -1,7 +1,7 @@
 // Character mode: the model shapes one adult character in Humanoit (https://github.com/azakhary/humanoit, MIT
 // code), a separate browser editor on this computer, through Humanoit's own MCP server (see humanoit.mjs).
 // The user watches each step in the Humanoit pane beside the scene: a picture Humanoit renders after every
-// change (Humanoit's page cannot be embedded, its security policy forbids frames). At the end the character is
+// change (Humanoit's page cannot be put in a frame; the desktop app shows the editor itself in its own view). At the end the character is
 // exported, slimmed for games and dropped into the three.js scene, optionally walking.
 //
 // Nothing of Humanoit is shipped here. Its character assets come from Epic Games: the user installs Humanoit,
@@ -11,11 +11,13 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { slimGLB, countTris } from './character-slim.js';
 import { drawnFrames } from './frames.js';
-import { loadClip, retarget } from './character-walk.js';
+import { loadClip, retarget, bakeWalk } from './character-walk.js';
 
 export const CHARACTER_MODE = { id: 'character', name: 'Character (Humanoit)', icon: 'pi-user-edit', line: 'Shape a realistic adult character in the Humanoit editor, then bring it into the scene.' };
 const WORDS = /\b(humanoit|metahuman|character (creator|editor|builder)|(create|make|build|design|sculpt) (me )?(a|an|one|my) ([\w-]+ ){0,3}(character|person|human|woman|man|hero|heroine|npc)\b)/i;
 export const isCharacterRequest = ( t ) => WORDS.test( String( t || '' ) );
+// The desktop app shows the editor itself (threejs-desktop/humanoit-view.mjs); in a plain browser this is undefined.
+const desk = () => window.panelDesktop?.humanoit;
 export const EDITOR_URL = 'https://humanoit.dev/editor'; // Humanoit 1.2: the hosted editor; a local checkout needs the creator's private preview files
 
 // Build from my picture / mature mode, as the server reports them (the server enforces both; this only shows them).
@@ -178,6 +180,20 @@ const CSS = `
 .charpane .ch-thumb { max-width: 120px; max-height: 150px; border-radius: 6px; }
 .charpane .ch-pill { font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); }
 .charpane .ch-pill.on { border-color: #d29922; color: #d29922; }
+/* Desktop app: the editor covers the viewport under the view tabs; .ch-stage marks where the app places it. */
+.charpane.embed { position: absolute; inset: 0; width: auto; max-width: none; border-left: 0; z-index: 2; }
+.charpane.embed .ch-head { margin-top: 50px; border-top: 1px solid var(--line); padding: 8px 12px; min-width: 0; }
+.charpane.embed .ch-state { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.charpane.embed .ch-head button { white-space: nowrap; flex: none; }
+.charpane.embed .ch-head button.on { border-color: var(--accent); color: var(--accent); }
+.charpane.embed button:disabled { opacity: .45; cursor: default; }
+.charpane .ch-main { flex: 1; min-height: 0; display: flex; }
+.charpane.embed .ch-body { flex: none; width: 300px; box-sizing: border-box; border-left: 1px solid var(--line); }
+.charpane .ch-stage { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 24px; box-sizing: border-box; line-height: 1.5; }
+.charpane .ch-stage > div { max-width: 420px; display: flex; flex-direction: column; gap: 12px; align-items: center; }
+.charpane.embed .ch-body { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
+.charpane.embed.peek { bottom: auto; }
+.charpane.embed.peek .ch-main { display: none; }
 .ch-modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 50; }
 .ch-modal .box { width: min(520px, 92vw); background: var(--base); color: var(--ink2); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; line-height: 1.5; }
 .ch-modal h3 { margin: 0; color: var(--ink); font-size: 16px; }
@@ -224,12 +240,14 @@ function makePane( settings = () => ( {} ) ) {
 	const line = el( 'textarea' ); line.placeholder = 'Paste the line from Humanoit here';
 	const go = el( 'button', 'primary', 'Pair with Humanoit' );
 	const err = el( 'div', 'ch-note' );
-	pair.append( setup, line, go, err, el( 'div', 'ch-note', 'Humanoit runs in its own browser tab. Keep it open beside this panel: this pane shows a picture of the character after every change the model makes.' ) );
+	pair.append( setup, line, go, err );
+	if ( ! desk() ) pair.append( el( 'div', 'ch-note', 'Humanoit runs in its own browser tab. Keep it open beside this panel: this pane shows a picture of the character after every change the model makes.' ) );
 	// Projects folder (where Humanoit writes exports)
 	const proj = el( 'div' ); proj.style.cssText = 'display:flex;flex-direction:column;gap:6px';
 	const dir = el( 'input' ); dir.placeholder = 'Your Humanoit Projects folder, e.g. Documents\\Humanoit Projects in your user folder';
 	const setDir = el( 'button', null, 'Use this folder for exports' );
-	const dirNote = el( 'div', 'ch-note', 'Humanoit saves exports into the Projects folder you chose in its Open dialog. Tell the panel the same folder so it can bring the character into the scene.' );
+	const dirNote = el( 'div', 'ch-note', desk() ? 'Humanoit saves exports into the Projects folder you choose with its Open button. The panel picks that folder up by itself; you can also type it here.' :
+		'Humanoit saves exports into the Projects folder you chose in its Open dialog. Tell the panel the same folder so it can bring the character into the scene.' );
 	const dirRow = el( 'div', 'ch-row' ); dirRow.append( setDir );
 	proj.append( dirNote, dir, dirRow );
 	const legal = el( 'div', 'ch-note' );
@@ -249,7 +267,8 @@ function makePane( settings = () => ( {} ) ) {
 	matSec.append( matHead, matNote, newRow );
 	const body = el( 'div', 'ch-body' ); body.append( img, cap, pair, proj, picSec, matSec, legal );
 	root.append( head, body );
-	document.querySelector( '.app' ).append( root );
+	const embed = desk() ? embedEditor( { root, head, body, open, state, setup, line, go, err, pair, proj, img } ) : null;
+	if ( ! embed ) document.querySelector( '.app' ).append( root );
 
 	async function setStatus() {
 
@@ -258,21 +277,34 @@ function makePane( settings = () => ( {} ) ) {
 		if ( s.origin ) open.href = s.origin + '/editor'; // the editor that is actually paired (local 1.1 or humanoit.dev)
 		state.textContent = s.connected ? 'connected' : ( s.error ? 'not connected' : 'not connected' );
 		pair.hidden = !! s.connected;
+		embed?.status( s );
 		if ( ! s.connected && s.error ) err.textContent = s.error;
 		if ( s.projects && ! dir.value ) dir.value = s.projects;
 		return s;
 
 	}
-	go.onclick = async () => {
+	async function pairWith( text, auto = false ) {
 
 		go.disabled = true; err.textContent = 'Pairing…';
-		const r = await post( '/humanoit/pair', { line: line.value } ).catch( ( e ) => ( { error: e.message } ) );
+		const r = await post( '/humanoit/pair', { line: text, auto } ).catch( ( e ) => ( { error: e.message } ) );
 		go.disabled = false; line.value = '';
+		if ( r.confirm ) {
+
+			// Picked up by the app, and not Humanoit's usual place on this computer: the user decides, once.
+			const yes = el( 'button', 'primary', 'Connect' ); yes.id = 'charConfirm';
+			yes.onclick = () => pairWith( text );
+			err.replaceChildren( el( 'div', null, 'Humanoit asks the panel to start this program: ' + r.confirm.script + '. Connect only if that is your own Humanoit folder.' ), yes );
+			pair.hidden = false; embed?.openSide();
+			return;
+
+		}
 		err.textContent = r.connected ? '' : ( r.error || 'Pairing failed.' );
 		await setStatus();
 		if ( r.connected ) show( await hcall( 'humanoit_capture', { angle: 'threeQuarter', focus: 'full', width: 640, height: 800 } ).then( ( x ) => x.image ).catch( () => null ), 'Connected. This is the character as it is now.' );
 
-	};
+	}
+	go.onclick = () => pairWith( line.value );
+	embed?.wire( { pairWith, setStatus, setFolder: async ( d ) => { dir.value = d; await setDir.onclick(); await setStatus(); } } );
 	setDir.onclick = async () => {
 
 		const r = await post( '/humanoit/projects', { dir: dir.value.trim() } );
@@ -299,9 +331,10 @@ function makePane( settings = () => ( {} ) ) {
 		const list = el( 'ul' );
 		for ( const t of [
 			'Only for adults: you must be 18 or older, and every character stays an adult. Height, head and eye size are held to adult values, and the anime look is off.',
-			'Mature characters come from your text description only. Pictures are refused while this is on, and a character built from a picture can\'t be switched to mature.',
+			'Mature characters come from your text description only. Your own pictures are refused while this is on (the model still sees its own scene, and objects from the Assets tab), and a character built from a picture can\'t be switched to mature.',
 			'Never the likeness of a real, identifiable person.',
 			'The model may shape breasts and glutes and take clothes off. Humanoit\'s body has no explicit anatomy: undressed, it shows Humanoit\'s base layer.',
+			'The Assets tab also shows what Sketchfab marks as 18+. Anything that looks young or like a real person is left out.',
 			'Mature builds are never shared to the gallery, and exports are marked "mature-". Turn it off here at any time.',
 		] ) list.append( el( 'li', null, t ) );
 		const lab = el( 'label' ); const box18 = el( 'input' ); box18.type = 'checkbox'; box18.id = 'matureConfirm';
@@ -351,11 +384,155 @@ function makePane( settings = () => ( {} ) ) {
 	function setPending( p ) { if ( ! p ) picNote.textContent = charState.reference ? 'Reference picture in use for this character.' : picNote.textContent; }
 	function show( src, text ) {
 
+		if ( embed ) { if ( text ) embed.note( text ); return; } // the editor itself is on screen
 		if ( src ) { img.src = src; img.hidden = false; }
 		if ( text != null ) cap.textContent = text;
 
 	}
-	return { root, show, setStatus, setPending, refreshMature, visible: ( on ) => { root.hidden = ! on; if ( on ) { setStatus(); refreshMature(); } } };
+	return { root, show, setStatus, setPending, refreshMature, peek: ( on ) => embed?.peek( on ), wireExport: ( fn ) => embed?.wireExport( fn ),
+		visible: ( on ) => { root.hidden = ! on; embed?.visible( on ); if ( on ) { setStatus(); refreshMature(); } } };
+
+}
+
+/**
+ * Desktop app only: the real Humanoit editor over the viewport, in the panel's colours. The page draws the bar around
+ * it and an empty box (.ch-stage); the app places the editor's own view on that box. That view always paints above
+ * the page, so it is taken away whenever a menu, a dialog or another page of the panel covers the box.
+ */
+function embedEditor( { root, head, body, open, state, setup, line, go, err, pair, proj, img } ) {
+
+	const api = desk(), OPENED = 'threejs-panel-humanoit-embed';
+	root.classList.add( 'embed' ); state.classList.add( 'ch-state' );
+	open.textContent = 'Open in browser'; img.remove();
+	const into = el( 'button', 'primary', 'Bring into scene' ), peekBtn = el( 'button', null, 'Show scene' ), side = el( 'button', null, 'Connect' );
+	into.id = 'charInto'; peekBtn.id = 'charPeek'; side.id = 'charSide';
+	into.disabled = true; into.title = 'Export this character from Humanoit and put it in the scene';
+	head.insertBefore( into, open ); head.insertBefore( peekBtn, open ); head.insertBefore( side, open );
+	const main = el( 'div', 'ch-main' ), stage = el( 'div', 'ch-stage' ), box = el( 'div' ); stage.id = 'charStage';
+	stage.append( box ); main.append( stage, body ); root.append( main );
+	document.getElementById( 'view' ).append( root );
+
+	// The setup steps, with the pasting done by the app
+	setup.replaceChildren( el( 'div', 'ch-setup-title', 'Let the model help' ),
+		el( 'div', null, 'You can edit by hand right away. To let the model edit too, and to bring characters into the scene, connect once:' ) );
+	const steps = el( 'ol', 'setup-steps' );
+	for ( const t of [ 'In Humanoit: Settings > Integrations > Companion. Install it if you have not, then click Connect.',
+		'Choose Open and pick your Humanoit Projects folder.',
+		'Settings > AI assistant (MCP): turn on the three Allow switches, click Enable MCP, then Copy instructions. The panel connects by itself.' ] ) steps.append( el( 'li', null, t ) );
+	setup.append( steps );
+	line.placeholder = 'Not connecting? Paste the copied line here';
+
+	let on = false, ready = false, started = false, wired = null, exporter = null, connected = false, projects = false, sideOpen = true, last = '', noteT = 0, trying = false;
+	const theme = () => { const cs = getComputedStyle( document.documentElement ); return Object.fromEntries( [ 'base', 'surface', 'hover', 'line', 'border', 'blue', 'ink', 'ink2', 'muted', 'accent', 'tint', 'ok', 'error', 'warn' ].map( ( k ) => [ k, cs.getPropertyValue( '--' + k ).trim() ] ) ); };
+	const layout = () => { body.hidden = ! sideOpen; side.classList.toggle( 'on', sideOpen ); side.textContent = connected ? 'Options' : 'Connect'; into.disabled = ! ( connected && projects && exporter ) || into.dataset.busy === '1'; };
+	function message( ...nodes ) { box.replaceChildren( ...nodes ); }
+
+	function intro() {
+
+		const b = el( 'button', 'primary', 'Open the editor here' ); b.id = 'charOpen';
+		b.onclick = () => { localStorage.setItem( OPENED, '1' ); start(); };
+		message( el( 'div', 'ch-setup-title', 'Humanoit character editor' ),
+			el( 'div', null, 'Humanoit is a separate, free editor by Avetis Zakharyan. The panel opens your own local copy if it is running, otherwise the web page humanoit.dev. Its character files come from Epic Games under their terms.' ), b );
+
+	}
+	async function start() {
+
+		started = true;
+		message( el( 'div', null, 'Opening Humanoit…' ) );
+		const r = await api.open( theme() ).catch( ( e ) => ( { ok: false, error: e.message } ) );
+		if ( ! r.ok ) { started = false; failed( r.error ); }
+		else if ( r.state !== 'loading' ) loaded( r ); // already open: this page was reloaded around it
+
+	}
+	function loaded( d ) {
+
+		if ( d.state !== 'ready' ) return failed( d.error );
+		ready = true; open.href = d.origin + '/editor'; message(); place(); resume();
+
+	}
+	function failed( why ) {
+
+		ready = false; place();
+		const b = el( 'button', null, 'Try again' ); b.id = 'charRetry'; b.onclick = () => { message( el( 'div', null, 'Opening Humanoit…' ) ); if ( started ) api.reload(); else start(); };
+		message( el( 'div', null, 'Humanoit did not open' + ( why ? ': ' + why : '.' ) + ' Check your internet connection, or start your local copy.' ), b );
+
+	}
+	async function resume() {
+
+		// The editor needs a moment after loading before it answers its assistant again.
+		if ( trying || connected ) return;
+		const s = await fetch( '/humanoit/status' ).then( ( r ) => r.json() ).catch( () => ( {} ) );
+		if ( s.connected || ! s.saved ) return;
+		trying = true;
+		for ( let i = 0; i < 3 && ! connected; i ++ ) {
+
+			state.textContent = 'reconnecting…';
+			const r = await post( '/humanoit/reconnect' ).catch( () => ( {} ) );
+			if ( r.connected ) break;
+			await new Promise( ( z ) => setTimeout( z, 4000 ) );
+
+		}
+		trying = false;
+		await wired?.setStatus();
+
+	}
+	api.onEvent( ( d ) => {
+
+		if ( d.type === 'state' ) loaded( d );
+		else if ( d.type === 'line' ) { if ( ! ( d.again && connected ) ) wired?.pairWith( d.line, true ); }
+		else if ( d.type === 'folder' ) wired?.setFolder( d.dir );
+
+	} );
+
+	/** Is anything of the panel drawn over the box? Checked at a grid of points, so every menu and dialog counts. */
+	function covered( r ) {
+
+		for ( let i = 0; i <= 4; i ++ ) for ( let j = 0; j <= 4; j ++ ) {
+
+			const hit = document.elementFromPoint( r.left + 3 + ( r.width - 6 ) * i / 4, r.top + 3 + ( r.height - 6 ) * j / 4 );
+			if ( hit && ! stage.contains( hit ) ) return true;
+
+		}
+		return !! document.querySelector( '.ch-modal, dialog[open]' );
+
+	}
+	function place() {
+
+		let rect = null;
+		if ( on && ready && ! root.classList.contains( 'peek' ) ) {
+
+			const r = stage.getBoundingClientRect();
+			if ( r.width > 40 && r.height > 40 && ! covered( r ) ) rect = { x: r.left, y: r.top, width: r.width, height: r.height };
+
+		}
+		const key = JSON.stringify( rect );
+		if ( key !== last ) { last = key; api.place( rect ); }
+
+	}
+	setInterval( place, 100 );
+	new ResizeObserver( place ).observe( stage );
+
+	function peek( v ) { root.classList.toggle( 'peek', v ); peekBtn.textContent = v ? 'Show editor' : 'Show scene'; place(); }
+	peekBtn.onclick = () => peek( ! root.classList.contains( 'peek' ) );
+	side.onclick = () => { sideOpen = ! sideOpen; layout(); place(); };
+	document.getElementById( 'playBtn' )?.addEventListener( 'click', () => { if ( on ) peek( true ); } ); // the game runs in the scene
+	into.onclick = async () => {
+
+		into.dataset.busy = '1'; layout(); into.textContent = 'Exporting…';
+		try { await exporter( { name: 'character' } ); note( 'The character is in the scene.' ); }
+		catch ( e ) { note( e.message, 15000 ); }
+		into.textContent = 'Bring into scene'; delete into.dataset.busy; layout();
+
+	};
+	function note( t, ms = 6000 ) { state.textContent = t; state.title = t; clearTimeout( noteT ); noteT = setTimeout( () => { state.textContent = connected ? 'connected' : 'not connected'; }, ms ); }
+	layout(); intro();
+	return {
+		note, peek, openSide() { sideOpen = true; layout(); place(); },
+		wire: ( w ) => { wired = w; },
+		wireExport: ( fn ) => { exporter = fn; layout(); },
+		status( s ) { const was = connected; connected = !! s.connected; projects = !! s.projects; proj.hidden = projects; if ( connected && ! was ) sideOpen = false; layout(); },
+		visible( v ) { on = v; if ( v && ! started && localStorage.getItem( OPENED ) ) start(); if ( ! v ) peek( false ); place(); },
+	};
 
 }
 
@@ -665,7 +842,7 @@ export function characterTools( vp, opts = {} ) {
 			name: 'character_export',
 			icon: 'pi-download',
 			label: () => 'Exporting the character into the scene',
-			description: 'Finish: Humanoit exports a game-ready GLB (52 bones, face shapes), the panel slims it for games (fewer triangles, smaller textures) and puts it in the three.js scene. walk: true plays a walk clip on it if one is in models/walks/. The user may have to accept Epic\'s export terms in the Humanoit tab: if the result says so, tell them.',
+			description: 'Finish: Humanoit exports a game-ready GLB (52 bones, face shapes), the panel slims it for games (fewer triangles, smaller textures) and puts it in the three.js scene. walk: true plays a walk clip on it if one is in models/walks/. The user may have to accept Epic\'s export terms in Humanoit: if the result says so, tell them.',
 			parameters: { type: 'object', properties: {
 				name: { type: 'string', description: 'File name without extension, letters/digits/dashes.' },
 				walk: { type: 'boolean' },
@@ -678,7 +855,7 @@ export function characterTools( vp, opts = {} ) {
 				const name = String( a.name || 'character' ).replace( /[^\w-]+/g, '-' ).slice( 0, 60 ) + '-' + Date.now().toString( 36 ).slice( - 4 );
 				const st = await fetch( '/humanoit/status' ).then( ( r ) => r.json() );
 				if ( ! st.projects ) throw new Error( 'The panel does not know the Humanoit Projects folder yet. Ask the user to type it in the Humanoit pane (the folder they chose in Humanoit\'s Open dialog) and click "Use this folder for exports".' );
-				pane?.show( null, 'Exporting from Humanoit… if Humanoit shows Epic\'s terms, review and accept them in the Humanoit tab.' );
+				pane?.show( null, 'Exporting from Humanoit… if Humanoit shows Epic\'s terms, review and accept them there.' );
 				const t0 = performance.now();
 				const tex = a.texture || 1024;
 				let ex;
@@ -721,6 +898,7 @@ export function characterTools( vp, opts = {} ) {
 				} );
 				if ( placed ) { vp.scene.remove( placed ); }
 				vp.scene.add( root ); placed = root;
+				pane?.peek( true ); // the desktop app's editor covers the scene: step aside so the character is seen
 				root.updateMatrixWorld( true );
 				const box = new THREE.Box3().setFromObject( root );
 				root.position.y -= box.min.y;
@@ -732,8 +910,8 @@ export function characterTools( vp, opts = {} ) {
 					else {
 
 						const { root: src, clip } = await loadClip( w.files[ 0 ] );
-						const rt = retarget( root, src, clip, { inPlace: true } );
-						vp.onFrame( ( t ) => rt.update( t ) );
+						vp.cast.rest( root ); const rt = retarget( root, src, clip, { inPlace: true } );
+						vp.playOwn( root, bakeWalk( rt ) );
 						walk = { clip: w.files[ 0 ].split( '/' ).pop(), bones_mapped: rt.mapped, seconds: + rt.duration.toFixed( 2 ) };
 
 					}
@@ -766,7 +944,13 @@ export function syncCharacter( on, { tools, agent, vp, settings } ) {
 	pane.visible( on );
 	const names = new Set( [ 'character_status', 'character_sliders', 'character_shape', 'character_colors', 'character_outfit', 'character_hair', 'character_render_style', 'character_look', 'character_export' ] );
 	for ( let i = tools.length - 1; i >= 0; i -- ) if ( names.has( tools[ i ].name ) ) tools.splice( i, 1 );
-	if ( on ) tools.push( ...characterTools( vp, { settings } ) );
+	if ( on ) {
+
+		const list = characterTools( vp, { settings } );
+		tools.push( ...list );
+		pane.wireExport( ( a ) => list.find( ( t ) => t.name === 'character_export' ).run( a ) );
+
+	}
 	if ( agent ) agent.byName = Object.fromEntries( tools.map( ( t ) => [ t.name, t ] ) );
 
 }

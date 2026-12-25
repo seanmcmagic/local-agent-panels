@@ -5,6 +5,7 @@
 //
 //   checkLayout( zones )            -> { zones (cleaned), problems: [ sentences ] }
 //   drawLayout( zones, { size } )   -> a PNG data URL of the map, seen from above (browser only)
+//   offTheRoad( box, zones )       -> [ dx, dz ]: how far a building must move back to stand clear of the roads and pavements, or null
 //   zoneApi( getZones )             -> { zone( name ), zones() } for scripts
 
 const GROUND = new Set( [ 'grass', 'water', 'sand', 'plaza', 'ground', 'terrace', 'field', 'beach' ] );
@@ -63,6 +64,27 @@ export function checkLayout( input ) {
 	}
 	if ( zones.length && ! ground.length ) problems.push( 'no ground zone: add the land and the water first (kind grass, sand, water...), with y = the height of its top' );
 	return { zones, problems };
+
+}
+
+const PAVED = /road|street|pavement|sidewalk|footpath|walkway/i, NOT_PAVED = /lamp|light|plot|house|building|bench|tree|sign|verge/i;
+
+/** box: { min, max } of a building. Real models are often longer than the plot they were planned for; then they reach over the pavement into the road. */
+export function offTheRoad( box, zones, gap = 0.5 ) {
+
+	const roads = ( zones || [] ).filter( ( z ) => z.kind === 'road' || z.kind !== 'building' && z.kind !== 'trees' && PAVED.test( z.name ) && ! NOT_PAVED.test( z.name ) && Math.min( z.w, z.d ) <= 14 ).map( rect ); // "sidewalks" over the whole town is the ground the houses stand on
+	let dx = 0, dz = 0;
+	for ( let turn = 0; turn < 4; turn ++ ) { // moved off one road it may touch the pavement beside it
+
+		const A = { x0: box.min.x + dx, x1: box.max.x + dx, z0: box.min.z + dz, z1: box.max.z + dz };
+		const hit = roads.find( ( B ) => Math.min( A.x1, B.x1 ) - Math.max( A.x0, B.x0 ) > 0.1 && Math.min( A.z1, B.z1 ) - Math.max( A.z0, B.z0 ) > 0.1 );
+		if ( ! hit ) break;
+		if ( turn === 3 ) return null; // roads all round: nowhere to go
+		if ( hit.x1 - hit.x0 <= hit.z1 - hit.z0 ) dx += A.x0 + A.x1 >= hit.x0 + hit.x1 ? hit.x1 + gap - A.x0 : hit.x0 - gap - A.x1; // across the road, never along it
+		else dz += A.z0 + A.z1 >= hit.z0 + hit.z1 ? hit.z1 + gap - A.z0 : hit.z0 - gap - A.z1;
+
+	}
+	return dx || dz ? [ r1( dx ), r1( dz ) ] : null;
 
 }
 

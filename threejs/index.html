@@ -60,9 +60,11 @@
         <label title="3D print mode (needs Sculta) checks that each part fits. Width, depth and height in millimetres.">3D printer: pick yours or type its size in mm<input type="text" id="printBed" list="printers" spellcheck="false" placeholder="blank = 180 x 180 x 180"><datalist id="printers"></datalist></label>
         <div class="row" id="androidRow"><input type="checkbox" id="androidOn"><label for="androidOn" style="display:inline" title="The model can pack the open game as an Android app and install it on a phone or tablet you have connected. It can only install games made here, and it never removes anything from the device.">Let the model build Android apps and put them on my phone or tablet</label></div>
         <div class="note" id="androidNote"></div>
+        <div class="row" id="materialsRow"><input type="checkbox" id="materialsOn"><label for="materialsOn" style="display:inline" title="With ComfyUI running on this PC (Comfy Tatami, and MOSS-Image or Z-Image Turbo for words), the model can make new tiling materials. It unloads the chat model while it works and loads it again after.">Let the model make materials with my ComfyUI</label></div>
+        <div class="note" id="materialsNote"></div>
         <label title="Your own models, animation downloads and sound libraries. The model can search them; the panel never copies or shares them.">Asset folders (optional): one folder per line<textarea id="assetFolders" rows="2" spellcheck="false" placeholder="a folder of models, animations or sounds"></textarea></label>
         <div class="note" id="assetNote"></div>
-        <div class="note">Online asset search is powered by <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0), with motion capture from CMU, 100STYLE and hhtools (credits are collected for you) and CC0 sounds from SFXMint (AI-generated).</div>
+        <div class="note">Online asset search is powered by <a href="https://polyhaven.com" target="_blank" rel="noopener">Poly Haven</a> (CC0), Amazon Berkeley Objects, NVIDIA SimReady, Google Scanned Objects and Objaverse (CC BY), Quaternius (CC0), Sketchfab and itch.io (terms per model), Microsoft Rocketbox (MIT), with motion capture from CMU, 100STYLE and hhtools and CC0 sounds from SFXMint (AI-generated). The models' files come from codepawl on Hugging Face. Credits are collected for you and shown inside your games.</div>
         <div class="note" id="serverNote"></div>
       </div>
     </div>
@@ -81,6 +83,7 @@
         <button class="chip" id="modelChip" title="Model and provider" aria-expanded="false"><span class="name" id="chipName">local</span><span class="dim" id="chipDim">fast</span><i class="pi pi-angle-down"></i></button>
         <button class="modechip" id="modeChip" title="Game mode: camera and controls" hidden><i class="pi pi-user" id="modeIcon"></i><span id="modeName">Third person</span><i class="pi pi-angle-down"></i></button>
         <span class="spacer"></span>
+        <button class="iconbtn" id="planBtn" title="Plan first"><i class="pi pi-list-check"></i></button>
         <button class="iconbtn" id="attachBtn" title="Attach a document or picture (or drop it here, or paste with Ctrl+V)"><i class="pi pi-file-import"></i></button>
         <button class="iconbtn" id="qaScene" title="Scene (get_scene)"><i class="pi pi-list"></i></button>
         <button class="iconbtn" id="qaLook" title="Look (screenshot)"><i class="pi pi-eye"></i></button>

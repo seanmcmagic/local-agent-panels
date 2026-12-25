@@ -14,6 +14,7 @@ export async function testDeck() {
 	const run = async ( n, a = {} ) => { const r = await by[ n ].run( a ); try { return JSON.parse( r.text ); } catch { return r.text; } };
 	const fails = async ( n, a ) => { try { await by[ n ].run( a ); return ''; } catch ( e ) { return e.message; } };
 	const wait = ( ms ) => new Promise( ( r ) => setTimeout( r, ms ) );
+	const until = async ( f, ms = 8000 ) => { const t = performance.now(); while ( ! f() ) { if ( performance.now() - t > ms ) return false; await wait( 20 ); } return true; }; // a busy graphics card may draw nothing for a second
 	const sysNow = window.panel.agent.system(); // the prompt the model gets, with the always-on rules
 	const popIn = vp.effects.popIn; vp.effects.popIn = false;
 	try {
@@ -37,19 +38,18 @@ export async function testDeck() {
 		const b = game.burst( 'sparks', [ 1, 1, 1 ] );
 		need( b.isPoints && b.parent === vp.scene && b.position.x === 1 && b.userData.helper === true, 'a burst is not a helper Points object at the asked place' );
 		need( vp.contentRoots().length === before, 'a burst counts as part of the build' );
-		const p0 = b.geometry.attributes.position.array.slice( 0, 3 ).join(); await wait( 250 );
-		need( b.geometry.attributes.position.array.slice( 0, 3 ).join() !== p0 && b.material.opacity < 1, 'burst particles do not move or fade' );
-		await wait( 700 );
-		need( ! b.parent, 'a burst is still in the scene after its life' );
+		const p0 = b.geometry.attributes.position.array.slice( 0, 3 ).join();
+		need( await until( () => b.geometry.attributes.position.array.slice( 0, 3 ).join() !== p0 && b.material.opacity < 1 ), 'burst particles do not move or fade' );
+		need( await until( () => ! b.parent ), 'a burst is still in the scene after its life' );
 		threw = ''; try { game.burst( 'glitter' ); } catch ( e ) { threw = e.message; }
 		need( /Bursts: sparks, smoke/.test( threw ) && game.burst.list().length === 8, 'a wrong burst name does not list the kinds' );
 		const ball = new THREE.Mesh( new THREE.SphereGeometry( 0.3 ), new THREE.MeshStandardMaterial() ); ball.name = 'Ball'; vp.scene.add( ball );
 		const tr = game.trail( ball, { life: 0.3 } );
-		for ( let i = 0; i < 6; i ++ ) { ball.position.x += 0.5; await wait( 50 ); }
-		const live = Array.from( { length: tr.object.geometry.attributes.position.count }, ( _, i ) => tr.object.geometry.attributes.position.getY( i ) ).filter( ( y ) => y > - 1000 ).length;
+		const points = () => Array.from( { length: tr.object.geometry.attributes.position.count }, ( _, i ) => tr.object.geometry.attributes.position.getY( i ) ).filter( ( y ) => y > - 1000 ).length;
+		let live = 0; await until( () => { ball.position.x += 0.2; return ( live = points() ) >= 3; } );
 		need( live >= 3, 'the trail leaves no points behind a moving object: ' + live );
-		tr.stop(); await wait( 500 );
-		need( ! tr.object.parent, 'a stopped trail stays in the scene' );
+		tr.stop();
+		need( await until( () => ! tr.object.parent ), 'a stopped trail stays in the scene' );
 
 		// 3. Errors: each kind gets one plain fix line in read_console.
 		console.error( 'ReferenceError: tree is not defined' ); console.error( 'ReferenceError: rock is not defined' ); console.error( "TypeError: Cannot read properties of undefined (reading 'position')" );

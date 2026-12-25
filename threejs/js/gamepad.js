@@ -134,7 +134,12 @@ export const INPUT_SRC = `( ( THREE, keys, pad ) => {
 	addEventListener( 'mouseup', ( e ) => { if ( e.button === 0 ) mouse.left = false; } );
 	const k = ( ...n ) => n.some( ( x ) => keys.has( x ) );
 	let frame = -1, cached = null, prev = {};
+	const none = { x: 0, y: 0 };
+	// settings.held: somebody drives (js/rides.js). It reads settings.now; every other script gets no input but Pause, so nobody walks meanwhile.
 	function actions( frameNo, dt ) {
+		const a = settings.now = read( frameNo, dt ); return settings.held ? { ...a, move: none, look: none, jump: false, attack: false, interact: false, sprint: false, aim: false, back: false, throttle: 0, brake: 0, hit: ( n ) => n === 'pause' && a.hit( n ) } : a;
+	}
+	function read( frameNo, dt ) {
 		if ( frameNo === frame && cached ) return cached;
 		frame = frameNo;
 		const p = pad( frameNo );

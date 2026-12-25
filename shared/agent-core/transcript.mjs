@@ -20,13 +20,28 @@ export function runId( started, request ) {
 
 }
 
+/** Clean every text in v, unpacked: in packed JSON a line break before "//" reads like a network path, and code came out as "<path>". */
+function clean( v, secrets, words ) {
+
+	if ( Array.isArray( v ) ) return v.map( ( x ) => clean( x, secrets, words ) );
+	if ( v && typeof v === 'object' ) return Object.fromEntries( Object.entries( v ).map( ( [ k, x ] ) => [ k, clean( x, secrets, words ) ] ) );
+	return typeof v === 'string' ? scrub( v, secrets, words ) : v;
+
+}
+
 export function buildTranscript( { run = {}, plan = '', model = '', engine = '', panel = '' } = {}, { secrets = [], words = [] } = {} ) {
 
+	const text = ( v ) => { // what a tool got and gave: cleaned unpacked, stored packed
+
+		let o = v; if ( typeof v === 'string' ) try { o = JSON.parse( v ); } catch { return scrub( v, secrets, words ); }
+		return o && typeof o === 'object' ? scrub( JSON.stringify( clean( o, secrets, words ) ), secrets, words, { paths: false } ) : scrub( v, secrets, words );
+
+	};
 	const rounds = ( run.rounds || [] ).slice( 0, TRANSCRIPT.ROUNDS ).map( ( r, i ) => ( {
 		n: i + 1, model_s: r.model_s,
 		...( r.content ? { reply: cut( r.content, TRANSCRIPT.TEXT ) } : {} ),
 		...( r.plan_first ? { note: 'sent back to write the plan first' } : {} ),
-		tools: ( r.tools || [] ).map( ( t ) => ( { name: t.name, s: t.s, args: cut( typeof t.args === 'string' ? t.args : JSON.stringify( t.args ?? {} ), TRANSCRIPT.ARGS ), result: cut( t.result, TRANSCRIPT.RESULT ),
+		tools: ( r.tools || [] ).map( ( t ) => ( { name: t.name, s: t.s, args: cut( text( t.args ?? {} ), TRANSCRIPT.ARGS ), result: cut( text( t.result ), TRANSCRIPT.RESULT ),
 			...( t.findings ? { findings: t.findings } : {} ) } ) ),
 	} ) );
 	const t = {
@@ -36,7 +51,7 @@ export function buildTranscript( { run = {}, plan = '', model = '', engine = '',
 		plan: cut( plan, TRANSCRIPT.PLAN ), rounds,
 		...( run.error ? { error: cut( String( run.error ).split( '\n' )[ 0 ], 600 ) } : {} ),
 	};
-	return JSON.parse( scrub( JSON.stringify( t ), secrets, words ) );
+	return JSON.parse( scrub( JSON.stringify( { ...clean( { ...t, rounds: [] }, secrets, words ), rounds: rounds.map( ( r ) => ( { ...clean( { ...r, tools: [] }, secrets, words ), tools: r.tools.map( ( c ) => ( c.findings ? { ...c, findings: clean( c.findings, secrets, words ) } : c ) ) } ) ) } ), secrets, words, { paths: false } ) );
 
 }
 

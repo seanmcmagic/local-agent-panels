@@ -10,11 +10,13 @@ import { app, BrowserWindow, shell, Menu, dialog } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createHumanoitView } from './humanoit-view.mjs';
 
 const HERE = path.dirname( fileURLToPath( import.meta.url ) );
 const TITLE = 'three.js Local Agent Panel';
 const PREFERRED_PORT = + ( process.env.THREEJS_APP_PORT || 8870 );
 const TEST = process.env.THREEJS_APP_TEST === '1';
+const OFFSCREEN = TEST && process.env.THREEJS_APP_OFFSCREEN === '1'; // tests that need real drawing: shown far outside the desktop, never focused
 const LOG = process.env.THREEJS_APP_LOG || null;
 
 function log( event, data = {} ) {
@@ -30,6 +32,7 @@ if ( TEST ) {
 	process.on( 'uncaughtException', ( e ) => { log( 'error', { error: String( e.stack || e ) } ); app.exit( 2 ); } );
 	app.commandLine.appendSwitch( 'use-angle', 'swiftshader' );
 	app.commandLine.appendSwitch( 'enable-unsafe-swiftshader' );
+	if ( OFFSCREEN ) app.commandLine.appendSwitch( 'disable-features', 'CalculateNativeWinOcclusion' );
 	// The single-instance lock belongs to the user-data folder: a test run gets its own, so it
 	// never meets (or focuses) a copy of the app that someone has open.
 	if ( process.env.THREEJS_APP_USERDATA ) app.setPath( 'userData', process.env.THREEJS_APP_USERDATA );
@@ -146,8 +149,10 @@ if ( ! app.requestSingleInstanceLock() ) {
 			icon: path.join( HERE, 'build', 'icon.png' ),
 			show: false,
 			paintWhenInitiallyHidden: true,
-			webPreferences: { backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true },
+			webPreferences: { backgroundThrottling: false, contextIsolation: true, nodeIntegration: false, sandbox: true, preload: path.join( HERE, 'preload.cjs' ) },
 		} );
+		// Character mode: the Humanoit editor in its own view beside the chat (nothing loads until the user opens it).
+		createHumanoitView( { win, panelOrigin: origin, log, test: TEST, testUrl: process.env.THREEJS_APP_HUMANOIT || null } );
 
 		// Same-origin links (exported games) open in an app window; anything else in the default browser.
 		win.webContents.setWindowOpenHandler( ( { url } ) => {
@@ -163,7 +168,7 @@ if ( ! app.requestSingleInstanceLock() ) {
 
 		} );
 
-		win.once( 'ready-to-show', () => { if ( ! TEST ) win.show(); } );
+		win.once( 'ready-to-show', () => { if ( ! TEST ) win.show(); else if ( OFFSCREEN ) { win.setSkipTaskbar( true ); win.setPosition( - 12000, - 12000 ); win.showInactive(); } } );
 		win.webContents.on( 'did-finish-load', () => log( 'page-loaded', { url: win.webContents.getURL(), title: win.webContents.getTitle(), windowTitle: win.getTitle(), visible: win.isVisible() } ) );
 		win.on( 'closed', () => { win = null; } );
 		await win.loadURL( origin + '/' + query );
@@ -178,7 +183,7 @@ if ( ! app.requestSingleInstanceLock() ) {
 	} );
 
 	app.on( 'window-all-closed', () => app.quit() );
-	app.on( 'before-quit', stopServer );
+	app.on( 'will-quit', stopServer ); // not before-quit: the user may still choose to stay (unsaved Humanoit work)
 	app.on( 'will-quit', () => log( 'quit', { port } ) );
 
 }

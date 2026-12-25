@@ -36,7 +36,7 @@ export const BURSTS = {
 	magic: { count: 36, color: 0xb98cff, size: 0.12, speed: 1.4, up: 1.6, life: 1.1, gravity: - 1.2, drag: 1, glow: true },
 };
 
-export function makeDeck( THREE, scene, game, { zzfx = null, ZZFX = null } = {} ) {
+export function makeDeck( THREE, scene, game, { zzfx = null, ZZFX = null, recorded = null } = {} ) {
 
 	// ---- sounds
 	let unlocked = false;
@@ -47,8 +47,9 @@ export function makeDeck( THREE, scene, game, { zzfx = null, ZZFX = null } = {} 
 		volume: 1,
 		last: null, // name of the last sound asked for (tests and the model can read it)
 		/** game.sfx.play('coin') or game.sfx.play('jump', { volume: 0.5, pitch: 1.2 }). Unknown names throw with the list. */
-		play( name, { volume = 1, pitch = 1 } = {} ) {
+		play( name, { volume = 1, pitch = 1, loop = false } = {} ) {
 
+			if ( recorded && typeof name === 'string' && name.includes( ':' ) ) { sfx.last = name; return recorded( name, { loop, volume: volume * sfx.volume } ); } // an id from search_assets
 			const p = Array.isArray( name ) ? name : SFX[ name ];
 			if ( ! p ) throw new Error( `game.sfx.play: no sound called "${ name }". Sounds: ${ Object.keys( SFX ).join( ', ' ) }` );
 			sfx.last = Array.isArray( name ) ? 'custom' : name;

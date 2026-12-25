@@ -92,7 +92,7 @@ export function addonSpecs( code ) {
 
 	}
 
-	if ( /game\.waterNormals\s*\(/.test( src ) ) out.water = true;
+	if ( /game\s*\.\s*(waterNormals|ocean)\s*\(/.test( src ) ) out.water = true;
 	return out;
 
 }
@@ -181,6 +181,7 @@ export function attachAddonApi( game, { THREE, renderer, importAddon, importRapi
 			return fonts.get( key );
 
 		} },
+		physicsNow: { configurable: true, value: () => state.phys || null }, // the world if there is one already
 		physics: { configurable: true, value: async () => {
 
 			if ( state.phys ) return state.phys;
@@ -192,6 +193,7 @@ export function attachAddonApi( game, { THREE, renderer, importAddon, importRapi
 
 			if ( c && typeof c.render !== 'function' ) throw new Error( 'game.composer must be an EffectComposer (or null to turn post-processing off)' );
 			if ( state.composer && state.composer !== c ) state.composer.dispose?.();
+			if ( c && ! c.freesPasses ) { const own = c.dispose; c.freesPasses = true; c.dispose = () => { for ( const p of c.passes || [] ) p.dispose?.(); own?.call( c ); }; } // three's own dispose leaves the passes' screen-sized pictures on the graphics card
 			state.composer = c || null;
 			if ( c ) { const s = renderer.getSize( new THREE.Vector2() ); c.setPixelRatio?.( renderer.getPixelRatio() ); c.setSize?.( s.x, s.y ); }
 

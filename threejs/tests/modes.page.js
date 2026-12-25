@@ -10,7 +10,7 @@ export async function testModeCard() {
 	const realRun = agent.run.bind( agent );
 	agent.run = async ( text, opts = {} ) => { calls.push( { text, system: agent.system(), display: opts.display } ); agent.ui.user( opts.display ?? text ); return { ok: true }; };
 	const say = async ( text ) => { $( 'input' ).value = text; $( 'send' ).click(); await sleep( 150 ); };
-	const out = {};
+	const out = {}; window.panel.settings.planFirst = false; // the questions have their own test (questions.page.js)
 
 	// 1. A game with no camera named: a card, and no model call yet.
 	document.getElementById( 'newChat' ).click(); await sleep( 50 );

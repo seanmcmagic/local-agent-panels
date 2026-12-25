@@ -108,8 +108,21 @@ export async function testAttachments() {
 
 		// the next message carries nothing
 		$( 'input' ).value = 'Add a boat'; $( 'send' ).click();
-		await until( () => bodies.length > 1 && ! agent.busy );
-		out.next_message_plain = typeof bodies[ 1 ].messages.filter( ( m ) => m.role === 'user' ).at( - 1 ).content === 'string' && ! /<reference/.test( bodies[ 1 ].messages.filter( ( m ) => m.role === 'user' ).at( - 1 ).content );
+		const last = ( b ) => { const c = b.messages.filter( ( m ) => m.role === 'user' ).at( - 1 ).content; return { plain: typeof c === 'string', text: typeof c === 'string' ? c : c.map( ( p ) => p.text || '' ).join( ' ' ) }; }; // the questions of plan mode are a message of their own, so go by the words
+		await until( () => bodies.some( ( b ) => /Add a boat/.test( last( b ).text ) ) && ! agent.busy );
+		const boat = last( bodies.find( ( b ) => /Add a boat/.test( last( b ).text ) ) ); out.next_message_plain = boat.plain && ! /<reference/.test( boat.text );
+
+		// a build that is dropped while its questions are open takes its attachments with it
+		$( 'newChat' ).click(); await sleep( 50 ); const n = bodies.length, answer = agent.api; agent.api = async ( path, body, ...more ) => { if ( body.tool_choice === 'none' ) { bodies.push( JSON.parse( JSON.stringify( body ) ) ); return new Promise( () => {} ); } return answer( path, body, ...more ); };
+		await window.panel.attachments.add( [ new File( [ 'secret plan' ], 'dropped.txt', { type: 'text/plain' } ) ] );
+		$( 'input' ).value = 'Make a small town with a harbour'; $( 'send' ).click(); await until( () => bodies.length > n && document.querySelector( '.askcard' ) );
+		$( 'newChat' ).click(); await sleep( 50 ); agent.api = answer; $( 'input' ).value = 'Make a red cube'; $( 'send' ).click();
+		await until( () => bodies.slice( n ).some( ( b ) => /red cube/.test( last( b ).text ) ) && ! agent.busy ); const cube = bodies.slice( n ).find( ( b ) => /red cube/.test( last( b ).text ) );
+		out.dropped = { asked: bodies.length > n + 1, plain: !! cube && ! /secret plan|<reference/.test( last( cube ).text ) };
+
+		// a picture of an object from the Assets tab says so in the line right before it (the server goes by that line, humanoit.mjs)
+		$( 'newChat' ).click(); mature = true; const k = bodies.length; await window.panel.attachments.add( [ await png( 'sofa.png', '#840' ) ], { asset: 'home:SOFA1' } ); $( 'input' ).value = 'Make a red cube'; $( 'send' ).click();
+		await until( () => bodies.length > k && ! agent.busy ); const sofa = bodies[ k ].messages.filter( ( x ) => Array.isArray( x.content ) ).at( - 1 )?.content || [], at = sofa.findIndex( ( x ) => x.type === 'image_url' ); out.asset_line = sofa[ at - 1 ]?.text || '';
 
 		// mature mode on: pictures are refused, documents still attach
 		mature = true;
@@ -141,8 +154,10 @@ export async function testAttachments() {
 	need( m.picture_parts === 1 && m.picture_marked && m.picture_is_small_jpeg && m.picture_width === 1024, 'picture ' + JSON.stringify( m ) );
 	need( out.system_unchanged, 'attachment text reached the system prompt' );
 	need( /Attached: brief\.md, long notes\.txt, sketch\.png/.test( out.bubble ), 'no attached line in the chat' );
+	need( out.dropped?.asked && out.dropped.plain, 'attachments of a dropped build reach the next chat: ' + JSON.stringify( out.dropped ) );
 	need( out.next_message_plain, 'attachments sent twice' );
-	need( JSON.stringify( out.mature.chips ) === JSON.stringify( [ 'ok.txt' ] ) && /Pictures are off while mature mode is on/.test( out.mature.note ), 'mature: ' + JSON.stringify( out.mature ) );
+	need( JSON.stringify( out.mature.chips ) === JSON.stringify( [ 'ok.txt' ] ) && /Your own pictures are off while mature mode is on/.test( out.mature.note ), 'mature: ' + JSON.stringify( out.mature ) );
+	need( out.asset_line === 'Picture of the asset home:SOFA1 from the Assets tab:', 'a shared object is not marked: ' + out.asset_line );
 	need( out.total_cap, 'no total cap' );
 	if ( bad.length ) throw new Error( 'attachments: ' + bad.join( '; ' ) );
 	return out;

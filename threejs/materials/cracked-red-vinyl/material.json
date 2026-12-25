@@ -1,0 +1,11 @@
+{
+ "name": "Cracked Red Vinyl",
+ "describe": "cracked red vinyl booth seat with cloth showing through",
+ "pack": "Abandoned Diner",
+ "licence": "CC0",
+ "metal": false,
+ "tiles": true,
+ "size": 1024,
+ "metres": 0.8,
+ "made_with": "MOSS-Image and Comfy Tatami, on a home PC; roughness and metal adjusted by script"
+}

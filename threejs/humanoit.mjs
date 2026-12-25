@@ -9,12 +9,20 @@
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { DESCRIBE_PROMPT, coarse } from './js/character-describe.js';
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/i;
 const PORTS = [ 5867, 15867, 25867 ];
+
+// A pairing line names a program this computer then starts, and in the desktop app it comes from the editor page's own
+// clipboard write, with nobody pasting it. So its shape is exact: node, Humanoit's script, the editor, the saved profile.
+const onThisDisk = ( p ) => path.isAbsolute( p ) && ( process.platform !== 'win32' || /^[a-z]:[\\/]/i.test( p ) ); // no \\server\share, no \\?\
+const real = ( p ) => { try { return fs.realpathSync.native( p ); } catch { return ''; } }; // follows links and mapped drives
+const inside = ( dir, p ) => { const r = dir && p ? path.relative( dir, p ) : ''; return !! r && ! r.startsWith( '..' ) && ! path.isAbsolute( r ); };
+const companionDir = () => path.join( process.env.HUMANOIT_HOME || path.join( os.homedir(), 'Humanoit' ), 'Companion' ); // where Humanoit's installer puts it
 
 /** Read the editor's "Copy instructions" line: { command, args, code, port }. Throws plain-language errors. */
 export function parsePairingLine( text ) {
@@ -45,14 +53,14 @@ export function parsePairingLine( text ) {
 
 	if ( ! command || ! Array.isArray( args ) || ! args.length ) throw new Error( 'Could not read how to start Humanoit\'s MCP server from that line. Paste the whole "Copy instructions" line.' );
 	// Only ever start Humanoit's own MCP script with node, and only for a loopback editor.
-	const script = args.find( ( a ) => /mcp[\\/]server\.mjs$/i.test( a ) );
-	if ( args.some( ( a ) => /^--/.test( a ) && ! /^--profile=[0-9a-f-]{36}$/i.test( a ) ) ) throw new Error( 'Unexpected option in the MCP command.' );
-	const origin = args.find( ( a ) => /^https?:\/\//.test( a ) ) || '';
-	if ( ! script ) throw new Error( 'That line does not start Humanoit\'s mcp/server.mjs.' );
+	const [ script, origin, profile ] = args.map( ( a ) => String( a ) );
+	if ( ! /(^|[\\/])mcp[\\/]server\.mjs$/i.test( script ) || script.startsWith( '-' ) ) throw new Error( 'That line does not start Humanoit\'s mcp/server.mjs.' );
+	if ( args.length > 3 || ( profile !== undefined && ! /^--profile=[0-9a-f-]{36}$/i.test( profile ) ) ) throw new Error( 'Unexpected option in the MCP command.' );
 	if ( ! /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test( origin ) && origin !== HOSTED_EDITOR ) throw new Error( `Character mode only connects to a Humanoit editor on this computer or to ${ HOSTED_EDITOR }.` );
-	if ( ! /node(\.exe)?$/i.test( path.basename( command ) ) ) throw new Error( 'The MCP command must be node.' );
-	if ( ! fs.existsSync( script ) ) throw new Error( `Humanoit's MCP script is not at ${ script }.` );
-	return { command, args, code, port, origin, script };
+	command = String( command );
+	if ( command !== process.execPath && ! /^node(\.exe)?$/i.test( command ) && ! ( /^node(\.exe)?$/i.test( path.basename( command ) ) && onThisDisk( command ) && onThisDisk( real( command ) ) ) ) throw new Error( 'The MCP command must be node on this computer.' );
+	if ( ! onThisDisk( script ) || ! fs.existsSync( script ) || ! onThisDisk( real( script ) ) ) throw new Error( `Humanoit's MCP script is not at ${ script } on this computer.` );
+	return { command, args: profile === undefined ? [ script, origin ] : [ script, origin, profile ], code, port, origin, script };
 
 }
 
@@ -129,11 +137,12 @@ export const ACCESSORY_TYPES = new Set( [ 'glasses', 'beanie', 'choker', 'velvet
  */
 export function createMatureStore( file ) {
 
+	const FORCED_OFF = /^(off|0|false|no)$/i.test( process.env.THREEJS_PANEL_MATURE || '' );
 	const read = () => { try { return JSON.parse( fs.readFileSync( file, 'utf8' ) ); } catch { return {}; } };
 	const write = ( v ) => { fs.mkdirSync( path.dirname( file ), { recursive: true } ); fs.writeFileSync( file, JSON.stringify( v, null, 1 ) ); return v; };
 	return {
-		get on() { return read().on === true; },
-		state() { const v = read(); return { on: v.on === true, confirmed_at: v.confirmed_at || null, picture_used: v.picture_used === true }; },
+		get on() { return ! FORCED_OFF && read().on === true; }, // THREEJS_PANEL_MATURE=off: off for this one server, whatever is saved
+		state() { const v = read(); return { on: ! FORCED_OFF && v.on === true, confirmed_at: v.confirmed_at || null, picture_used: v.picture_used === true }; },
 		set( on, confirm18 ) {
 
 			const v = read();
@@ -150,21 +159,27 @@ export function createMatureStore( file ) {
 
 }
 
-/** In mature mode only pictures the server itself got from Humanoit may go to the model (no user photos). */
-export function filterLlmBody( buf, seen ) {
+/**
+ * In mature mode the user's photos never go to the model. What does: the pictures the server itself got from Humanoit,
+ * the model's own view of its scene, and pictures of objects from the Assets tab (isThing( id ), never of a person).
+ * The line right before a picture says what it is; an attached picture always has "Reference picture from the user".
+ */
+export function filterLlmBody( buf, seen, isThing = () => false ) {
 
 	let b; try { b = JSON.parse( buf.toString( 'utf8' ) ); } catch { return { buf, stripped: 0 }; }
 	let stripped = 0;
 	for ( const m of b.messages || [] ) {
 
 		if ( ! Array.isArray( m.content ) ) continue;
-		m.content = m.content.map( ( c ) => {
+		m.content = m.content.map( ( c, i, all ) => {
 
 			if ( c?.type !== 'image_url' ) return c;
 			const data = String( c.image_url?.url || '' ).split( ',' )[ 1 ] || '';
 			if ( seen.has( crypto.createHash( 'sha1' ).update( data ).digest( 'hex' ) ) ) return c;
+			const said = all[ i - 1 ]?.type === 'text' ? String( all[ i - 1 ].text ) : '', id = /^Picture of the asset (\S+) from the Assets tab:$/.exec( said )?.[ 1 ];
+			if ( said === 'Current view of the scene:' || said === 'Pictures of the things found (not your scene):' || id && isThing( id ) ) return c;
 			stripped ++;
-			return { type: 'text', text: '[picture removed: mature mode sends the model no pictures except Humanoit\'s own captures]' };
+			return { type: 'text', text: '[picture removed: mature mode sends no photos and no pictures of people]' };
 
 		} );
 
@@ -188,8 +203,14 @@ export async function handleHumanoit( link, req, res, url, h ) {
 	if ( p === '/humanoit/status' ) return h.send( res, 200, await link.status() );
 	if ( p === '/humanoit/pair' && req.method === 'POST' ) {
 
-		try { return h.send( res, 200, await link.pair( ( await json() ).line ) ); }
+		try { const { line, auto } = await json(); return h.send( res, 200, await link.pair( line, { auto: !! auto } ) ); }
 		catch ( e ) { return h.send( res, 200, { connected: false, error: e.message } ); }
+
+	}
+	if ( p === '/humanoit/reconnect' && req.method === 'POST' ) {
+
+		try { return h.send( res, 200, await link.reconnect() ); }
+		catch ( e ) { return h.send( res, 200, { connected: false, saved: true, error: e.message } ); }
 
 	}
 	const M = h.mature;
@@ -291,11 +312,16 @@ export async function handleHumanoit( link, req, res, url, h ) {
 }
 
 /** One connection to one editor tab. */
-export function createHumanoitLink( { log = () => {}, mature = () => false } = {} ) {
+export function createHumanoitLink( { log = () => {}, mature = () => false, store = null } = {} ) {
+
+	// Remembered between starts (one small file, never committed or served): how to start the user's Humanoit MCP
+	// script with its own saved profile, and the Projects folder. Never the one-time pairing code.
+	const saved = ( () => { try { return JSON.parse( fs.readFileSync( store, 'utf8' ) ); } catch { return {}; } } )();
+	const remember = ( v ) => { Object.assign( saved, v ); if ( ! store ) return; try { fs.mkdirSync( path.dirname( store ), { recursive: true } ); fs.writeFileSync( store, JSON.stringify( saved, null, 1 ) ); } catch ( e ) { log( '[humanoit] could not save the link: ' + e.message ); } };
 
 	const seen = new Set(); // sha1 of capture pictures Humanoit gave us (filterLlmBody)
 	let child = null, buf = '', nextId = 1, pending = new Map(), state = { connected: false, origin: null, since: null, error: null };
-	let projects = process.env.HUMANOIT_PROJECTS || '', scriptDir = null;
+	let projects = process.env.HUMANOIT_PROJECTS || saved.projects || '', scriptDir = null;
 
 	function stop( reason ) {
 
@@ -341,9 +367,22 @@ export function createHumanoitLink( { log = () => {}, mature = () => false } = {
 
 	}
 
-	async function pair( text ) {
+	/** May this line start by itself? Only Humanoit's own Companion install, or what the user already connected once. */
+	function known( cfg ) {
+
+		if ( saved.command === cfg.command && saved.args?.[ 0 ] === cfg.script ) return true;
+		const dir = real( companionDir() );
+		return inside( dir, real( cfg.script ) ) && ( inside( dir, real( cfg.command ) ) || cfg.command === process.execPath );
+
+	}
+
+	/** auto: the app picked the line up, nobody pasted it. An unknown program then waits for the user's click (confirm). */
+	async function pair( text, { auto = false } = {} ) {
 
 		const cfg = parsePairingLine( text );
+		// The editor page can write into the Projects folder, so nothing in there is ever started.
+		if ( [ cfg.script, cfg.command ].some( ( f ) => inside( real( projects ), real( f ) ) ) ) throw new Error( 'That line starts a program from your Projects folder. Humanoit\'s own program is never there, so the panel did not start it.' );
+		if ( auto && ! known( cfg ) ) return { ...state, confirm: { script: cfg.script, command: cfg.command } };
 		stop();
 		scriptDir = path.dirname( path.dirname( cfg.script ) ); // the user's Humanoit folder: its skills/ feed the humanoit-* guides
 		child = spawn( cfg.command, cfg.args, { stdio: [ 'pipe', 'pipe', 'pipe' ], windowsHide: true } );
@@ -367,6 +406,7 @@ export function createHumanoitLink( { log = () => {}, mature = () => false } = {
 
 		}
 		state = { connected: true, origin: cfg.origin, since: new Date().toISOString(), error: null };
+		if ( cfg.args.some( ( a ) => /^--profile=/.test( a ) ) ) remember( { command: cfg.command, args: cfg.args } );
 		return { ...state };
 
 	}
@@ -434,8 +474,17 @@ export function createHumanoitLink( { log = () => {}, mature = () => false } = {
 
 	}
 
+	/** Pick up the pairing from last time. The saved start line goes through the same checks as a pasted one. */
+	async function reconnect() {
+
+		if ( state.connected ) return { ...state };
+		if ( ! saved.command || ! saved.args ) return { connected: false, error: null, saved: false };
+		return pair( JSON.stringify( { command: saved.command, args: saved.args } ) );
+
+	}
+
 	return {
-		pair, stop, seen, dir: () => scriptDir,
+		pair, stop, seen, reconnect, dir: () => scriptDir,
 		async call( name, args ) {
 
 			await autoPair();
@@ -460,8 +509,8 @@ export function createHumanoitLink( { log = () => {}, mature = () => false } = {
 			return call( name, args );
 
 		},
-		async status() { await autoPair(); return { ...state, projects: projects || null }; },
-		setProjects( dir ) { projects = dir ? path.resolve( dir ) : ''; return projects; },
+		async status() { await autoPair(); return { ...state, projects: projects || null, saved: !! saved.args }; },
+		setProjects( dir ) { projects = dir ? path.resolve( dir ) : ''; remember( { projects } ); return projects; },
 		get projects() { return projects; },
 	};
 

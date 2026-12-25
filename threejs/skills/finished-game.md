@@ -13,6 +13,9 @@ Save it as the script `look`:
 ```js
 await game.look( 'golden' );
 ```
+**Realistic models or a realistic game?** `await game.look( 'real', { hour: 17, genre: 'adventure', lamps: 'streetlight' } )`: a computed sky, day and night,
+and weather that changes by itself. Read guide `day-night-weather`. The looks below are for stylised games.
+
 Looks: `noon`, `golden` (low warm sun), `dusk`, `night` (stars), `snow`, `storm`, `forest`, `neon`. Each sets sun, shadows that
 follow the player, sky, fog, exposure, glow and colour together, and turns your own sun and ambient lights off.
 Change a number only after a `look`: `game.look( 'snow', { exposure: 0.8, bloom: 0.4, fog: [ 30, 150 ], sun_height: 12 } )`.
@@ -29,9 +32,9 @@ const home = hero.userData.home ??= hero.position.toArray();   // where every ne
 let got = 0, left = 60;
 
 game.shell( {
-	title: 'Coin Rush', tagline: 'Five coins. One minute.', color: '#ffd23f', font: 'rounded',   // rounded, serif, clean, bold
+	title: 'Coin Rush', tagline: 'Five coins. One minute.', color: '#ffd23f', font: 'rounded',   // rounded, serif, clean, bold, pacifico (handwriting)
 	how: [ 'Move: left stick or WASD. Look: right stick or mouse.', 'Jump: A or Space. Pause: Menu or Esc.' ],
-	levels: [ 'Easy', 'Normal', 'Hard' ], first: 1,
+	levels: [ 'Easy', 'Normal', 'Hard' ], first: 1,   // other choices: levels: [ 'Continue', 'New game' ], ask: 'Where to?' (heading, else 'How hard?')
 	start( level ) {              // Play, Restart and Try again all call this: put EVERYTHING back
 		got = 0; left = { Easy: 90, Normal: 60, Hard: 40 }[ level ];
 		hero.position.fromArray( home ); for ( const c of coins ) c.visible = true;

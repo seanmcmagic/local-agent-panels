@@ -14,19 +14,20 @@ function shortStage( t ) {
 export function parsePlan( note ) {
 
 	const lines = String( note || '' ).split( /\r?\n/ );
-	let goal = '';
+	let goal = '', finish = ''; // finish: how the user can tell that it is done
 	const stages = [];
 	for ( const l of lines ) {
 
 		const s = l.match( /^\s*(?:[-*+]|\d+[.)])?\s*\[( |x|X)\]\s*(?:\d+[.)]\s*)?(.+?)\s*$/ );
-		if ( s ) { const full = s[ 2 ].replace( /\*\*/g, '' ); stages.push( { text: shortStage( full ), full, done: s[ 1 ] !== ' ' } ); continue; }
+		if ( s ) { const full = s[ 2 ].replace( /\*\*/g, '' ); stages.push( { text: shortStage( full.replace( /^\d+[.)]\s*/, '' ) ), full, done: s[ 1 ] !== ' ' } ); continue; }
 		const g = l.match( /^\s*#*\s*\**goal\**\s*[:\-]\s*\**\s*(.+?)\s*\**\s*$/i );
 		if ( g && ! goal ) goal = g[ 1 ];
+		const f = l.match( /^\s*[-*#\s]*\**finished when\**\s*:\s*\**\s*(.+?)\s*\**\s*$/i ); if ( f ) finish = f[ 1 ];
 
 	}
 	if ( ! goal ) goal = ( lines.find( ( l ) => /^\s*#+\s*\S/.test( l ) ) || '' ).replace( /^\s*#+\s*/, '' ).trim();
 	const open = stages.findIndex( ( s ) => ! s.done );
-	return { goal, stages, current: open < 0 ? stages.length : open, done: stages.filter( ( s ) => s.done ).length };
+	return { goal, finish, stages, current: open < 0 ? stages.length : open, done: stages.filter( ( s ) => s.done ).length };
 
 }
 

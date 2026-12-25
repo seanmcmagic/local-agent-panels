@@ -6,6 +6,8 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isRuntimeObject } from './addons.js';
+import { wholeTurn } from './placement.js';
+import { emptyPlace, fillPlace } from './place.js';
 
 // Opt-in WebGPU spike: open the panel with ?renderer=webgpu. WebGL is the default and is not touched by it.
 // The Settings switch (saved) or ?renderer=webgpu turns it on; ?renderer=webgl always turns it off.
@@ -85,6 +87,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 		gameTime += dt;
 		const now = gameTime;
 		for ( const m of mixers ) m.update( dt );
+		if ( ! game.frozen ) api.people?.tick( dt ); // after the clips of this frame (js/people.js)
 		if ( game.playing && ! game.frozen && game.phys ) try { game.phys.step( dt ); } catch ( e ) { console.error( 'physics step failed: ' + ( e.message || e ) ); }
 		if ( game.playing && ! game.frozen ) try { game.padTick?.(); } catch ( e ) { console.error( 'gamepad: ' + ( e.message || e ) ); } // the pad drives the game's menus
 		if ( ! game.frozen ) for ( const h of hooks ) {
@@ -139,9 +142,9 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 	// Where every object stood when Play started. Stop puts them back, and an export always uses these places: a test run
 	// must not change the game (a hero that a playtest walked off the map stayed there, and shipped that way).
-	const pose = ( o ) => [ o.position.clone(), o.quaternion.clone(), o.scale.clone(), o.visible ];
+	const pose = ( o ) => [ o.position.clone(), o.rotation.clone(), o.scale.clone(), o.visible ];
 	const poses = () => { const m = new Map(); for ( const r of scene.children ) if ( ! r.userData.helper && ! isRuntimeObject( r ) ) r.traverse( ( o ) => m.set( o, pose( o ) ) ); return m; };
-	const setPoses = ( m ) => { for ( const [ o, [ p, q, s, v ] ] of m || [] ) { o.position.copy( p ); o.quaternion.copy( q ); o.scale.copy( s ); o.visible = v; if ( o.matrixAutoUpdate ) o.updateMatrix(); } };
+	const setPoses = ( m ) => { for ( const [ o, [ p, q, s, v ] ] of m || [] ) { o.position.copy( p ); o.rotation.copy( q ); o.scale.copy( s ); o.visible = v; if ( o.matrixAutoUpdate ) o.updateMatrix(); } };
 	let startPoses = null;
 	/** An edit made with a tool while the game runs is meant to stay. */
 	function keepPose( o, a ) { if ( startPoses?.has( o ) ) { if ( a.position || a.rotation || a.scale != null || a.on_ground || a.parent ) startPoses.set( o, pose( o ) ); if ( a.visible != null ) startPoses.get( o )[ 3 ] = o.visible; } }
@@ -151,7 +154,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 	function play( on ) {
 
 		if ( game.playing === on ) return;
-		if ( on ) { finishPops(); startPoses = poses(); }
+		if ( on ) { finishPops(); scene.traverse( wholeTurn ); startPoses = poses(); }
 		game.playing = on;
 		controls.enabled = ! on;
 		game.phys?.play( on );
@@ -161,7 +164,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 		}
 
-		if ( ! on ) { setPoses( startPoses ); startPoses = null; game.keys.clear(); game.frozen = false; document.querySelectorAll( '.pad-sel' ).forEach( ( e ) => e.classList.remove( 'pad-sel' ) ); }
+		if ( ! on ) { setPoses( startPoses ); startPoses = null; api.people?.stop(); api.stopActors?.(); game.keys.clear(); game.frozen = false; document.querySelectorAll( '.pad-sel' ).forEach( ( e ) => e.classList.remove( 'pad-sel' ) ); }
 
 	}
 
@@ -175,6 +178,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 		game.composer = null;
 		game.phys?.reset();
 		game.resetStarter?.(); // game.look and game.shell (js/starter.js)
+		api.people?.clear();
 
 	}
 
@@ -362,6 +366,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 		camera.near = Math.max( dist / 1000, 0.01 );
 		camera.far = Math.max( dist * 100, 500 );
 		for ( const o of objects ) if ( lastBackdrops.includes( o.name || o.type ) ) camera.far = Math.max( camera.far, new THREE.Box3().setFromObject( o ).getSize( new THREE.Vector3() ).length() * 2 );
+		if ( scene.children.some( ( o ) => o.userData.map ) ) { camera.near = 0.1; camera.far = 14000; } // a real place with hills to the horizon has a range of its own
 		camera.updateProjectionMatrix();
 		if ( smooth ) {
 
@@ -492,10 +497,11 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 		}
 
 		mixers.clear();
+		api.actors?.clear(); api.cast?.clear();
 		hooks.clear();
 		document.getElementById( 'gameUI' )?.replaceChildren();
 		play( false );
-		game.scripts = new Map();
+		game.scripts = new Map(); game.drafts = null;
 		game.playFns.clear(); game.stopFns.clear();
 		pops.length = 0;
 		scene.background = new THREE.Color( 0x202024 );
@@ -512,16 +518,21 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 	function snapshot() {
 
 		finishPops();
-		return { json: toJSON(), envIntensity: scene.environmentIntensity, scripts: [ ...game.scripts ] };
+		// MetaHumans are kept as they are, not copied: one is tens of MB as text, and a copy is made before every message.
+		const kept = scene.children.filter( ( o ) => { let m = false; o.traverse( ( c ) => { if ( c.userData.metahuman ) m = true; } ); return m; } );
+		const people = kept.map( ( o ) => ( { o, name: o.name, visible: o.visible, position: o.position.clone(), quaternion: o.quaternion.clone(), scale: o.scale.clone(), look: api.personState?.( o ) } ) );
+		for ( const o of kept ) scene.remove( o );
+		try { return { json: toJSON(), people, envIntensity: scene.environmentIntensity, scripts: [ ...game.scripts ] }; } finally { for ( const o of kept ) scene.add( o ); }
 
 	}
 
 	async function restore( snap ) {
 
 		clear();
-		game.scripts = new Map( snap.scripts || [] ); // the caller re-runs them (tools.runScripts)
-		const loaded = await new THREE.ObjectLoader().parseAsync( snap.json );
+		game.drafts = null; game.scripts = new Map( snap.scripts || [] ); // the caller re-runs them (tools.runScripts)
+		const loaded = await new THREE.ObjectLoader().parseAsync( snap.json ); fillPlace( THREE, loaded ); loaded.traverse( wholeTurn );
 		for ( const c of [ ...loaded.children ] ) scene.add( c );
+		for ( const { o, name, visible, position, quaternion, scale, look } of snap.people || [] ) { Object.assign( o, { name, visible } ); o.position.copy( position ); o.quaternion.copy( quaternion ); wholeTurn( o ); o.scale.copy( scale ); scene.add( o ); await api.setPersonState?.( o, look ); }
 		scene.background = loaded.background || new THREE.Color( 0x202024 );
 		scene.fog = loaded.fog || null;
 		scene.environmentIntensity = snap.envIntensity ?? 0.6;
@@ -535,6 +546,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 		// serialize) stay out; the game scripts that made them build them again.
 		const helpers = scene.children.filter( ( o ) => o.userData.helper || isRuntimeObject( o ) );
 		for ( const h of helpers ) scene.remove( h );
+		const putBack = emptyPlace( scene ); // a real place is saved as map data and built again
 		const env = scene.environment, bg = scene.background;
 		scene.environment = null; // a PMREM render target does not serialize
 		if ( bg && bg.isRenderTargetTexture ) scene.background = null; // a render-target background (from a Sky) neither
@@ -573,6 +585,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 		} finally {
 
+			putBack();
 			for ( const [ o, d ] of datas ) o.userData = d;
 			for ( const [ o, g ] of swapped ) { o.geometry.dispose(); o.geometry = g; }
 			scene.environment = env;
@@ -583,6 +596,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 	}
 
-	return { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, subjectView, capture, captureViews, clear, toJSON, contentRoots, onFrame, added, finishPops, snapshot, restore, game, play, atStart, keepPose, resetCallbacks };
+	const api = { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, subjectView, capture, captureViews, clear, toJSON, contentRoots, onFrame, added, finishPops, snapshot, restore, game, play, atStart, keepPose, resetCallbacks };
+	return api;
 
 }

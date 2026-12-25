@@ -29,7 +29,7 @@ their height, when the player's own body covers more than 12% of the view, or wh
 Save it as the `camera` script (`run_js` with `script: "camera"`). It uses the object named `player` (or makes one).
 <!-- rig: first-person.js -->
 ```js
-// First-person rig (three.js r188): camera at the player's eyes, mouse look (pointer lock), WASD / left stick,
+// First-person rig (three.js r187): camera at the player's eyes, mouse look (pointer lock), WASD / left stick,
 // jump, a centred crosshair, gamepad. Save as a game script: run_js with script: "camera".
 const CAM = {
 	eye: 1.6,            // eye height above the player's feet (m)

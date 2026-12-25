@@ -1,0 +1,11 @@
+{
+ "name": "Rusted Chrome",
+ "describe": "chrome metal with patches of rust",
+ "pack": "Abandoned Diner",
+ "licence": "CC0",
+ "metal": true,
+ "tiles": true,
+ "size": 1024,
+ "metres": 1,
+ "made_with": "MOSS-Image and Comfy Tatami, on a home PC; roughness and metal adjusted by script"
+}

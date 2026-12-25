@@ -98,6 +98,20 @@ export function retarget( character, source, clip, { inPlace = true } = {} ) {
 		character.updateMatrixWorld( true );
 
 	}
-	return { update, duration: clip.duration, mapped: order.length, unmapped: Object.keys( cb ).filter( ( n ) => ! sb[ n ] ) };
+	return { update, order: order.map( ( n ) => cb[ n ] ), hips: cb.Hips, duration: clip.duration, mapped: order.length, unmapped: Object.keys( cb ).filter( ( n ) => ! sb[ n ] ) };
+
+}
+
+/** The fitted walk as an ordinary clip for this character: it blends with other clips, stays when scripts are saved and goes into exported games. */
+export function bakeWalk( rt, name = 'walk', fps = 30 ) {
+
+	const n = Math.max( 2, Math.ceil( rt.duration * fps ) + 1 ), times = new Float32Array( n ), q = rt.order.map( () => new Float32Array( n * 4 ) ), p = new Float32Array( n * 3 );
+	for ( let f = 0; f < n; f ++ ) {
+
+		times[ f ] = f / ( n - 1 ) * rt.duration; rt.update( Math.min( times[ f ], rt.duration - 1e-4 ) ); // (the very end would wrap to the start)
+		rt.order.forEach( ( b, i ) => b.quaternion.toArray( q[ i ], f * 4 ) ); rt.hips.position.toArray( p, f * 3 );
+
+	}
+	return new THREE.AnimationClip( name, rt.duration, [ ...rt.order.map( ( b, i ) => new THREE.QuaternionKeyframeTrack( b.name + '.quaternion', times, q[ i ] ) ), new THREE.VectorKeyframeTrack( rt.hips.name + '.position', times, p ) ] );
 
 }

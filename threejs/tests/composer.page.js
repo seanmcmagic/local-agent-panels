@@ -19,7 +19,7 @@ export async function testComposerRow( widths = [ 330, 440, 600, 850 ] ) {
 			await sleep( 60 );
 			const box = row.getBoundingClientRect(), comp = document.querySelector( '.composer' ).getBoundingClientRect();
 			const r = { row_overflow: row.scrollWidth - row.clientWidth, clipped: [] };
-			for ( const id of [ 'attachBtn', 'qaScene', 'qaLook', 'qaUndo', 'send' ] ) { const b = $( id ).getBoundingClientRect(); if ( b.width < 20 || b.right > Math.min( box.right, comp.right ) + 0.5 || b.left < box.left ) r.clipped.push( id ); }
+			for ( const id of [ ...( w > 400 ? [ 'planBtn' ] : [] ), 'attachBtn', 'qaScene', 'qaLook', 'qaUndo', 'send' ] ) { const b = $( id ).getBoundingClientRect(); if ( b.width < 20 || b.right > Math.min( box.right, comp.right ) + 0.5 || b.left < box.left ) r.clipped.push( id ); }
 			r.model_chip_w = Math.round( $( 'modelChip' ).getBoundingClientRect().width ); r.mode_chip_w = Math.round( $( 'modeChip' ).getBoundingClientRect().width );
 			out[ `${ mode } @ ${ w }` ] = r;
 			if ( r.clipped.length || r.row_overflow > 1 ) bad.push( `${ mode } @ ${ w }px: clipped ${ r.clipped.join( ',' ) || '-' }, overflow ${ r.row_overflow }` );

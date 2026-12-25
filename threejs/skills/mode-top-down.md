@@ -28,7 +28,7 @@ larger than 30% of the frame.
 Save it as the `camera` script. The hero is the object named `player`.
 <!-- rig: top-down.js -->
 ```js
-// Top-down rig (three.js r188): camera high above, looking almost straight down, following the hero with a dead
+// Top-down rig (three.js r187): camera high above, looking almost straight down, following the hero with a dead
 // zone. WASD / left stick moves in screen directions (W = up the screen); the mouse or the right stick aims
 // (twin-stick). Save as a game script: run_js with script: "camera".
 const CAM = {

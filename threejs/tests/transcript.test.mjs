@@ -38,4 +38,14 @@ assert.ok( fs.existsSync( path.join( out.dir, 'transcript.json' ) ) && fs.exists
 assert.throws( () => writeTranscript( parent, '', t ) );
 assert.match( runId( run.started, run.request ), /^2026-12-21T00-01-12-build-a-dock/ );
 fs.rmSync( parent, { recursive: true, force: true } );
+// Code comes back as it was written ("//" after a line break once turned into "<path>"), a path in a tool's answer does not stop the
+// save, and a path, a key or a name stays out wherever it hides.
+{
+	const file = 'C:\\' + 'Users\\some.body\\Desktop\\brief.txt', code = '// Stage 1\n// Create the ground\nconst CAM = {\n\teye: 1.6,\n\tb: 2\n};\nreturn;\nlet a;';
+	const c = buildTranscript( { run: { request: 'notes in ' + file, rounds: [ { content: 'see ' + file, tools: [ { name: 'run_js', args: JSON.stringify( { code } ), result: JSON.stringify( { ok: true, file, share: '\\\\nas01\\films\\x.mp4', api_key: 'abcdefgh123456' } ) },
+		{ name: 'x', args: '{broken ' + file, result: 'plain ' + file + ' sk-ant-abcdefghijklmnopqrstuv' }, { name: 'y', args: { path: file, who: 'some.body' }, result: 'ok', findings: { scale: [ 'in ' + file ] } } ] } ] } }, { words: [ 'some.body' ] } );
+	assert.equal( JSON.parse( c.rounds[ 0 ].tools[ 0 ].args ).code, code, 'the code in a saved chat is not what the model wrote' );
+	assert.ok( ! /some\.?body|Desktop|nas01|films|sk-ant|abcdefgh123456/i.test( JSON.stringify( c ) ), 'private text left: ' + JSON.stringify( c ) );
+}
+
 console.log( 'transcript: 16 checks passed' );

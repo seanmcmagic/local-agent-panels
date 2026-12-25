@@ -6,8 +6,11 @@
 
 import { PAD_SRC, INPUT_SRC } from './gamepad.js';
 import { vfxUsed, vfxPath } from './vfx.js';
+import { wholeTurn } from './placement.js';
+import { castData, atRest, castWords } from './cast.js';
 import { rewriteImports, addonSpecs, relativeImports, joinPath, RAPIER_URL } from './addons.js';
 
+const REAL_LOOK = /\bgame\s*\.\s*look\s*\([^)]*?['"`]real['"`]/, REAL_FILES = [ 'real-look.js', 'real-light.js', 'real-sky.js', 'real-weather.js' ]; // game.look( 'real' )
 const LOOK_ADDONS = [ 'EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass', 'ShaderPass' ].map( ( n ) => `postprocessing/${ n }.js` ); // game.look (js/starter.js) loads these
 const BASE_ADDONS = [ 'controls/OrbitControls.js', 'environments/RoomEnvironment.js' ];
 
@@ -58,10 +61,10 @@ export async function collectAddons( scripts ) {
 
 // Numbers of meshes and HDR skies as base64 instead of decimal text: a third of the size or less, and exactly the same values.
 const PACK_FROM = 2000; // shorter lists stay readable
-function pack( list, type ) {
+function pack( list, type, from = PACK_FROM ) {
 
 	const T = globalThis[ type ];
-	if ( ! Array.isArray( list ) || list.length < PACK_FROM || ! /^(Uint8|Uint8Clamped|Int8|Uint16|Int16|Uint32|Int32|Float32)Array$/.test( type || '' ) || ! T ) return list;
+	if ( ! Array.isArray( list ) || list.length < from || ! /^(Uint8|Uint8Clamped|Int8|Uint16|Int16|Uint32|Int32|Float32)Array$/.test( type || '' ) || ! T ) return list;
 	const b = new Uint8Array( T.from( list ).buffer ), out = [];
 	for ( let i = 0; i < b.length; i += 24576 ) out.push( btoa( String.fromCharCode( ...b.subarray( i, i + 24576 ) ) ) ); // (24576 divides by 3: the pieces join without padding)
 	return { b64: out.join( '' ), type };
@@ -76,13 +79,118 @@ const lists = ( json, f ) => {
 };
 const unpack = ( v ) => { if ( ! v?.b64 ) return v; const s = atob( v.b64 ), b = new Uint8Array( s.length ); for ( let i = 0; i < s.length; i ++ ) b[ i ] = s.charCodeAt( i ); return new globalThis[ v.type ]( b.buffer ); };
 
+// three.js writes every picture as PNG: for skin, cloth and photos 5 to 10 times the size of WebP. Big ones become WebP, small ones
+// stay exact, and so does any that would not get much smaller. Normal maps hold directions, not colours: WebP would smear them
+// (it stores colour at half size; up to 3.6 degrees off on real skin), so they are kept exactly (quality 1 is lossless).
+const PICTURE_FROM = 200000, NORMALS = [ 'normalMap', 'clearcoatNormalMap', 'bumpMap', 'displacementMap' ];
+export async function shrinkPictures( json ) {
+
+	const imageOf = new Map( ( json.textures || [] ).map( ( t ) => [ t.uuid, t.image ] ) ), exact = new Set(), jobs = [];
+	for ( const m of json.materials || [] ) for ( const k of NORMALS ) if ( m[ k ] ) exact.add( imageOf.get( m[ k ] ) );
+	const big = ( u ) => typeof u === 'string' && u.length > PICTURE_FROM && u.startsWith( 'data:image/png' );
+	for ( const i of json.images || [] ) {
+
+		const q = exact.has( i.uuid ) ? 1 : 0.9;
+		if ( big( i.url ) ) jobs.push( { q, url: i.url, put: ( u ) => { i.url = u; } } );
+		else if ( Array.isArray( i.url ) ) i.url.forEach( ( u, n ) => { if ( big( u ) ) jobs.push( { q, url: u, put: ( x ) => { i.url[ n ] = x; } } ); } );
+
+	}
+	const one = async ( j ) => {
+
+		const bmp = await createImageBitmap( await ( await fetch( j.url ) ).blob(), { colorSpaceConversion: 'none' } );
+		const c = document.createElement( 'canvas' ); c.width = bmp.width; c.height = bmp.height; c.getContext( '2d' ).drawImage( bmp, 0, 0 ); bmp.close();
+		const b = await new Promise( ( ok ) => c.toBlob( ok, 'image/webp', j.q ) ); c.width = c.height = 0;
+		if ( b?.type !== 'image/webp' || b.size * 4 / 3 > j.url.length * 0.9 ) return;
+		j.put( await new Promise( ( ok, no ) => { const r = new FileReader(); r.onload = () => ok( r.result ); r.onerror = () => no( r.error ); r.readAsDataURL( b ); } ) );
+
+	};
+	// Four at a time. A picture that cannot be read stays as it was.
+	await Promise.all( Array.from( { length: 4 }, async () => { for ( let j; ( j = jobs.shift() ); ) await one( j ).catch( () => {} ); } ) );
+	return json;
+
+}
+
+/** What the characters do in the exported game, for the tool's answer. */
+export function exportedCast( vp ) {
+
+	const does = castWords( vp ), bad = vp.castProblems?.length ? { check_characters: vp.castProblems } : {}; if ( ! does.length ) return bad;
+	return { ...bad, characters_do: does, characters_note: 'They do this from the start of the game, in this order.' + ( does.some( ( d ) => / says "/.test( d ) ) ? ' Browsers allow sound only after a click or key press, so the talking begins with the first one.' : '' ) };
+
+}
+
+// A recorded line: its sound file and the face curves, both inside the game file.
+async function soundOf( line ) {
+
+	const r = await fetch( '/api/assets/resolve', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( { id: 'voice:' + line } ) } ).then( ( x ) => x.json() );
+	if ( ! r.ok ) throw new Error( `The recorded line "${ line }" cannot be read any more: ${ r.error || 'not found' }.` );
+	const f = await fetch( r.url ); if ( ! f.ok ) throw new Error( `The sound of the line "${ line }" cannot be read: ${ f.status }.` );
+	return { b64: pack( Array.from( new Uint8Array( await f.arrayBuffer() ) ), 'Uint8Array', 0 ).b64, face: r.face };
+
+}
+
+/** Who made what is in this game: one line per work or library, and the licence texts that must travel with it. */
+export function creditsOf( vp ) {
+
+	const lines = new Set( vp.credits || [] );
+	vp.scene.traverse( ( o ) => { if ( typeof o.userData?.credit === 'string' ) lines.add( o.userData.credit ); } );
+	return { lines: [ ...lines ], notices: [ ...( vp.notices || [] ) ] };
+
+}
+
+// In the game: a small "Credits" at the bottom left, out of the way while somebody plays. Runs as source text.
+function creditsButton( data, playing ) {
+
+	const el = ( tag, css, text ) => { const e = document.createElement( tag ); e.style.cssText = css; if ( text ) e.textContent = text; return e; };
+	const open = el( 'button', 'position:fixed;left:10px;bottom:8px;z-index:9998;border:0;background:rgba(0,0,0,.35);color:#fff;opacity:.75;font:12px system-ui,sans-serif;padding:4px 8px;border-radius:6px;cursor:pointer', data.lines.some( ( l ) => /OpenStreetMap/.test( l ) ) ? 'Credits · Map © OpenStreetMap' : 'Credits' ); open.id = 'creditsBtn';
+	const box = el( 'div', 'position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.86);color:#eee;font:14px/1.5 system-ui,sans-serif;padding:32px;overflow:auto;display:none' ); box.id = 'creditsBox';
+	const inner = el( 'div', 'max-width:760px;margin:0 auto' ), close = el( 'button', 'float:right;font:14px system-ui,sans-serif;padding:6px 12px;border-radius:6px;border:1px solid #888;background:none;color:#fff;cursor:pointer', 'Close' );
+	inner.append( close, el( 'h2', 'font-size:20px;margin:0 0 12px', 'Credits' ) );
+	for ( const l of data.lines ) { const p = el( 'p', 'margin:0 0 10px;overflow-wrap:anywhere' ); for ( const part of l.split( /(https:\/\/[^\s()]+)/ ) ) if ( part.startsWith( 'https://' ) ) { const a = el( 'a', 'color:#9cf', part ); a.href = part; a.target = '_blank'; a.rel = 'noopener'; p.append( a ); } else p.append( part ); inner.append( p ); }
+	for ( const n of data.notices ) inner.append( el( 'p', 'margin:14px 0 0;color:#aaa;font-size:12px', n ) );
+	box.append( inner ); document.body.append( open, box );
+	const show = ( on ) => { box.style.display = on ? 'block' : 'none'; };
+	open.onclick = ( e ) => { e.stopPropagation(); show( true ); }; close.onclick = ( e ) => { e.stopPropagation(); show( false ); };
+	for ( const t of [ 'pointerdown', 'mousedown', 'click', 'wheel' ] ) for ( const e of [ open, box ] ) e.addEventListener( t, ( x ) => x.stopPropagation() );
+	addEventListener( 'keydown', ( e ) => { if ( e.key === 'Escape' ) show( false ); } );
+	const born = performance.now(); setInterval( () => { open.style.display = document.pointerLockElement || ( playing() && performance.now() - born > 12000 ) ? 'none' : ''; }, 400 );
+
+}
+
+// In the game: the recorded sounds (ambience, and what the scripts start). Runs as source text.
+function playRecorded( list, THREE, scene, camera, sfx ) {
+
+	const L = new THREE.AudioListener(), byId = new Map( list.map( ( s ) => [ s.id, s ] ) ); camera.add( L ); let awake = L.context.state === 'running'; const later = [];
+	const bytes = ( t ) => { const s = atob( t ), b = new Uint8Array( s.length ); for ( let i = 0; i < s.length; i ++ ) b[ i ] = s.charCodeAt( i ); return b.buffer; };
+	const play = ( id, { loop, volume } = {} ) => {
+
+		const s = byId.get( id ); if ( ! s ) { console.warn( 'this sound is not in the game file: ' + id ); return null; }
+		if ( loop != null && ! s.start ) s.loop = loop; if ( volume != null ) s.volume = volume;
+		if ( ! awake ) { if ( ! later.includes( id ) ) later.push( id ); return null; }
+		s.ready ??= L.context.decodeAudioData( bytes( s.b64 ) ).then( ( buf ) => { const o = s.at && scene.getObjectByName( s.at ), a = s.audio = o ? new THREE.PositionalAudio( L ) : new THREE.Audio( L ); s.b64 = ''; a.setBuffer( buf ); if ( o ) { a.setRefDistance( 4 ); o.add( a ); } } );
+		s.ready.then( () => { const a = s.audio; a.setVolume( Math.max( 0, Math.min( 1, s.volume ) ) ); if ( a.isPlaying ) { if ( s.loop ) return; a.stop(); } a.setLoop( s.loop ); a.play(); } ).catch( ( e ) => console.error( 'sound ' + id + ': ' + e.message ) ); return null;
+
+	};
+	for ( const s of list ) if ( s.start ) play( s.id );
+	const wake = () => { if ( awake ) return; L.context.resume().then( () => { awake = true; for ( const id of later.splice( 0 ) ) play( id ); } ).catch( () => {} ); };
+	for ( const e of [ 'pointerdown', 'keydown', 'touchend' ] ) addEventListener( e, wake, true );
+	setInterval( () => { for ( const s of list ) if ( s.start && s.audio ) s.audio.setVolume( Math.max( 0, Math.min( 1, s.volume * ( sfx()?.volume ?? 1 ) ) ) ); }, 500 );
+	return Object.assign( play, { list, awake: () => awake } );
+
+}
+
 export async function buildStandaloneHTML( vp, { title = 'three.js game' } = {} ) {
 
 	vp.finishPops();
 	const core = await text( 'vendor/three/three.core.js' );
 	const mod = await text( 'vendor/three/three.module.js' );
-	const scene = lists( vp.atStart( () => vp.toJSON() ), pack );
-	const sceneText = JSON.stringify( scene ), mb = Math.round( sceneText.length / 1e6 );
+	const needs = await vp.prepareCast?.() || null; vp.castProblems = needs?.problems; // clips and lines the scripts start
+	const castSoon = castData( vp, { pack, sound: soundOf, needs } ); castSoon.catch( () => {} ); // who does what; read in the same moment as the scene
+	const scene = lists( vp.atStart( () => atRest( vp, () => vp.toJSON() ) ), pack );
+	for ( const g of scene.geometries || [] ) if ( g.userData?.allTris || g.data?.userData?.allTris ) { delete g.userData; delete g.data?.userData; } // notes for dressing a MetaHuman: only the panel does that
+	await shrinkPictures( scene );
+	const recorded = await vp.soundtrack?.() || [], soundText = recorded.length ? JSON.stringify( recorded ) : '';
+	const cast = await castSoon, castText = cast ? JSON.stringify( cast ) : '';
+	const sceneText = JSON.stringify( scene ), mb = Math.round( ( sceneText.length + castText.length + soundText.length ) / 1e6 );
 	if ( mb > 280 ) throw new Error( `This scene is ${ mb } MB, too big for a game file (limit 280 MB). Use fewer or lighter models: downloaded trees and scans are the usual cause.` );
 	const cam = { position: vp.camera.position.toArray(), target: vp.controls.target.toArray(), fov: vp.camera.fov };
 	// Import lines become game.addon() calls here, so the export runs exactly what ran in the panel.
@@ -90,16 +198,24 @@ export async function buildStandaloneHTML( vp, { title = 'three.js game' } = {} 
 	const need = await collectAddons( scripts );
 	if ( need.missing.length ) throw new Error( `export: add-on files not found: ${ need.missing.join( ', ' ) }` );
 	const helpers = [ await text( 'js/addons.js' ), need.physics ? await text( 'js/physics.js' ) : '', await text( 'js/placement.js' ), await text( 'js/kit.js' ), await text( 'js/deck.js' ), await text( 'vendor/zzfx/ZzFX.js' ), await text( 'js/starter.js' ) ];
+	if ( cast ) for ( const f of [ 'cast.js', 'metahuman.js', 'metahuman-tuck.js', ...( cast.roles.length ? [ 'people.js', 'walkable.js' ] : [] ) ] ) need.files.set( 'panel/' + f, await text( 'js/' + f ) );
+	if ( scripts.some( ( s ) => REAL_LOOK.test( s.code ) ) ) for ( const f of REAL_FILES ) need.files.set( 'panel/' + f, await text( 'js/' + f ) );
+	for ( const [ word, f ] of [ [ /\bgame\s*\.\s*ocean\b/, 'sea.js' ], [ /\bgame\s*\.\s*breakApart\b/, 'breaking.js' ], [ /\bgame\s*\.\s*(traffic|rides)\b/, 'traffic.js' ], [ /\bgame\s*\.\s*(traffic|rides)\b/, 'rides.js' ], [ /\bgame\s*\.\s*(traffic|rides)\b/, 'metro.js' ], [ /\bgame\s*\.\s*traffic\b/, 'traffic-sim.js' ] ] ) if ( scripts.some( ( s ) => word.test( s.code ) ) ) need.files.set( 'panel/' + f, await text( 'js/' + f ) );
+	if ( vp.scene.children.some( ( o ) => o.userData.map ) ) for ( const f of [ 'place.js', 'traffic-sim.js', 'horizon.js', 'street-detail.js' ] ) need.files.set( 'panel/' + f, await text( 'js/' + f ) ); // a real place travels as map data
 	const vfx = [ ...need.files.keys() ].some( ( p ) => p.startsWith( 'vfx00/' ) ) ? await text( 'js/vfx.js' ) : '';
 	const rapier = need.rapier ? await text( 'vendor/rapier/rapier.js' ) : '';
 	const fonts = await Promise.all( [ ...need.fonts ].map( async ( f ) => [ f, await text( `vendor/three/fonts/${ f }.typeface.json` ) ] ) );
+	const scriptFont = scripts.some( ( s ) => /\bgame\s*\.\s*shell\s*\(/.test( s.code ) ) && ( vp.scene.children.some( ( o ) => o.userData.place ) || scripts.some( ( s ) => /pacifico/i.test( s.code ) ) ); // the menu font travels with the game
+	const pacifico = scriptFont ? await fetch( 'vendor/fonts/pacifico.woff2' ).then( ( r ) => { if ( ! r.ok ) throw new Error( 'the menu font is missing' ); return r.arrayBuffer(); } ).then( ( b ) => btoa( Array.from( new Uint8Array( b ), ( x ) => String.fromCharCode( x ) ).join( '' ) ) ) : '';
 	const env = vp.scene.environmentIntensity;
+	const credits = creditsOf( vp ), credited = credits.lines.length > 0;
 	const safeTitle = String( title ).replace( /[<>&"]/g, '' );
 
 	return `<!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>${ safeTitle }</title>
-<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%}</style>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#000}canvas{display:block;width:100%;height:100%}${ pacifico ? `@font-face{font-family:Pacifico;src:url(data:font/woff2;base64,${ pacifico }) format('woff2')}` : '' }</style>
+${ pacifico ? '<!-- Menu font: Pacifico, Copyright 2018 The Pacifico Project Authors, SIL Open Font License 1.1 (https://openfontlicense.org). -->' : '' }
 </head><body>
 <!-- Made with the three.js Local Agent Panel. three.js r${ vp.THREE.REVISION } and its add-ons (MIT, three.js authors) are embedded below${ need.rapier ? ', with Rapier 0.21 (Apache-2.0, Dimforge: https://rapier.rs)' : '' }${ vfx ? ', and effects from the 00GameDevs VFX Library (MIT, 00GameDevs)' : '' }. -->
 <script type="text/plain" id="three-core">${ embed( core ) }</script>
@@ -116,6 +232,9 @@ ${ need.physics ? `<script type="text/plain" id="helper-physics">${ embed( helpe
 ${ need.rapier ? `<script type="text/plain" id="rapier">${ embed( rapier ) }</script>` : '' }
 ${ fonts.map( ( [ f, t ] ) => `<script type="application/json" data-font="${ attr( f ) }">${ embed( t ) }</script>` ).join( '\n' ) }
 <script type="application/json" id="scene">${ embed( sceneText ) }</script>
+${ soundText ? `<script type="application/json" id="recorded">${ embed( soundText ) }</script>` : '' }
+${ cast ? `<script type="application/json" id="cast">${ embed( castText ) }</script>` : '' }
+${ credited ? `<script type="application/json" id="credits">${ embed( JSON.stringify( credits ) ) }</script>` : '' }
 <script type="application/json" id="game">${ embed( JSON.stringify( { cam, scripts, env, mode: vp.game.mode || null, zones: vp.layout?.zones || [] } ) ) }</script>
 <script type="module">
 const src = ( id ) => document.getElementById( id ).textContent;
@@ -149,9 +268,11 @@ renderer.setPixelRatio( Math.min( devicePixelRatio, 2 ) );
 renderer.shadowMap.enabled = true;
 document.body.append( renderer.domElement );
 const scene = await new THREE.ObjectLoader().parseAsync( ( ${ lists } )( JSON.parse( src( 'scene' ) ), ${ unpack } ) );
+if ( 'panel/place.js' in addonText ) ( await importAddon( 'panel/place.js' ) ).fillPlace( THREE, scene );
+scene.traverse( ${ wholeTurn } );
 scene.environment = new THREE.PMREMGenerator( renderer ).fromScene( new RoomEnvironment(), 0.04 ).texture;
 scene.environmentIntensity = data.env ?? 0.6;
-const camera = new THREE.PerspectiveCamera( data.cam.fov, innerWidth / innerHeight, 0.05, 5000 );
+const camera = new THREE.PerspectiveCamera( data.cam.fov, innerWidth / innerHeight, 0.05, scene.children.some( ( o ) => o.userData.map ) ? 14000 : 5000 );
 camera.position.fromArray( data.cam.position );
 const controls = new OrbitControls( camera, renderer.domElement );
 const state = { composer: null, phys: null }; // post-processing and physics set by the scripts (game.composer, game.physics())
@@ -161,6 +282,8 @@ controls.update();
 const resize = () => { renderer.setSize( innerWidth, innerHeight, false ); state.composer?.setSize?.( innerWidth, innerHeight ); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
 addEventListener( 'resize', resize ); resize();
 
+let loading = true; // until every script has run once
+const onFrame = ( f ) => { hooks.add( f ); return () => hooks.delete( f ); };
 const hooks = new Set(), keys = new Set(), playFns = new Set();
 addEventListener( 'keydown', ( e ) => keys.add( e.key.toLowerCase() ) );
 addEventListener( 'keyup', ( e ) => keys.delete( e.key.toLowerCase() ) );
@@ -177,22 +300,31 @@ attachAddonApi( game, { THREE, renderer, state, createPhysics, importAddon,
 	fontJSON: async ( f ) => { const el = document.querySelector( 'script[data-font="' + f + '"]' ); if ( ! el ) throw new Error( 'font not in this export: ' + f ); return JSON.parse( el.textContent ); } } );
 Object.assign( game, ( await import( blob( src( 'helper-placement' ) ) ) ).placementHelpers( THREE, scene ) ); // game.placeOn, stack, beside, scatter
 game.kit = ( await import( blob( src( 'helper-kit' ) ) ) ).makeKit( THREE, scene, game ); // game.kit.house(...)
-{ const z = await import( blob( src( 'helper-zzfx' ) ) ).catch( () => ( {} ) ); Object.assign( game, ( await import( blob( src( 'helper-deck' ) ) ) ).makeDeck( THREE, scene, game, { zzfx: z.zzfx, ZZFX: z.ZZFX } ) ); } // game.sfx, game.burst, game.trail
+const recorded = document.getElementById( 'recorded' ) ? ( ${ playRecorded } )( JSON.parse( src( 'recorded' ) ), THREE, scene, camera, () => game.sfx ) : null; window.__game.recorded = recorded;
+{ const z = await import( blob( src( 'helper-zzfx' ) ) ).catch( () => ( {} ) ); Object.assign( game, ( await import( blob( src( 'helper-deck' ) ) ) ).makeDeck( THREE, scene, game, { zzfx: z.zzfx, ZZFX: z.ZZFX, recorded } ) ); } // game.sfx, game.burst, game.trail
 if ( document.getElementById( 'helper-vfx' ) ) Object.assign( game, ( await import( blob( src( 'helper-vfx' ) ) ) ).makeVfx( THREE, scene, { load: importAddon } ) ); // game.vfx
 { const zs = data.zones || [], out = ( z ) => ( { ...z, center: [ z.x, z.z ], area: [ z.x - z.w / 2, z.z - z.d / 2, z.x + z.w / 2, z.z + z.d / 2 ] } ); game.zones = () => zs.map( out ); game.zone = ( n ) => { const z = zs.find( ( q ) => q.name === n ); if ( ! z ) throw new Error( 'no zone named ' + n ); return out( z ); }; }
-{ const s = await import( blob( src( 'helper-starter' ) ) ); s.attachStarter( game, s.makeStarter( THREE, { scene, camera, renderer, game } ) ); window.__game.api = game; } // game.look, game.shell, game.hud, game.win, game.lose
+let madeOnce; { const s = await import( blob( src( 'helper-starter' ) ) ); madeOnce = s.madeOnce; { const T = s.makeAfter( game, onFrame, () => loading ); game.after = T.after; game.timers = T; } s.attachStarter( game, s.makeStarter( THREE, { scene, camera, renderer, game, onFrame, part: ( p ) => importAddon( 'panel/' + p ) } ) ); window.__game.api = game; } // game.look, game.shell, game.hud, game.win, game.lose
 game.size = () => null; // the size sheet is a building aid: not shipped with the game
+let cast = null; // the characters: clips, blinking, spoken lines
+if ( document.getElementById( 'cast' ) ) try { cast = ( await importAddon( 'panel/cast.js' ) ).playCast( { scene, camera, renderer, mixers: new Set() }, JSON.parse( src( 'cast' ) ), { unpack: ${ unpack }, ready: () => /^(off|play)$/.test( game.shell?.state ?? 'off' ), game, makePeople: ${ cast?.roles.length ? `( await importAddon( 'panel/people.js' ) ).makePeople` : 'null' } } ); Object.assign( game, cast.actors.api, { newRun: () => { cast.actors.again(); game.timers?.again(); cast?.people?.again(); } } ); if ( cast.people ) game.people = Object.assign( cast.people.people, { report: cast.people.report } ); window.__game.cast = cast; } catch ( e ) { console.error( 'characters: ' + e.message ); }
 const AsyncFunction = Object.getPrototypeOf( async function () {} ).constructor;
+scene.updateMatrixWorld( true ); // or the first script measures people whose bones are not in place yet: a camera at knee height
 for ( const s of data.scripts ) {
+	const once = madeOnce( scene, s.name ); // the scene already holds what the script made
 	try { await new AsyncFunction( 'scene', 'THREE', 'camera', 'renderer', 'controls', 'byName', 'print', 'onFrame', 'game', s.code )(
-		scene, THREE, camera, renderer, controls, byName, ( ...a ) => console.log( ...a ), ( f ) => hooks.add( f ), game ); }
+		scene, THREE, camera, renderer, controls, byName, ( ...a ) => console.log( ...a ), onFrame, game ); }
 	catch ( e ) { console.error( 'script ' + s.name + ': ' + e.message ); }
+	once();
 }
+loading = false;
 controls.enabled = ! data.scripts.length; // a game with scripts drives its own camera
+if ( document.getElementById( 'credits' ) ) ( ${ creditsButton } )( JSON.parse( src( 'credits' ) ), () => /^(off|play)$/.test( game.shell?.state ?? 'off' ) );
 for ( const f of playFns ) { try { f(); } catch ( e ) { console.error( e ); } }
 const timer = new THREE.Timer();
 renderer.setAnimationLoop( ( t ) => {
 	timer.update( t ); frameNo ++; const dt = timer.getDelta(), now = timer.getElapsed(); frameDt = dt;
+	if ( cast ) try { cast.update( dt ); } catch ( e ) { console.error( 'characters stopped: ' + e.message ); cast = null; }
 	if ( state.phys ) { try { state.phys.step( dt ); } catch ( e ) { console.error( 'physics step failed: ' + e.message ); } }
 	try { padFn.tick( frameNo, document.body ); } catch ( e ) { console.error( 'gamepad: ' + e.message ); } // the pad drives the game's menus
 	for ( const h of hooks ) { try { h( now, dt ); } catch ( e ) { hooks.delete( h ); console.error( e ); } }

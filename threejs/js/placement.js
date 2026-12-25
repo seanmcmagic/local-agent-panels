@@ -39,11 +39,23 @@ const SURFACES = [
 const KINDS = [ [ 'tree', /tree|pine|palm|oak|birch|fir\b|bush|shrub|hedge/i ], [ 'boat', /boat|ship|canoe|raft|yacht|dinghy|kayak/i ], [ 'vehicle', /\bcar\b|car_|truck|bus\b|van\b|cart|wagon/i ] ];
 // Where a kind of thing belongs, and where it never does.
 const BELONGS = { tree: { never: [ 'road', 'water', 'dock', 'stairs', 'building' ] }, boat: { only: [ 'water' ] }, vehicle: { never: [ 'water', 'building', 'stairs' ] } };
+const THING = /lamp|light|lantern|bench|chair|table|sign|\bbin\b|trash|hydrant|mailbox|statue|fountain/i; // "Park Bench" is no park, "Street Lamp" no street
 const BASE = new Set( [ 'grass', 'water', 'road', 'stairs' ] ); // what other things stand on
 
 const nameOf = ( o ) => o.name || o.type;
 const r2 = ( n ) => + Number( n ).toFixed( 2 );
 function shown( o ) { for ( let p = o; p; p = p.parent ) if ( p.visible === false ) return false; return true; }
+/**
+ * A turn past a quarter circle comes back from a saved matrix (Stop, undo, an exported file) as x 180, 180 - y, z 180:
+ * the same pose, but rotation.y no longer says where the thing faces, and scripts read it. Write it as one plain turn.
+ */
+export function wholeTurn( o ) {
+
+	const r = o.rotation, half = ( a ) => Math.abs( Math.PI - Math.abs( a ) ) < 1e-4;
+	if ( r && half( r.x ) && half( r.z ) ) r.set( 0, ( r.y >= 0 ? 1 : - 1 ) * Math.PI - r.y, 0 );
+
+}
+
 /** The surface type of an object: its own or a parent's userData.surface, else read from the names. */
 export function surfaceOf( o ) {
 
@@ -58,13 +70,39 @@ function wordOf( name ) {
 	let best = null;
 	const tryAll = ( list, key ) => { for ( const [ type, re ] of list ) { const m = re.exec( name || '' ); if ( m && ( ! best || m.index < best.at ) ) best = { at: m.index, [ key ]: type }; } };
 	tryAll( KINDS, 'kind' ); tryAll( SURFACES, 'surface' );
+	if ( best?.surface && THING.test( String( name ).slice( best.at ) ) ) return null;
 	return best;
 
 }
 const kindOf = ( o ) => o.userData?.placeAs || wordOf( o.name )?.kind || null;
 const kin = ( a, b ) => { const x = nameOf( a ), y = nameOf( b ); return x.length > 2 && y.length > 2 && ( x.startsWith( y ) || y.startsWith( x ) ); };
 
-function boxOf( THREE, o ) { const b = new THREE.Box3().setFromObject( o ); return b.isEmpty() ? null : b; }
+/** The outer box of an object. A tilted mesh is measured point by point: the box of its tilted box reaches far below its feet, and a house stood on
+ *  that floats 10 m up. Measured once per mesh and place. */
+const measured = new WeakMap(), tilted = ( m ) => { const e = m.matrixWorld.elements, y = [ e[ 1 ], e[ 5 ], e[ 9 ] ].map( Math.abs ).sort( ( a, b ) => a - b ); return y[ 1 ] > y[ 2 ] * 1e-3; };
+export function boxOf( THREE, o ) {
+
+	const leaning = []; o.traverse( ( m ) => { if ( m.isMesh && ! m.isSkinnedMesh && ! m.isInstancedMesh && m.geometry?.attributes.position && tilted( m ) ) leaning.push( m ); } );
+	if ( ! leaning.length ) { const b = new THREE.Box3().setFromObject( o ); return b.isEmpty() ? null : b; }
+	const b = new THREE.Box3(), one = new THREE.Box3(), odd = new Set( leaning );
+	o.traverse( ( m ) => {
+
+		const g = m.geometry; if ( ! g ) return;
+		if ( odd.has( m ) ) {
+
+			const key = m.matrixWorld.elements.join(), was = measured.get( m );
+			if ( was?.key === key && was.g === g ) { b.union( was.box ); return; }
+			const P = g.attributes.position, v = new THREE.Vector3(), box = new THREE.Box3(); for ( let i = 0; i < P.count; i ++ ) box.expandByPoint( v.fromBufferAttribute( P, i ).applyMatrix4( m.matrixWorld ) );
+			measured.set( m, { key, g, box } ); b.union( box ); return;
+
+		}
+		if ( m.boundingBox !== undefined ) { if ( m.boundingBox === null ) m.computeBoundingBox(); one.copy( m.boundingBox ); } else { if ( ! g.boundingBox ) g.computeBoundingBox(); one.copy( g.boundingBox ); }
+		if ( ! one.isEmpty() ) b.union( one.applyMatrix4( m.matrixWorld ) );
+
+	} );
+	return b.isEmpty() ? null : b;
+
+}
 function boxGap( a, b ) { // distance between two boxes and the axis they are apart on (0 = touching or overlapping)
 
 	const d = [ Math.max( a.min.x - b.max.x, b.min.x - a.max.x, 0 ), Math.max( a.min.y - b.max.y, b.min.y - a.max.y, 0 ), Math.max( a.min.z - b.max.z, b.min.z - a.max.z, 0 ) ];
@@ -109,7 +147,7 @@ function collect( THREE, roots ) {
 
 		const flat = u.size.y < 0.25 * Math.min( u.size.x, u.size.z );
 		u.flat = flat;
-		u.base = ( BASE.has( u.surface ) && ( flat || u.area >= total * 0.02 || !! u.o.userData?.surface ) ) || ( flat && u.area >= total * 0.05 ) || u.area >= total * 0.3;
+		u.base = ( BASE.has( u.surface ) && ( flat || u.area >= total * 0.02 || !! u.o.userData?.surface ) ) || ( flat && u.area >= total * 0.05 ) || u.area >= total * 0.3 || !! u.o.parent?.userData?.place; // streets and houses from the map stay where they are
 		u.air = AIR.test( nameOf( u.o ) );
 
 	}
@@ -327,13 +365,15 @@ export function findPlacement( THREE, { roots = [], intended = '' } = {}, L = PL
 		}
 
 		// --- under or inside another object
-		if ( ! u.air && ! ROOTED.test( n ) ) for ( const v of others ) {
+		const pole = h >= 2 && h >= 4 * Math.max( u.size.x, u.size.z ) && /lamp|light|pole/i.test( n ), low = pole ? 0.3 : h * 0.25; // a lamp post goes through a low seat as well
+		if ( pole || ! u.air && ! ROOTED.test( n ) ) for ( const v of others ) {
 
 			if ( v.base || v.air || ROOTED.test( nameOf( v.o ) ) || v === u.on && v.surface === 'dock' || kin( u.o, v.o ) || v.area < u.area ) continue;
-			if ( c.x < v.box.min.x || c.x > v.box.max.x || c.z < v.box.min.z || c.z > v.box.max.z || v.box.max.y < u.box.min.y + h * 0.25 ) continue;
+			if ( c.x < v.box.min.x || c.x > v.box.max.x || c.z < v.box.min.z || c.z > v.box.max.z || v.box.max.y < u.box.min.y + low ) continue;
 			if ( ! u.kind && v.area >= u.area * L.ROOM && v.box.containsBox( u.box ) ) continue; // a room, a yard, a fenced field
 			const top = below( THREE, ray, c.x, Math.max( u.box.max.y, v.box.max.y ) + 1, c.z, null, { from: v } );
-			if ( ! top || top.y <= u.box.min.y + h * 0.25 ) continue;
+			if ( ! top || top.y <= u.box.min.y + low ) continue;
+			if ( top.y < u.box.min.y + h * 0.45 && u.meshes.some( ( m ) => m.isSkinnedMesh ) ) continue; // somebody sits on it
 			const under = top.y >= u.box.max.y - h * 0.05;
 			if ( under && ! ( u.kind && ( v.surface === 'dock' || v.surface === 'building' ) ) ) continue; // under: only things that belong beside (boat, car, tree)
 			const word = under && v.surface !== 'building' ? 'under' : 'inside';
@@ -426,7 +466,7 @@ export function placementHelpers( THREE, scene ) {
 	const ray = new THREE.Raycaster();
 	const get = ( x ) => ( typeof x === 'string' ? scene.getObjectByName( x ) : x ) || null;
 	const need = ( x, what ) => { const o = get( x ); if ( ! o || ! o.isObject3D ) throw new Error( `${ what }: no object ${ typeof x === 'string' ? `named "${ x }"` : 'given' }` ); return o; };
-	const box = ( o ) => { o.updateWorldMatrix( true, true ); return new THREE.Box3().setFromObject( o ); };
+	const box = ( o ) => { o.updateWorldMatrix( true, true ); return boxOf( THREE, o ) || new THREE.Box3(); };
 	const within = ( o, root ) => { for ( let p = o; p; p = p.parent ) if ( p === root ) return true; return false; };
 	const types = ( only ) => ( only == null ? null : [].concat( only ) );
 
@@ -467,9 +507,22 @@ export function placementHelpers( THREE, scene ) {
 		let b = box( o ), c = b.getCenter( new THREE.Vector3() );
 		let hit = surfaceAt( c.x, c.z, { ignore: o, only, onto } );
 		if ( ! hit && onto ) { const t = box( onto ).getCenter( new THREE.Vector3() ); shift( THREE, o, t.x - c.x, 0, t.z - c.z ); b = box( o ); c = b.getCenter( new THREE.Vector3() ); hit = surfaceAt( c.x, c.z, { ignore: o, only, onto } ); }
+		// Somebody put at a spot stands on the ground there, not in the palm or on the roof of the car above it.
+		let person = false; o.traverse( ( m ) => { if ( m.isSkinnedMesh ) person = true; } );
+		if ( person && ! onto && ! only ) { const skip = [ o ], under = target == null ? [ 'tree' ] : [ 'tree', 'vehicle' ]; while ( hit && under.includes( kindOf( hit.object ) ) && skip.length < 20 ) { skip.push( hit.object ); hit = surfaceAt( c.x, c.z, { ignore: skip } ); } }
 		if ( ! hit ) return null;
+		// a tree or a car asked onto a spot inside a house belongs next to it, not on its roof
+		let out = null; const never = BELONGS[ kindOf( o ) ]?.never;
+		if ( ! onto && ! only && hit.surface === 'building' && never?.includes( 'building' ) ) {
+
+			const w = box( hit.object ), half = kindOf( o ) === 'tree' ? 0 : Math.max( b.max.x - b.min.x, b.max.z - b.min.z ) / 2, gap = 0.6 + half; // a crown may reach over the roof, a car may not
+			const ways = [ [ w.min.x - gap - c.x, 0 ], [ w.max.x + gap - c.x, 0 ], [ 0, w.min.z - gap - c.z ], [ 0, w.max.z + gap - c.z ] ].map( ( [ x, z ] ) => ( { x, z, far: Math.abs( x + z ), hit: surfaceAt( c.x + x, c.z + z, { ignore: o } ) } ) ).filter( ( q ) => q.hit && q.hit.surface !== 'building' ).sort( ( p, q ) => p.far - q.far );
+			const way = ways.find( ( q ) => ! never.includes( q.hit.surface ) ) || ways[ 0 ];
+			if ( way ) { out = nameOf( hit.object ); shift( THREE, o, way.x, 0, way.z ); hit = way.hit; }
+
+		}
 		shift( THREE, o, 0, hit.y - sink - b.min.y, 0 );
-		return { y: r2( hit.y ), on: nameOf( hit.object ), surface: hit.surface };
+		return { y: r2( hit.y ), on: nameOf( hit.object ), surface: hit.surface, ...( out ? { moved_out_of: out, position: [ r2( o.position.x ), r2( o.position.z ) ] } : {} ) };
 
 	}
 

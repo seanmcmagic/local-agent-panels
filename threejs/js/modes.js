@@ -19,7 +19,7 @@ export const MODES = [
 		words: /\b(isometric|iso\b|strategy|rts\b|tower defen[cs]e|city[- ]?builder|base[- ]?builder|tactics|diorama view|board game|puzzle grid)/i },
 	{ id: 'racing', name: 'Racing / vehicle', icon: 'pi-car', guide: 'mode-racing',
 		line: 'Chase camera that pulls back with speed.',
-		words: /\b(rac(e|ing)\b|racer|kart|drift\w*|driving|drive a|chase cam\w*|vehicle|flight sim|flying game|plane game|spaceship game|jet ?ski|boat race)/i },
+		words: /\b(rac(e|ing)\b|racer|kart|drift\w*|driving|drive (?:an?|around|through)\b|chase cam\w*|vehicle|flight sim|flying game|plane game|spaceship game|jet ?ski|boat race)/i },
 ];
 export const SCENE_ONLY = { id: 'scene', name: 'Scene only', icon: 'pi-image', line: 'Not a game: just build the scene.' };
 export const AUTO = { id: 'auto', name: 'Let the model choose', icon: 'pi-sparkles', line: 'The model picks the camera that fits.' };
@@ -44,6 +44,9 @@ export function isGameRequest( text ) {
 
 }
 
+/** On foot as well as at the wheel: a third-person game in which cars can be taken, not a race (the racing camera check failed a walking player again and again). */
+const ON_FOOT = /\b(walk\w*|on foot|pedestrian|get (?:in|into|out of) (?:a |the |my |any )?(?:cars?|vehicles?)|gta\b|grand theft|open[- ]world)/i, RACE = /\b(rac(?:e|es|ing)\b|racer|kart|drift\w*|flight sim|jet ?ski)/i;
+
 /** The mode a prompt names, or null when it names none. { mode, matched } with the words that matched. */
 export function detectMode( text ) {
 
@@ -55,6 +58,7 @@ export function detectMode( text ) {
 		if ( hit && ( ! best || hit.index < best.index ) ) best = { mode: m.id, matched: hit[ 0 ], index: hit.index };
 
 	}
+	const foot = t.match( ON_FOOT ); if ( foot && ! RACE.test( t ) && ( best?.mode === 'racing' || ! best && /gta|theft/i.test( foot[ 0 ] ) ) ) return { mode: 'third-person', matched: foot[ 0 ] };
 	return best ? { mode: best.mode, matched: best.matched } : null;
 
 }

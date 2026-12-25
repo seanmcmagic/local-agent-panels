@@ -9,6 +9,9 @@ itself is unchanged, and `node threejs/server.mjs` still works the same as befor
 - Uses port 8870 when it is free, else the first free one of 8871-8879 (8871 while the web panel runs), so the
   panel's saved settings, which belong to one port, are kept between launches. A random port is the last resort.
 - Closing the window stops the server.
+- **Humanoit inside the app:** Character mode shows the real [Humanoit](https://github.com/azakhary/humanoit) editor in
+  its own view, in the panel's colours (`humanoit-view.mjs`, `humanoit-theme.mjs`). Nothing of Humanoit is bundled, and
+  nothing loads until you click **Open the editor here**.
 - Links to other sites open in your default browser. Exported games open in an app window.
 
 ## Where your files go
@@ -54,6 +57,9 @@ The outputs:
 npm test                                                          # from source
 node scripts/test-app.mjs "dist\win-unpacked\three.js Local Agent Panel.exe"
 ```
+
+`node scripts/test-humanoit.mjs [exe]` checks the Humanoit view with a stand-in editor; `--real --shots <folder>` opens
+the real one and saves pictures.
 
 The test runs `threejs/harness/fake-llm.mjs`, so no GPU or model is needed. It sets `THREEJS_APP_TEST=1`,
 which keeps the window hidden, renders WebGL in software and logs events to a file. It then checks:

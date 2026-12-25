@@ -14,7 +14,9 @@ import { createHumanoitLink, handleHumanoit, createMatureStore, filterLlmBody } 
 import { humanoitDir, humanoitGuide } from './humanoit-guides.mjs';
 import { createSculta, handleSculta } from './sculta.mjs';
 import { createAndroid, handleAndroid } from './android.mjs';
+import { createMaterials, handleMaterials } from './materials.mjs';
 import { createAssets, handleAssets } from './assets.mjs';
+import { createPlaces } from './places.mjs';
 import { loadProviders, gpuInfo, tierFor, demoRoute, gpuLock, localProfiles } from '../shared/agent-core/first-run.mjs';
 import { createModelStarter, handleModelStart } from './model-start.mjs';
 import { buildCard, runNumbers, runLog, writeCard, privateWords } from '../shared/agent-core/share-card.mjs';
@@ -27,7 +29,7 @@ import { createKeyStore, cloudPresetFor, adaptBody } from './cloud-keys.mjs';
 import { refHtml, thumbBytes, loadTests, testItem, dataset, datasetQuery, readResults, addResult, thumbPath, resultFile, DATASET, DATA } from './testlib.mjs';
 
 const ROOT = path.dirname( fileURLToPath( import.meta.url ) );
-const VERSION = '0.3.0'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
+const VERSION = '0.4.0'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
 let DOCS = null; // official three.js r188 docs, loaded on first use
 const AGENT_CORE = path.join( ROOT, '..', 'shared', 'agent-core' );
 const EXPORTS = path.resolve( process.env.THREEJS_PANEL_EXPORTS || path.join( ROOT, 'exports' ) );
@@ -47,7 +49,7 @@ const STARTER = createModelStarter( { dir: AGENT_CORE, gpuLock: () => gpuLock( A
 const PRIVATE_FILE = /(\.local\.json|keys?\.json|\.env|\.token)$/i;
 // Character mode (humanoit.mjs). Mature mode is a per-install consent setting, off by default.
 const MATURE = createMatureStore( path.join( DATA, 'character-mature.local.json' ) );
-const HUMANOIT = createHumanoitLink( { log: ( l ) => console.log( l ), mature: () => MATURE.on } );
+const HUMANOIT = createHumanoitLink( { log: ( l ) => console.log( l ), mature: () => MATURE.on, store: path.join( DATA, 'humanoit-link.local.json' ) } );
 // Sculta (sculta.mjs): an optional modelling tool the user installs; found by SCULTA_PATH, Settings or PATH.
 const SCULTA = createSculta( { file: path.join( DATA, 'sculta.local.json' ), log: ( l ) => console.log( l ) } );
 // Android apps (android.mjs): optional, needs the Android SDK and a JDK that the user installed.
@@ -57,11 +59,14 @@ const runsDir = () => ( process.env.THREEJS_PANEL_RUNS === 'off' ? null : path.r
 const SHARES = path.resolve( process.env.THREEJS_PANEL_SHARES || path.join( ROOT, 'shares' ) );
 const MODELS = path.resolve( process.env.THREEJS_PANEL_MODELS || path.join( ROOT, 'models' ) );
 // Asset library (assets.mjs): free online sources fetched per asset, plus folders the user names. Nothing bundled.
-const ASSETS = createAssets( { dataDir: DATA, modelsDir: MODELS, version: VERSION, log: ( l ) => console.log( l ) } );
+// Materials (materials.mjs): the sample pack, what the user made, and, with their own ComfyUI running, new ones.
+const MATERIALS = createMaterials( { dir: path.join( DATA, 'materials' ), packDir: path.join( ROOT, 'materials' ), gpuLock: () => gpuLock( AGENT_CORE ), pause: ( m ) => STARTER.pause( m ), log: ( l ) => console.log( l ) } );
+const ASSETS = createAssets( { materials: MATERIALS, dataDir: DATA, modelsDir: MODELS, version: VERSION, mature: () => MATURE.on, log: ( l ) => console.log( l ) } );
+const PLACES = createPlaces( { cacheDir: path.join( DATA, 'asset-cache' ), version: VERSION } ); // real streets from OpenStreetMap (places.mjs)
 const TYPES = {
 	'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
 	'.css': 'text/css; charset=utf-8', '.json': 'application/json', '.ttf': 'font/ttf', '.png': 'image/png',
-	'.jpg': 'image/jpeg', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream',
+	'.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.glb': 'model/gltf-binary', '.gltf': 'model/gltf+json', '.bin': 'application/octet-stream',
 	'.txt': 'text/plain; charset=utf-8', '.ktx2': 'image/ktx2', '.webp': 'image/webp', '.mp4': 'video/mp4',
 };
 
@@ -183,8 +188,8 @@ async function proxy( req, res, url, root ) {
 	if ( root ) basePath = basePath.replace( /\/v1$/, '' );
 	const target = new URL( base.origin + basePath + sub );
 	let body = req.method === 'POST' ? await readBody( req ) : undefined;
-	// Mature mode: the model gets no pictures but Humanoit's own captures (no user photos), whatever the page sends.
-	if ( body && MATURE.on ) { const f = filterLlmBody( body, HUMANOIT.seen ); body = f.buf; if ( f.stripped ) console.log( `[mature] removed ${ f.stripped } picture(s) from a model request` ); }
+	// Mature mode: no user photos and no pictures of people reach the model, whatever the page sends.
+	if ( body && MATURE.on ) { const f = filterLlmBody( body, HUMANOIT.seen, ASSETS.isThing ); body = f.buf; if ( f.stripped ) console.log( `[mature] removed ${ f.stripped } picture(s) from a model request` ); }
 	const headers = { 'Content-Type': 'application/json' };
 	if ( process.env.LLM_API_KEY ) headers.Authorization = 'Bearer ' + process.env.LLM_API_KEY;
 	if ( cloud ) {
@@ -317,7 +322,8 @@ export function createServer() {
 			if ( p === '/api/share' && req.method === 'POST' ) {
 
 				const b = JSON.parse( String( await readBody( req, 40 * 1024 * 1024 ) ) || '{}' );
-				if ( MATURE.on || ( b.runs || [] ).some( ( r ) => r?.mature ) ) return send( res, 403, { ok: false, error: 'Mature builds are never shared to the gallery.' } );
+				if ( MATURE.on || ( b.runs || [] ).some( ( r ) => r?.mature || JSON.stringify( r ?? '' ).includes( 'age_restricted' ) ) ) return send( res, 403, { ok: false, error: 'Mature builds are never shared to the gallery.' } );
+				if ( ( b.runs || [] ).some( ( r ) => r?.metahuman || JSON.stringify( r ?? '' ).includes( 'metahuman:' ) ) ) return send( res, 403, { ok: false, error: 'Builds with MetaHumans are not shared to the gallery (Epic licence: no AI training or testing).' } );
 				const prov = loadProviders( AGENT_CORE );
 				const local = JSON.parse( ( () => { try { return fs.readFileSync( path.join( AGENT_CORE, 'providers.local.json' ), 'utf8' ); } catch { return '{}'; } } )() );
 				const words = privateWords( AGENT_CORE ), secrets = cloudKeys.all();
@@ -563,7 +569,15 @@ export function createServer() {
 			if ( p.startsWith( '/results/thumb/' ) ) { const f = thumbPath( decodeURIComponent( p.slice( 15 ) ) ); return f ? serveFile( res, f ) : send( res, 403, { error: 'forbidden' } ); }
 			if ( p === '/api/results/file' ) { const f = resultFile( url.searchParams.get( 'rid' ), url.searchParams.get( 'name' ) || '' ); return f ? serveFile( res, f ) : send( res, 404, { error: 'not found' } ); }
 
+			if ( p === '/api/place' ) {
+
+				if ( ! LOCAL_HOST( req ) || req.method !== 'POST' || req.headers.origin !== `http://${ req.headers.host }` ) return send( res, 403, { error: 'only the panel on this PC' } );
+				const b = JSON.parse( String( await readBody( req, 8192 ) ) || '{}' );
+				try { return send( res, 200, await PLACES.place( { where: b.where, lat: b.lat, lon: b.lon, radius: b.radius } ) ); } catch ( e ) { return send( res, 200, { ok: false, error: e.message } ); }
+
+			}
 			if ( p === '/api/assets' || p.startsWith( '/api/assets/' ) ) return await handleAssets( ASSETS, req, res, url, { send, readBody, serveFile, local: LOCAL_HOST, exportsDir: EXPORTS } );
+			if ( p === '/api/materials' || p.startsWith( '/api/materials/' ) ) return await handleMaterials( MATERIALS, req, res, url, { send, readBody, serveFile, local: LOCAL_HOST } );
 			if ( p === '/api/android' || p.startsWith( '/api/android/' ) ) return await handleAndroid( ANDROID, req, res, url, { send, readBody, local: LOCAL_HOST } );
 			if ( p === '/api/sculta' || p.startsWith( '/api/sculta/' ) ) return await handleSculta( SCULTA, req, res, url, { send, readBody, local: LOCAL_HOST } );
 			if ( p === '/api/skills' ) return send( res, 200, { skills: listSkills().map( ( { file, ...k } ) => k ) } );

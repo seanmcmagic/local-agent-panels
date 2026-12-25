@@ -10,7 +10,7 @@ No window opens, and WebGL runs in software, so the browser takes no GPU memory 
 
 - three.js **r188** (0.188.0) by mrdoob and contributors (MIT), vendored in `vendor/three/`. No build step.
 - Zero npm dependencies. Node 22+ (it uses the built-in `fetch` and `WebSocket`).
-- Version 0.3.0, see [CHANGELOG.md](CHANGELOG.md).
+- Version 0.4.0, see [CHANGELOG.md](CHANGELOG.md).
 
 ![The lighthouse demo: a local model built this island from one sentence](shots/release-demos/lighthouse_qwen4.png)
 
@@ -267,6 +267,23 @@ updates each time the model updates its progress note (the `progress` tool). Cli
 The card reads the progress note (`js/plan.js`): lines like `- [x] floor` and `- [ ] mug` are stages, and a
 `# Goal: ...` line is the goal.
 
+## Plan mode: the model's questions
+
+Before a big build in an empty scene (a game, a town, a room full of things) the panel asks first and builds later:
+
+1. **Questions.** One small request asks the model for everything it needs to know, and the answers come as one card with 3 to 5 questions: what kind of
+   place it is (which also decides how clean or worn it looks), what you do there, what has to be really good, what must not be in it, and when it counts
+   as finished. Tap answers, type your own under a question, or simply type into the chat box. Where an answer is about how something looks, the card
+   shows pictures of up to three real things from the asset search on the question about the place, and the model is told which ones you saw. A question you answered folds up. Whatever you leave open, the model decides.
+2. **The plan.** The model writes the plan and stops. The Plan card shows the goal, the stages and "Finished when"; every building call before your
+   go is sent back unrun. Type to change it, or press **Build it**.
+3. **The build** starts with a small first stage that can already be walked through or played.
+
+"Just build it" on the card goes straight to building. The list button beside the chat box switches plan mode off and on; `/plan <request>` uses it for any
+request. A chair, a change to a scene that is already there, Character mode and 3D print mode are never asked about. If the model cannot be asked, or takes longer than
+90 seconds, the build starts as before. Your answers become part of the request, so they survive a compacted chat; answers you did not choose are never sent.
+Test runs through the harness and the Test prompts page skip all of this. Code: `js/questions.js`; test: `tests/questions.page.js`.
+
 ## Follow-up buttons
 
 Under each finished reply the panel offers one-tap next steps:
@@ -494,6 +511,18 @@ Epic's terms in the editor. The panel never accepts them for you. Exports stay o
 ship, upload or commit them (`exports/` is gitignored). Leave Humanoit's SAFE-Hair photo hair add-on off for
 anything you share (non-commercial only), and see Humanoit's `LICENSES.md` for the other add-ons.
 
+**In the desktop app the editor is inside the panel.** Open **Character**, click **Open the editor here** once, and
+Humanoit fills the viewport area in the panel's colours, with the chat beside it. It is the real, unmodified editor in its
+own browser view: your local copy when `http://localhost:5848` answers, otherwise `humanoit.dev`. You can edit by hand
+right away. To let the model edit too, connect the Companion, choose your Projects folder and turn on the AI assistant once,
+as below; the panel picks up the copied line and the folder by itself, and reconnects on the next start. If the line starts a
+program outside Humanoit's own Companion folder, the panel shows you which one and asks once; it never starts anything
+from your Projects folder.
+**Bring into scene** exports the character and puts it in the scene; **Show scene** and **Show editor** switch between the
+two. The editor may use its Projects folder, its Copy buttons and its Companion on this computer; camera, microphone,
+location and notifications are refused, and links to other sites open in your browser. The rest of this section is for the
+panel in a browser, where Humanoit stays in its own tab.
+
 **Connect it.**
 1. In Humanoit, start a **New Project**. For exports, choose a Projects folder in **Open** and note it.
 2. In Humanoit, open **Settings > AI assistant (MCP)**, turn on the three *Allow* switches (control, captures, project
@@ -505,8 +534,8 @@ anything you share (non-commercial only), and see Humanoit's `LICENSES.md` for t
 
 **How it works.** The panel server starts Humanoit's own MCP server (`mcp/server.mjs` in your Humanoit folder) and
 talks to it over stdio (`humanoit.mjs`, no new dependencies). Humanoit keeps every permission: you can switch
-control off in its settings at any time. Humanoit's page cannot be embedded (its security policy forbids frames),
-so the pane shows a picture Humanoit renders after every change: you watch it change step by step, not as a live
+control off in its settings at any time. In a browser Humanoit's page cannot be put inside the panel (its security
+policy forbids frames), so the pane shows a picture Humanoit renders after every change: you watch it change step by step, not as a live
 viewport. Keep the Humanoit tab open beside the panel.
 
 | Tool | What it does |
@@ -580,8 +609,9 @@ guide, the model or `run_js` sends:
 | Rule | How |
 |---|---|
 | Adults only | The adult limits always hold. In mature mode they get stricter: height 160 cm or more, head scale 1.0 or less, eye size +10 or less, realistic renderer only. Raw identity and face-anatomy sliders stay closed |
-| No photo, no likeness | While mature mode is on, reference pictures are refused, and any picture except Humanoit's own captures is stripped from requests to the model. A character built from a picture can't be switched to mature until you start a new character (New project in Humanoit, then **New character** in the pane). Explicit characters come from text only |
-| Never shared | The **Share this build** button is off for mature runs, and `/api/share` refuses while mature mode is on. Exports are saved as `mature-<name>.glb` with a note beside them |
+| No photo, no likeness | While mature mode is on, your own pictures are refused and stripped from requests to the model. It still gets Humanoit's captures, the view of its own scene, and pictures of objects from the Assets tab, never one that may show a person. A character built from a picture can't be switched to mature until you start a new character (New project in Humanoit, then **New character** in the pane). Explicit characters come from text only |
+| 18+ models | Only while mature mode is on, the Assets tab and the search also show what Sketchfab marks as age-restricted, with an 18+ label. Left out by their words: anything that points to someone young, or to a real person. A name nobody labelled can still slip through, so look before you use one |
+| Never shared | A scene with an 18+ model counts as mature. The **Share this build** button is off for mature runs, and `/api/share` refuses while mature mode is on. Exports are saved as `mature-<name>.glb` with a note beside them |
 | Licences | Unchanged: SAFE-Hair stays off, no non-distributable packs |
 
 The picture lock is a guard against mistakes, not against you: Humanoit itself stays fully in your hands.
@@ -624,10 +654,11 @@ where they are.
 
 | Tool | What it does |
 |---|---|
-| `search_assets` | finds models, motion clips, sounds, skies (HDRI) and textures; each result shows its licence |
-| `add_asset` | places a model or character on the ground at real size, sets a sky, or applies a texture |
+| `search_assets` | finds models, motion clips, sounds and textures; each result shows its licence |
+| `add_asset` | places a model or character on the ground at real size (or the same model in many places at once), sets a sky, or applies a texture |
 | `play_animation` | plays clips on a character: one body with many clips, blended, with routines such as "walk there, stand 4 seconds, wave" |
 | `play_sound` | plays a sound once or as looping ambience, optionally from an object |
+| `asset_looks` | only with models sorted by look (below): shows the looks and picture sheets, and keeps a build's searches inside the chosen look |
 
 **Where assets come from**
 
@@ -635,19 +666,83 @@ where they are.
   `THREEJS_PANEL_ASSETS`. Use this for your own characters, animation downloads (GLB or FBX) and sound
   libraries. The panel only reads them; it never copies, uploads or shares them, and their licences are yours
   to follow. Many libraries (Mixamo, Sonniss GDC) allow use inside your game but not sharing the files.
+- **Your MetaHumans (optional):** a folder with a `metahumans.json` and one packed GLB per person, made from your own
+  Unreal project. Epic's [licence](https://www.metahuman.com/license) allows them in games made with any engine, but
+  not for training or testing AI, so builds with one are not shared to the gallery.
 - **[Poly Haven](https://polyhaven.com):** models, skies and textures, CC0. Asset search is powered by Poly Haven.
+- **Free model libraries**, converted to small GLB files by [codepawl on Hugging Face](https://huggingface.co/codepawl). No
+  account and no key; each list is fetched once a month and each model when it is used:
+
+  | library | what | licence |
+  |---|---|---|
+  | Amazon Berkeley Objects | 7,953 real products at real size: sofas, tables, lamps, rugs | CC BY 4.0 |
+  | NVIDIA SimReady | 2,595 props: food, kitchen, boxes, tools, workshops | CC BY 4.0 |
+  | Microsoft Rocketbox | 140 realistic people and farm animals that can move | MIT |
+  | Google Scanned Objects | 1,031 real shoes, toys, dishes and packets, scanned, at real size | CC BY 4.0 |
+  | Quaternius | 688 simple low-poly models in one style, many of them animated | CC0 |
+  | Sketchfab mix (Objaverse) | about 5,500 models by many makers, in all styles | CC BY 4.0 or CC0, per model |
+
+  The files of the last two have no real size. For about a hundred good ones (houses, cars, trees, street lamps, benches)
+  the panel knows it (`library-picks.json`), and those come first; for the rest it uses the size such a thing usually has,
+  or asks for a height. Weapons and military vehicles are left out.
+- **[Sketchfab](https://sketchfab.com), live:** its own search, with staff picks, game-ready, most liked, newest and every category. Looking
+  needs no account. Sketchfab gives the files only to its members, so to use one you connect your free account once: open a model in
+  the Assets tab and paste the API token from your Sketchfab password page. It is kept in `data/sketchfab.local.json` on your computer,
+  goes to Sketchfab and nowhere else, and the model never sees it. Left out: models tagged NoAI (their makers do not want them used
+  with AI, and Sketchfab's terms say so), adult ones, weapons, and files over 80 MB (those open on their page).
+- **[itch.io](https://itch.io/game-assets/tag-3d), live:** free and paid packs from its public feeds, with prices. You read the terms and download on
+  their page. A search there goes by tag, so use one plain word.
+- **More places**, as links: Fab, GameDev Market, Mixamo, Meshy and Tripo have no open way in for programs. Download there, put the file
+  in one of your asset folders (Settings), and the model finds it.
 - **Motion capture**, converted to GLB by codepawl on Hugging Face: the CMU Graphics Lab Motion Capture
   Database (free to use, with credit), The 100STYLE Dataset (CC BY 4.0) and hhtools Parkour Mocap (Apache-2.0).
   If you have downloaded one of these sets into an asset folder, the panel uses your copy.
 - **[SFXMint](https://sfxmint.com):** sound effects, CC0. These are AI-generated, which some game stores ask
   you to disclose. The site has a daily free download allowance per network.
 
-**Credits.** When an asset needs a credit (CMU, 100STYLE, Parkour) the line is added to `exports/CREDITS.txt`
-automatically, together with a line for Poly Haven and SFXMint when they were used. Ship that file with your game.
+**The Assets tab** (over the viewport) shows these libraries with pictures: search, look at who made a model and what you
+may do with it, then **Add to scene**, **Save to my computer** or **Share with your agent**. Sharing puts the model, its
+licence and its picture into your next message: say what you want with it and press Send. You can share up to four at once, and Send brings the scene back so you can watch. The labels mean:
+
+- **Free to use:** CC0, for anything, no credit needed.
+- **Credit needed:** also in games you sell, as long as the maker is named. The panel writes the credit into the game.
+- **Credit, and check:** the same, but the file comes from one of many makers. Look at the maker's page before you sell
+  something with it, above all with characters and brands. The panel cannot check that the uploader had the rights.
+- **Credit, same licence:** a changed copy you pass on must keep the licence (CC BY-SA).
+- **Not in games you sell:** only for things you make no money with. The model does not pick these itself.
+- **Only to look at:** its maker allows no changed copies, so the panel does not fetch it.
+
+Saved models go to `models/saved`, as plain GLB files other programs can open, each with its credit beside it.
+
+**Models sorted by look (optional).** With thousands of models from many makers, a search for "chair" brings back a
+realistic chair, a cartoon chair and a low-poly chair, and a room made of them never fits together. If an asset folder
+holds a `styles.json`, the panel treats its subfolders as looks. The model sees them side by side in one picture, picks
+one (or a few of the same kind) before its first model search, and its searches then stay inside. You can name a look
+yourself in your message; `anywhere` and your own `models` folder stay open. Settings shows how many looks were found.
+The folder looks like this:
+
+```
+my-models/
+  styles.json                     { "picture": "_pictures/looks.jpg", "styles": [ { "style": "real_home", "look": "realistic",
+                                    "about": "Homes: furniture, kitchen, plants", "people": "real_people", "picture": "real_home/_pictures/_overview.jpg" } ] }
+  _pictures/looks.jpg             all looks side by side, with their names (optional)
+  real_home/
+    INDEX.json                    { "items": [ { "file": "real_home/furniture/sofa_1.glb", "metres": [2, 0.8, 0.9], "triangles": 12000,
+                                    "licence": "CC0", "credit": "" } ] }   (optional: gives sizes, licences and credits)
+    furniture/sofa_1.glb          one subfolder per group; a name is used once per look
+    _pictures/furniture.jpg       a picture sheet per group, or furniture_1.jpg, furniture_2.jpg ... (optional)
+```
+
+`metres` is width, height, depth. `people` names the look that has fitting people, when this one has none.
+The pictures need a model that can see; without one, the names, descriptions and sizes still work.
+
+**Credits.** When an asset needs a credit, the line is added to `exports/CREDITS.txt` automatically, together with a line for
+Poly Haven and SFXMint when they were used. An exported game also carries the list itself, behind a small **Credits** button.
 
 **Animation, and what it will not do.** Characters and clips are built on skeletons, and there are several
 kinds (Mixamo, the Unreal-style mannequin of the motion-capture sets, others). A clip only plays on the
-skeleton it was made for. The panel does not convert clips between skeletons: such clips are left out of the
+skeleton it was made for. Motion-capture clips are the exception: the panel fits them to the Rocketbox people and to
+your MetaHumans. Other clips are not converted between skeletons: they are left out of the
 search results and counted, and the model is told why, so it can tell you. Within one skeleton, a looping walk
 is played on the spot and the character is moved at the clip's own speed, clips blend into each other, and
 files saved in centimetres are brought to metres. `run_js` no longer accepts hand-written model loaders or
@@ -657,7 +752,27 @@ AnimationMixer code; the tools do that work.
 you. A fetched file is at most 80 MB and is kept in the panel's data folder (`asset-cache`).
 `THREEJS_PANEL_ASSETS_ONLINE=off` switches the online sources off.
 
-Not covered yet: routines and sounds are not part of an exported game, and an undo does not restore a routine.
+Looping sounds, and recorded sounds a script starts with `game.sfx.play( id )`, are part of an exported game (up to 40 MB of
+sound). Not covered yet: an undo does not restore a routine.
+
+## Real places from the map
+
+Ask for a real place, such as "a third-person game in downtown Los Angeles, golden evening light", and the model calls `real_place`. It fetches about 2 by 2
+kilometres of OpenStreetMap through [OpenFreeMap](https://openfreemap.org) and builds the streets, pavements and houses at their real positions and heights. Any other
+spot works by its coordinates. No account or key is needed; the internet is, for the moment of loading. An exported game runs offline.
+
+- **Real:** street layout, building outlines, heights where the map has them, street names, and the names of shops, cafes and theaters on the walls where they stand.
+  During play the screen says which street the player is in (`game.location( false )` hides it).
+- **Around it:** the real hills and the sea on the horizon. The city itself is flat. In Los Angeles the Hollywood Sign, the Chinese Theatre, the Capitol Records tower and
+  the Venice sign stand at their real spots, in simple shapes; the Hollywood Sign is twice its true size so you can find it.
+- **Alive:** cars, taxis and buses keep to their lanes and stop at working traffic lights. Walk up to any of them, or to a bicycle, a scooter, a skateboard, a helicopter,
+  a small plane or a boat, and press X (E on a keyboard) to use it. Where the map has two or more stations, a Metro runs between them. The tunnels and platforms are made up and all look alike.
+- **Made up:** facades, windows, everything that stands on the street. No trees from the map.
+- **Shop names** come from the map, in plain letters without logos. A shop may have closed since, and one the map does not place clearly on a street gets no sign.
+- **Known weak spots:** the model sometimes picks a street performer that looks like a cartoon, or beach things that are far too big. Ask it to replace or shrink them.
+  Streets between tall towers are dark in the shade. Ask for a later or an earlier hour.
+- **Credit:** the data is © OpenStreetMap contributors, under the [Open Database License](https://www.openstreetmap.org/copyright). The heights of the hills
+  come from the Mapzen Terrain Tiles on AWS and have their own credit lines. An exported game shows all this by itself. Keep it there when you publish the game, and read the licence if you change or pass on the map data itself.
 
 ## Ready-made helpers and short guides
 
@@ -667,6 +782,8 @@ Small things a local model otherwise writes by hand, badly, are ready to call:
 |---|---|
 | 15 instant game sounds (coin, jump, hit, explode, win ...) | `play_sound({ sound: "coin" })`, or `game.sfx.play("coin")` in a script |
 | 8 particle bursts (sparks, smoke, dust, pickup, explosion, confetti, splash, magic) and trails | `game.burst("sparks", position)`, `game.trail(object)` |
+| People who live there: they stroll, chat, notice and greet the player, step aside, run from the rain | `game.people({ Anna: { walk: [ ... ] }, Ben: { chat: "corner" } })`, guide `people` |
+| Something 40 seconds into the game | `game.after(40, f)` |
 | What changed since the last check | `scene_diff` tool: added, removed, moved, turned, resized, recoloured, hidden |
 | How fast the scene draws | `perf_check` tool: frames per second, draw calls, triangles, the five heaviest objects |
 | Why something is not on screen | `look` names objects that are in the scene but not in the picture, with the reason |
@@ -810,6 +927,7 @@ js/kit.js                     building blocks: game.kit.house, tree, dock, boat.
 js/scale-check.js             size and roof-shape check used by look (sizes in shared/agent-core/sizes.json)
 js/placement.js               placement check and fixes used by look; game.placeOn, stack, beside, scatter
 js/attachments.js             documents and pictures attached to a prompt
+js/questions.js               plan mode: the questions card, reading the model's questions, the answers as text
 js/plan.js                    the progress note read as a plan (Plan card, stage groups, plan-first rule)
 js/character*.js              Character mode: tools and pane, slimming, walk retargeting
 humanoit.mjs                  the link to a local Humanoit editor (its own MCP server over stdio)

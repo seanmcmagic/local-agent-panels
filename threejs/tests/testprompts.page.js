@@ -6,9 +6,9 @@ const until = async ( f, ms = 20000 ) => { const t = Date.now(); while ( Date.no
 export async function testTestPrompts( { base = null, shot = 'dataset' } = {} ) {
 
 	const out = {};
-	const tabs = document.querySelectorAll( '.view-tabs button' );
+	const tabs = document.querySelectorAll( '.view-tabs button' ), tests = [ ...tabs ].find( ( b ) => /Test prompts/.test( b.textContent ) );
 	out.tabs = [ ...tabs ].map( ( b ) => b.textContent );
-	tabs[ 1 ].click();
+	tests.click();
 	await until( () => document.querySelector( '.tp-rail button' ) );
 	const rail = () => [ ...document.querySelectorAll( '.tp-rail button' ) ];
 	out.rail = rail().map( ( b ) => b.textContent );

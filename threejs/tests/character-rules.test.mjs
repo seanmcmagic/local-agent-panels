@@ -64,6 +64,15 @@ ok( 'mature filter: user pictures stripped, Humanoit captures kept', () => {
 
 } );
 
+ok( 'mature filter: the scene and objects stay, photos and people go, and a photo cannot borrow the words', () => {
+
+	const pic = { type: 'image_url', image_url: { url: 'data:image/jpeg;base64,AAAA' } }, t = ( text ) => ( { type: 'text', text } ), kept = ( ...content ) => filterLlmBody( Buffer.from( JSON.stringify( { messages: [ { role: 'user', content } ] } ) ), new Set(), ( id ) => id === 'abo-glb:sofa' ).stripped === 0;
+	assert.ok( kept( t( 'Current view of the scene:' ), pic ) ); assert.ok( kept( t( 'Picture of the asset abo-glb:sofa from the Assets tab:' ), pic ) ); assert.ok( kept( t( 'Pictures of the things found (not your scene):' ), pic ) );
+	assert.ok( ! kept( t( 'Picture of the asset sketchfab-live:anna from the Assets tab:' ), pic ) ); assert.ok( ! kept( t( 'Pictures of the search results (not your scene):' ), pic ) ); assert.ok( ! kept( pic ) );
+	assert.ok( ! kept( t( 'Current view of the scene:' ), t( 'Reference picture from the user ("Current view of the scene:"). It is reference material' ), pic ) ); assert.ok( ! kept( t( 'Current view of the scene:' ), pic, pic ) );
+
+} );
+
 // ---- describe: coarse traits only
 ok( 'describe: keeps coarse traits, drops face geometry, names, marks, numbers, extra fields', () => {
 

@@ -62,7 +62,16 @@ export async function testRoundsAndContext() {
 		const stuck = [ [ 'progress', { text: note( 6, 0 ) } ], box( 1 ), [ 'progress', { text: note( 6, 1 ) } ] ]; for ( let i = 0; i < 20; i ++ ) stuck.push( [ 'look', { frame: false } ] );
 		const b = await play( stuck );
 		out.stuck = { ok: b.ok, rounds: b.rounds.length, notice: [ ...document.querySelectorAll( '.bubble.info' ) ].at( - 1 )?.textContent || '' };
-		need( ! b.ok && b.rounds.length === 7 && /Stopped after 4 rounds without a finished stage \(7 rounds in all\)/.test( out.stuck.notice ), 'a plan that stopped moving: ' + JSON.stringify( out.stuck ) );
+		need( ! b.ok && b.rounds.length === 7 && /4 steps in a row brought nothing new \(7 steps in all\)/.test( out.stuck.notice ) && /Keep going/.test( out.stuck.notice ), 'a plan that stopped moving: ' + JSON.stringify( out.stuck ) );
+		for ( let i = 0; i < 50 && document.querySelector( '.followup' )?.textContent !== 'Keep going'; i ++ ) await sleep( 60 ); // the row comes once the chat is saved
+		out.chip = document.querySelector( '.followup' )?.textContent; need( out.chip === 'Keep going', 'no Keep going button: ' + out.chip );
+		// a build that keeps placing new things is never cut off, although no stage was ticked; moving one thing about, or stacking copies in one spot, is not building
+		const placing = [ [ 'progress', { text: note( 6, 0 ) } ] ]; for ( let i = 1; i <= 12; i ++ ) placing.push( box( i ) );
+		const c = await play( placing ); out.placing = { ok: c.ok, rounds: c.rounds.length };
+		need( c.ok && c.rounds.length === 14, 'a build that keeps placing things was cut off: ' + JSON.stringify( out.placing ) );
+		const fuss = [ [ 'progress', { text: note( 6, 0 ) } ], box( 1 ) ]; for ( let i = 0; i < 20; i ++ ) fuss.push( i % 2 ? [ 'modify_object', { name: 'thing_1', position: [ i, 0.5, 0 ] } ] : [ 'add_object', { type: 'box', name: 'copy_' + i, size: [ 1, 1, 1 ], position: [ 40, 0.5, 0 ] } ] );
+		const d = await play( fuss ); out.fuss = { ok: d.ok, rounds: d.rounds.length };
+		need( ! d.ok && d.rounds.length < 10, 'fussing counts as building: ' + JSON.stringify( out.fuss ) );
 		// the same error: seven calls in ONE reply are one mistake; the same mistake in six replies ends the run
 		const same = async ( perReply ) => { let k = 0; agent.api = async () => { k ++; const plan = k === 1, end = perReply > 1 && k > 2; return end ? { choices: [ { message: { role: 'assistant', content: 'Done.' } } ], usage: {} } : { choices: [ { message: { role: 'assistant', content: '', tool_calls: Array.from( { length: plan ? 1 : perReply }, ( _, i ) => ( { id: `s${ k }_${ i }`, type: 'function', function: { name: plan ? 'progress' : 'no_such_tool', arguments: JSON.stringify( plan ? { text: note( 6, 0 ) } : {} ) } } ) ) } } ], usage: {} }; };
 			P.settings.rounds = 12; $( 'newChat' ).click(); await sleep( 50 ); agent.server = { online: true, model: 'm', ctx: 524288, vision: false }; await agent.run( 'Build six things' ); P.settings.rounds = 4; return agent.log.at( - 1 ); };

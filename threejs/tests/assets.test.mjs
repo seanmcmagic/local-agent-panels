@@ -86,7 +86,7 @@ await ok( 'motion search: clips for another skeleton are hidden, counted, and th
 	assert.equal( forHero.hidden.count, 2 );
 	assert.match( forHero.hidden.why, /different skeleton/ ); assert.match( forHero.hidden.why, /does not convert clips between skeletons/ );
 	const forMocap = await a.search( 'motion', 'walk', { family: 'mannequin' } );
-	assert.ok( forMocap.results.every( ( x ) => x.skeleton === 'mannequin' ) ); assert.equal( forMocap.hidden.count, 1 );
+	assert.ok( forMocap.results.every( ( x ) => x.fits === true && ! x.skeleton ) ); assert.equal( forMocap.hidden.count, 1 );
 	noPaths( forHero );
 
 } );
@@ -188,6 +188,99 @@ await ok( 'folders in Settings: only real folders are kept; unknown ids and file
 	const text = fs.readFileSync( path.join( out, 'CREDITS.txt' ), 'utf8' );
 	assert.equal( text.match( /Motion: CMU/g ).length, 1 ); assert.match( text, /- Line with break/ );
 	assert.equal( a.writeCredits( [], out ).lines, 0 );
+
+} );
+
+await ok( 'MetaHumans: only what metahumans.json lists, from inside its own folders; mocap clips count as fitting; raw Unreal exports stay unmatched', async () => {
+
+	const people = { format: 'threejs-panel-metahumans', outfits_dir: '../web/outfits', people: {
+		Testa: { file: 'Testa.glb', sex: 'woman', garments: [ { id: 'Jeans', slot: 'bottom', label: 'jeans', file: 'Testa_Jeans.glb' }, { id: 'Gone', slot: 'top', label: 'gone', file: 'missing.glb' }, { id: 'Out', slot: 'top', label: 'out', file: '../../../secret.glb' } ] },
+		Escape: { file: '../web/Bare.glb', sex: 'man', garments: [] } } };
+	put( 'mh/panel/metahumans.json', JSON.stringify( people ) ); put( 'mh/panel/Testa.glb', mixamoBody ); put( 'mh/web/Bare.glb', mixamoBody ); put( 'mh/web/outfits/Testa_Jeans.glb', mixamoBody ); put( 'secret.glb', mixamoBody );
+	const a = make( { THREEJS_PANEL_ASSETS: [ mine, path.join( tmp, 'mh' ) ].join( path.delimiter ) } );
+	assert.equal( a.status().metahumans, 1 ); // Escape points outside its folder
+	const found = await a.search( 'model', 'woman metahuman' ); assert.equal( found.results[ 0 ].id, 'metahuman:Testa' ); assert.equal( found.results[ 0 ].sex, 'woman' ); noPaths( found );
+	assert.equal( ( await a.search( 'model', 'bare' ) ).results.length, 0, 'the folders beside it are not offered' );
+	assert.ok( ! ( await a.search( 'model', 'metahuman', { people: false } ) ).results.some( ( x ) => x.id.startsWith( 'metahuman:' ) ), 'not offered in model tests' );
+	const r = await a.resolve( 'metahuman:Testa' ); assert.deepEqual( r.garments, [ { id: 'Jeans', slot: 'bottom', label: 'jeans' } ] ); assert.match( r.credit, /Epic/ ); noPaths( r );
+	assert.equal( ( await a.resolve( 'metahuman:Testa/Jeans' ) ).ok, true ); assert.equal( ( await a.resolve( 'metahuman:Testa/Out' ) ).ok, false );
+	const walk = await a.search( 'motion', 'walk', { family: 'metahuman' } ); assert.ok( walk.results.some( ( x ) => x.id.startsWith( 'cmu:' ) && x.fits && ! x.skeleton ) ); assert.ok( ! walk.results.some( ( x ) => x.skeleton === 'mixamo' ) );
+	put( 'mh/panel/voices/hello.wav', 'RIFF' ); put( 'mh/panel/voices/hello.face.json', JSON.stringify( { fps: 30, curves: { jawOpen: [ 0, 1 ] } } ) ); put( 'mh/panel/voices/silent.face.json', '{}' );
+	const b = make( { THREEJS_PANEL_ASSETS: path.join( tmp, 'mh' ) } ); assert.deepEqual( b.status().voices, [ 'hello' ] ); // a face without its sound is not a line
+	assert.deepEqual( ( await b.search( 'sound', 'hello' ) ).spoken_lines, [ 'hello' ] ); assert.deepEqual( ( await b.search( 'sound', 'voice speech' ) ).spoken_lines, [ 'hello' ] ); assert.equal( ( await b.search( 'sound', 'door' ) ).spoken_lines, undefined ); assert.equal( ( await b.search( 'sound', 'hello', { people: false } ) ).spoken_lines, undefined );
+	const line = await b.resolve( 'voice:hello' ); assert.deepEqual( line.face.curves.jawOpen, [ 0, 1 ] ); assert.ok( line.url ); noPaths( line );
+	assert.equal( make().status().metahumans, 0 );
+	assert.equal( familyOf( [ 'pelvis', 'spine_01', 'spine_05', 'thigh_l', 'FACIAL_L_Eye' ] ), 'other' );
+
+} );
+
+// ---- models sorted by look
+const chair = glb( { nodes: [ { name: 'Chair' } ], meshes: [ { primitives: [] } ] } );
+const lib = path.join( tmp, 'packs' ), at = ( rel, metres, more = {} ) => ( put( 'packs/' + rel, chair ), { file: rel, metres, licence: 'CC0', credit: '', triangles: 100, original: 'D:/Somebody/somebody/secret/' + rel, ...more } );
+const homeItems = [ at( 'real_home/furniture/chair_1.glb', [ 0.5, 1, 0.5 ] ), at( 'real_home/furniture/sofa_2.glb', [ 2, 0.8, 0.9 ], { licence: 'CC BY 4.0', credit: '"Sofa" by Ann (CC BY 4.0)', triangles: 90000 } ), at( 'real_home/plants/fern_1.glb', [ 0.4, 0.6, 0.4 ] ) ];
+for ( let k = 0; k < 130; k ++ ) homeItems.push( at( `real_home/decor/aa_thing_${ k }x.glb`, [ 0.1, 0.1, 0.1 ] ) ); // more files than one listing reads
+const peopleItems = [ at( 'real_people/people/nurse_female_1.glb', [ 1.7, 1.75, 0.3 ] ), at( 'real_people/people/female_adult_2.glb', [ 1.7, 1.75, 0.3 ] ) ], blockItems = [ at( 'lowpoly_town/furniture/chair_1.glb', [ 0.6, 0.9, 0.6 ] ), at( 'lowpoly_town/cars/taxi.glb', [ 1.8, 1.5, 4 ] ) ];
+for ( const [ n, items ] of [ [ 'real_home', homeItems ], [ 'real_people', peopleItems ], [ 'lowpoly_town', blockItems ] ] ) put( `packs/${ n }/INDEX.json`, JSON.stringify( { items } ) );
+put( 'packs/_pictures/looks.jpg', 'jpg' ); put( 'packs/real_home/_pictures/_overview.jpg', 'jpg' );
+for ( const f of [ 'furniture_1', 'furniture_2', 'furniture_3', 'furniture_old' ] ) put( `packs/real_home/_pictures/${ f }.jpg`, 'jpg' );
+put( 'outside.jpg', 'jpg' );
+put( 'packs/styles.json', JSON.stringify( { picture: '_pictures/looks.jpg', extras: [ { src: 'D:/Somebody/somebody/x' } ], styles: [
+	{ style: 'real_home', look: 'realistic', about: 'Homes', people: 'real_people or MetaHumans', picture: 'real_home/_pictures/_overview.jpg' }, { style: 'real_people', look: 'realistic', about: 'People', people: '' },
+	{ style: 'lowpoly_town', look: 'low-poly', about: 'A town', people: 'none', picture: '../outside.jpg' }, { style: '../my stuff', look: 'x' }, { style: 'not_there', look: 'x' } ] } ) );
+const packs = ( env = {} ) => make( { THREEJS_PANEL_ASSETS: [ lib, mine ].join( path.delimiter ), ...env } ), HOME = { looks: [ 'real_home' ] };
+
+await ok( 'looks: read from styles.json, only real folders inside the library, no path and no source file is told', () => {
+
+	const a = packs(), r = a.looks();
+	assert.deepEqual( r.looks.map( ( l ) => [ l.name, l.models ] ), [ [ 'real_home', 133 ], [ 'real_people', 2 ], [ 'lowpoly_town', 2 ] ] );
+	assert.equal( r.looks[ 0 ].people, 'real_people', 'MetaHumans are named only when there are any' );
+	assert.equal( r.pictures.length, 1 ); assert.ok( a.fileFor( r.pictures[ 0 ].split( '/' ).pop() ).endsWith( 'looks.jpg' ) );
+	assert.deepEqual( a.looks( { show: 'lowpoly_town' } ).pictures, [], 'a picture outside the library is not served' );
+	assert.equal( a.status().looks, 3 ); assert.equal( a.status().look_models, 137 );
+	const g = a.looks( { show: 'Real Home/Furniture' } );
+	assert.deepEqual( g.models, [ 'chair_1 (0.5 x 1 x 0.5)', 'sofa_2 (2 x 0.8 x 0.9)' ] ); assert.equal( g.pictures.length, 2, 'at most two sheets, and only this group\'s' );
+	assert.match( a.looks( { show: 'real_house' } ).error, /real_home, real_people, lowpoly_town/ ); assert.match( a.looks( { show: 'real_home/cars' } ).error, /furniture/ );
+	for ( const x of [ r, g, a.looks( { show: 'real_home' } ) ] ) { noPaths( x ); assert.ok( ! /somebody/.test( JSON.stringify( x ) ) ); }
+
+} );
+
+await ok( 'looks: a model search stays inside the chosen looks, says what others have, and asks nobody online', async () => {
+
+	const a = packs(); calls.length = 0;
+	const r = await a.search( 'model', 'chair', HOME );
+	assert.deepEqual( r.results.map( ( x ) => x.id ), [ 'real_home/chair_1' ] ); assert.deepEqual( r.results[ 0 ].size_m, [ 0.5, 1, 0.5 ] ); assert.deepEqual( r.in_other_looks, { lowpoly_town: 1 } );
+	assert.equal( ( await a.search( 'model', 'couch', HOME ) ).results[ 0 ].id, 'real_home/sofa_2', 'the same thing under another name' );
+	assert.equal( ( await a.search( 'model', 'sofa', HOME ) ).results[ 0 ].heavy, true );
+	const none = await a.search( 'model', 'woman', HOME ); assert.equal( none.results.length, 0 ); assert.deepEqual( none.in_other_looks, { real_people: 2 } ); assert.deepEqual( none.groups.real_home.sort(), [ 'decor', 'furniture', 'plants' ] );
+	assert.ok( ( await a.search( 'model', 'yellow taxi chair', HOME ) ).results.every( ( x ) => x.look === 'real_home' ), 'the word-by-word search leaves the look' );
+	assert.equal( ( await a.search( 'model', 'hero', HOME ) ).results[ 0 ].id, 'models:Hero.glb', 'the panel\'s own models folder is always searched' );
+	for ( const q of [ 'person walking', 'woman', 'casual woman', 'pedestrian' ] ) assert.equal( ( await a.search( 'model', q, { looks: [ 'real_people' ] } ) ).results[ 0 ]?.id, 'real_people/female_adult_2', q + ': somebody in everyday clothes first' );
+	assert.equal( ( await a.search( 'model', 'nurse', { looks: [ 'real_people' ] } ) ).results[ 0 ].id, 'real_people/nurse_female_1' );
+	assert.equal( calls.length, 0 );
+	assert.deepEqual( ( await a.search( 'model', 'chair' ) ).results.filter( ( x ) => x.look ).map( ( x ) => x.id ).sort(), [ 'lowpoly_town/chair_1', 'real_home/chair_1' ], 'no look chosen: everything' );
+	assert.ok( ( await a.search( 'model', 'stool' ) ).results.some( ( x ) => x.id === 'polyhaven:wooden_stool_01' ) );
+	assert.equal( ( await a.search( 'hdri', '', HOME ) ).results[ 0 ].name, 'noon', 'skies are not held to the look' );
+	assert.ok( ( await a.search( 'motion', 'walk', HOME ) ).results.length > 1, 'nor are movements' ); noPaths( r );
+
+} );
+
+await ok( 'looks: a name read off a picture sheet finds its model, however many files there are, with its licence and credit', async () => {
+
+	const a = packs(), id = async ( x, o = HOME ) => ( await a.resolve( x, o ) ).id;
+	assert.equal( await id( 'real_home/sofa_2' ), 'real_home/sofa_2' ); assert.equal( await id( 'real_home/furniture/Sofa 2.glb' ), 'real_home/sofa_2' ); assert.equal( await id( 'fern 1' ), 'real_home/fern_1' );
+	assert.equal( await id( 'fern' ), 'real_home/fern_1', 'a label read without its number' ); assert.equal( await id( 'chair 1', { looks: [ 'lowpoly_town' ] } ), 'lowpoly_town/chair_1', 'the chosen look first' );
+	assert.equal( await id( 'real_people/nurse_female_1' ), 'real_people/nurse_female_1', 'a model of another look can still be named' ); assert.equal( ( await a.resolve( 'real_home/taxi', HOME ) ).ok, false );
+	const r = await a.resolve( 'real_home/sofa_2' ); assert.match( r.credit, /by Ann/ ); assert.equal( r.licence, 'CC BY 4.0' ); assert.equal( r.look, 'real_home' ); assert.equal( r.kind, 'model' ); noPaths( r );
+	assert.equal( ( await a.resolve( 'folder1:real_home/plants/fern_1.glb' ) ).ok, true, 'ids of earlier chats still work' );
+
+} );
+
+await ok( 'looks: a folder without a styles.json, or with a broken one, works as before', async () => {
+
+	assert.equal( make().status().looks, 0 ); assert.match( make().looks().error, /search_assets/ );
+	put( 'broken/styles.json', '{ "styles": 5' ); put( 'broken/thing/chair_9.glb', chair );
+	const b = make( { THREEJS_PANEL_ASSETS: path.join( tmp, 'broken' ) } ); assert.equal( b.status().looks, 0 );
+	assert.equal( ( await b.search( 'model', 'chair', HOME ) ).results[ 0 ].id, 'folder1:thing/chair_9.glb' );
 
 } );
 

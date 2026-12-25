@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0 (2026-12-25)
+
+A three.js panel release. The other panels are unchanged. Details: [threejs/CHANGELOG.md](threejs/CHANGELOG.md).
+
+- **Real places:** name a city, a street or a neighborhood and the panel builds it from OpenStreetMap: true streets, buildings with their heights,
+  shop names and the name of the street you are on.
+- **A city that moves:** traffic with working lights, buses and taxis; cars, bikes, skateboards, a helicopter, a plane and a boat to ride; the Metro.
+- **A main menu and controller support** in every walkable real place.
+- **Real sky and weather:** a computed sky with day and night, rain, snow and now and then a sandstorm.
+- **Assets tab:** about 18,500 free models with pictures, and Sketchfab and itch.io live. **Share with your agent** puts a model into your message.
+- **Questions first:** before a big build the model asks what it needs to know in one card, then waits for **Build it**.
+- **People who live in the scene:** they walk, chat, greet you, step aside and run from the rain, also in exported games.
+
 ## 0.3.0 (2026-12-23)
 
 - **Ready-made magic effects:** `game.vfx` plays lightning, frost, plasma, portals, shields, smoke and explosions from 00GameDevs (MIT, bundled), in the

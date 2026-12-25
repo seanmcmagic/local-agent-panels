@@ -123,7 +123,7 @@ function coplanarPairs( THREE, roots, L ) {
 	const groups = new Map(); // normal key -> [ { mesh, plane, flat } ]
 	for ( const r of roots ) r.traverse( ( o ) => {
 
-		if ( ! o.isMesh || ! visible( o ) ) return;
+		if ( ! o.isMesh || ! visible( o ) || o.parent?.userData?.place ) return; // a real place sorts its own layers (js/place.js)
 		const mp = meshPlanes( THREE, o, L );
 		if ( ! mp ) return;
 		for ( const p of mp.planes ) { let list = groups.get( p.nkey ); if ( ! list ) groups.set( p.nkey, list = [] ); list.push( { mesh: o, plane: p, flat: mp.flat } ); }

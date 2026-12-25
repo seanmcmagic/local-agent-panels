@@ -164,7 +164,7 @@ async function main() {
 	const userDir = fs.mkdtempSync( path.join( os.tmpdir(), 'threejs-panel-chrome-' ) );
 	const chromeArgs = [
 		...( o.headful ? [ '--window-position=40,40' ] : [ '--headless=new' ] ), `--user-data-dir=${ userDir }`, '--remote-debugging-port=0', `--window-size=${ w },${ h }`,
-		'--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--hide-scrollbars',
+		'--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio', '--hide-scrollbars', ...( o.sound ? [ '--autoplay-policy=no-user-gesture-required' ] : [] ), // --sound: as after the user's first click
 		'--disable-background-timer-throttling', '--disable-renderer-backgrounding',
 		...( o.gpu ? [ '--enable-unsafe-webgpu', '--enable-features=Vulkan', '--ignore-gpu-blocklist', ...( o.uncapped ? [ '--disable-frame-rate-limit', '--disable-gpu-vsync' ] : [] ) ] : [ '--use-angle=swiftshader', '--enable-unsafe-swiftshader' ] ),
 		'about:blank',

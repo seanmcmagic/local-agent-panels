@@ -83,6 +83,42 @@ export async function testRigs( modes = Object.keys( MOVES ) ) {
 
 }
 
+/** Third person: a capsule (origin in its middle) and a hero with its origin at the feet stand on the floor, land after a jump, stop at a wall, pass a doorway, climb a low step, walk through a pickup. */
+export async function testWalking() {
+
+	const vp = window.__vp, t = Object.fromEntries( buildTools( vp, {} ).map( ( x ) => [ x.name, x ] ) ), out = {};
+	const call = async ( name, a ) => { const r = await t[ name ].run( a ), s = typeof r === 'string' ? r : r.text; try { return JSON.parse( s ); } catch { return s; } };
+	const must = ( ok, what ) => { if ( ! ok ) throw new Error( what ); }, rig = await ( await fetch( '/skills/rigs/third-person.js' ) ).text();
+	for ( const kind of [ 'capsule', 'feet' ] ) {
+
+		if ( vp.game.playing ) await call( 'game', { action: 'stop' } );
+		vp.clear(); vp.game.scripts = new Map(); vp.resetCallbacks(); vp.game.mode = 'third-person';
+		const half = kind === 'capsule' ? 0.9 : 0;
+		await call( 'run_js', { code: `
+const add = ( n, s, x, y, z ) => { const m = new THREE.Mesh( new THREE.BoxGeometry( ...s ), new THREE.MeshStandardMaterial() ); m.name = n; m.position.set( x, y, z ); scene.add( m ); return m; };
+add( 'ground', [ 60, 0.2, 60 ], 0, - 0.1, 0 );
+add( 'left', [ 8, 3, 0.2 ], - 4.6, 1.5, 5 ); add( 'right', [ 8, 3, 0.2 ], 4.6, 1.5, 5 ); add( 'lintel', [ 1.2, 0.8, 0.2 ], 0, 2.6, 5 );
+add( 'coin', [ 0.4, 0.4, 0.4 ], 0, 1, 2 ); add( 'kerb', [ 2, 0.2, 1 ], 0, 0.1, 7.5 );
+const p = new THREE.Mesh( new THREE.CapsuleGeometry( 0.3, 1.2 ), new THREE.MeshStandardMaterial() ); if ( ${ ! half } ) p.geometry.translate( 0, 0.9, 0 ); p.name = 'player'; p.position.y = ${ half }; scene.add( p );` } );
+		const saved = await call( 'run_js', { code: rig, script: 'camera' } ); must( saved.ok, JSON.stringify( saved ) );
+		await call( 'run_js', { code: "const m = new THREE.Mesh( new THREE.BoxGeometry( 2, 2, 0.2 ), new THREE.MeshStandardMaterial() ); m.name = 'late'; m.position.set( 3, 1, 3 ); scene.add( m );" } ); // built after the camera script
+		const hero = vp.scene.getObjectByName( 'player' ), feet = () => hero.position.y - half, at = ( x ) => { hero.position.set( x, half, 0 ); };
+		await call( 'game', { action: 'play' } ); await sleep( 300 ); must( Math.abs( feet() ) < 0.02, `${ kind }: stands on the floor: ${ feet() }` );
+		let high = 0; const watch = setInterval( () => { high = Math.max( high, feet() ); }, 16 );
+		await call( 'game', { action: 'press', keys: [ 'space' ], seconds: 0.15 } ); for ( const end = performance.now() + 8000; performance.now() < end && ( high <= 0.5 || Math.abs( feet() ) >= 0.02 ); ) await sleep( 20 ); await sleep( 200 ); clearInterval( watch ); // a busy graphics card draws few frames, and the jump then takes longer
+		must( high > 0.5 && Math.abs( feet() ) < 0.02, `${ kind }: jumps and lands on its feet: ${ high } ${ feet() }` );
+		for ( let i = 0; i < 4 && hero.position.z <= 5.6; i ++ ) await call( 'game', { action: 'press', keys: [ 'w' ], seconds: 2 } ); // 0.3 m a frame at most: a busy computer needs longer, a wall holds for ever
+		must( hero.position.z > 5.6, `${ kind }: through the pickup and the doorway: ${ hero.position.toArray() }` );
+		hero.position.set( 0, half, 7.5 ); await sleep( 250 ); must( Math.abs( feet() - 0.2 ) < 0.03, `${ kind }: on the kerb: ${ feet() }` );
+		at( 3 ); await sleep( 1200 ); await call( 'game', { action: 'press', keys: [ 'w' ], seconds: 2 } ); must( hero.position.z > 2 && hero.position.z < 2.75, `${ kind }: stops at the wall built later: ${ hero.position.toArray() }` );
+		out[ kind ] = { jump: + high.toFixed( 2 ), late_wall_z: + hero.position.z.toFixed( 2 ) };
+		await call( 'game', { action: 'stop' } );
+
+	}
+	return { ok: true, ...out };
+
+}
+
 /** The check must fail when a game runs another mode's rig (mode, rig used). */
 export async function testWrongRigs( pairs = [ [ 'first-person', 'third-person' ], [ 'third-person', 'first-person' ], [ 'top-down', 'third-person' ], [ 'side-scroller', 'top-down' ], [ 'isometric', 'first-person' ], [ 'racing', 'side-scroller' ] ] ) {
 

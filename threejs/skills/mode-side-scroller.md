@@ -28,7 +28,7 @@ Fails when the camera tilts more than 25° up or down, is turned away from the z
 Save it as the `camera` script. The hero is the object named `player`; the rig walks it, jumps it and stops it at walls.
 <!-- rig: side-scroller.js -->
 ```js
-// Side-scroller rig (three.js r188, 2.5D): the hero runs along x and jumps; the camera looks along -z from the
+// Side-scroller rig (three.js r187, 2.5D): the hero runs along x and jumps; the camera looks along -z from the
 // side, follows x with a look-ahead and y gently, and never turns. A / D or the left stick run; Space / A jumps
 // (hold for higher, release early for a short hop). Save as a game script: run_js with script: "camera".
 const CAM = {

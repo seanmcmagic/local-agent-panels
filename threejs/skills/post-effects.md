@@ -1,8 +1,11 @@
 ---
 name: post-effects
-description: Bloom, glow, outlines, anti-aliasing and ambient occlusion with EffectComposer and game.composer, as a saved script.
+description: Bloom, glow, outlines and anti-aliasing with EffectComposer and game.composer, as a saved script.
 ---
-# Post effects (bloom, outline, AA, AO)
+# Post effects (bloom, outline, AA)
+
+Contact shade (ambient occlusion), bounced light, haze and wet reflections come with `game.look( 'real' )`, guide `day-night-weather`.
+Do not build a second composer beside a `game.look`.
 
 Build an `EffectComposer`, then set **`game.composer = composer`**: the panel draws through it every frame, in `look`
 pictures, in play mode and in the exported game. `game.composer = null` turns it off. Order: `RenderPass` first, then
