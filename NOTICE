@@ -62,6 +62,14 @@ installed it. Sculta is optional and is not bundled: no Sculta code, binary, ref
 here. The panel only starts the user's own copy and reads what it prints; `threejs/skills/sculta-props.md` is
 written for this panel.
 
+GNM Head v4 (threejs/vendor/gnm/face.bin.gz, the faces of game.realPerson)
+  Google LLC. Apache License 2.0. threejs/vendor/gnm/LICENSE; what was changed: threejs/vendor/gnm/NOTICE.md
+  https://github.com/google/GNM
+MakeHuman system assets (threejs/vendor/makehuman/ and the skins in threejs/vendor/gnm/: body, skins, clothes, shoes)
+  Data Collection AB, Joel Palmius and Jonas Hauquier. CC0 1.0. threejs/vendor/makehuman/NOTICE.md
+  http://www.makehumancommunity.org
+Games exported with realistic people carry both, with their licences and credits, inside the file.
+
 PrimeIcons (threejs/vendor/primeicons/)
   Copyright (c) 2016-present PrimeTek. MIT License. threejs/vendor/primeicons/PRIMEICONS_LICENSE.txt
   https://github.com/primefaces/primeicons

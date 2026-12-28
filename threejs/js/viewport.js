@@ -8,6 +8,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { isRuntimeObject } from './addons.js';
 import { wholeTurn } from './placement.js';
 import { emptyPlace, fillPlace } from './place.js';
+import { makeRealPeople } from './real-people.js';
+import { matureState } from './mature.js';
 
 // Opt-in WebGPU spike: open the panel with ?renderer=webgpu. WebGL is the default and is not touched by it.
 // The Settings switch (saved) or ?renderer=webgpu turns it on; ?renderer=webgl always turns it off.
@@ -96,6 +98,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 		}
 
+		if ( ! game.frozen ) try { api.realPeople.tick( dt ); } catch ( e ) { console.error( 'realistic people stopped: ' + ( e.message || e ) ); } // after the scripts of this frame (js/real-people.js)
 		const ms = performance.now();
 		for ( let i = pops.length - 1; i >= 0; i -- ) {
 
@@ -125,6 +128,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 	// Post-processing: a script sets game.composer = an EffectComposer and it draws every frame, in `look` and in exports.
 	function draw( dt = 0 ) {
 
+		api.realPeople.near( renderer.domElement.height );
 		if ( game.composer ) {
 
 			try { game.composer.render( dt ); return; } catch ( e ) { console.error( 'post-processing turned off after an error: ' + ( e.message || e ) ); game.composer = null; }
@@ -313,8 +317,31 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 	}
 
+	/**
+	 * An InstancedMesh that draws more copies than it has room for reads places that do not exist: its box turns into
+	 * NaN, and framing it then blanks the whole view (measured: 194 floor seams in a mesh made for 96). Draw only the
+	 * copies there is room for. Returns what was wrong, for the model.
+	 */
+	function fixInstances() {
+
+		const said = [];
+		scene.traverse( ( o ) => {
+
+			if ( ! o.isInstancedMesh || o.count <= o.instanceMatrix.count ) return;
+			said.push( `${ o.name || 'an InstancedMesh' } asks for ${ o.count } copies but was made for ${ o.instanceMatrix.count }, so the last ${ o.count - o.instanceMatrix.count } are missing. Make it again with new THREE.InstancedMesh( geometry, material, ${ o.count } ).` );
+			o.count = o.instanceMatrix.count; o.boundingBox = null; o.boundingSphere = null;
+
+		} );
+		return said;
+
+	}
+
 	/** Point the camera at everything (or at `objects`), keeping the current view direction. */
 	function frame( objects = contentRoots(), { smooth = false } = {} ) {
+
+		fixInstances();
+		// One object whose size or place is not a number would put the camera at NaN, and then nothing is drawn at all.
+		objects = objects.filter( ( o ) => { const b = new THREE.Box3().setFromObject( o ); return ! [ ...b.min.toArray(), ...b.max.toArray() ].some( Number.isNaN ); } );
 
 		// Ground planes would dominate the box: leave them out when anything else exists.
 		let pick = objects.filter( ( o ) => ! o.isLight && o.userData.shape !== 'plane' );
@@ -532,6 +559,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 		game.drafts = null; game.scripts = new Map( snap.scripts || [] ); // the caller re-runs them (tools.runScripts)
 		const loaded = await new THREE.ObjectLoader().parseAsync( snap.json ); fillPlace( THREE, loaded ); loaded.traverse( wholeTurn );
 		for ( const c of [ ...loaded.children ] ) scene.add( c );
+		api.realPeople.refill(); await api.realPeople.done().catch( ( e ) => console.error( e.message ) ); // realistic people are saved as settings and made again
 		for ( const { o, name, visible, position, quaternion, scale, look } of snap.people || [] ) { Object.assign( o, { name, visible } ); o.position.copy( position ); o.quaternion.copy( quaternion ); wholeTurn( o ); o.scale.copy( scale ); scene.add( o ); await api.setPersonState?.( o, look ); }
 		scene.background = loaded.background || new THREE.Color( 0x202024 );
 		scene.fog = loaded.fog || null;
@@ -546,7 +574,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 		// serialize) stay out; the game scripts that made them build them again.
 		const helpers = scene.children.filter( ( o ) => o.userData.helper || isRuntimeObject( o ) );
 		for ( const h of helpers ) scene.remove( h );
-		const putBack = emptyPlace( scene ); // a real place is saved as map data and built again
+		const bodies = api.realPeople.empty(), putBack = emptyPlace( scene ); // a real place is saved as map data and built again
 		const env = scene.environment, bg = scene.background;
 		scene.environment = null; // a PMREM render target does not serialize
 		if ( bg && bg.isRenderTargetTexture ) scene.background = null; // a render-target background (from a Sky) neither
@@ -585,7 +613,7 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 		} finally {
 
-			putBack();
+			putBack(); bodies();
 			for ( const [ o, d ] of datas ) o.userData = d;
 			for ( const [ o, g ] of swapped ) { o.geometry.dispose(); o.geometry = g; }
 			scene.environment = env;
@@ -596,7 +624,8 @@ export function createViewport( host, { gpu = null, gpuRenderer = null } = {} ) 
 
 	}
 
-	const api = { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, subjectView, capture, captureViews, clear, toJSON, contentRoots, onFrame, added, finishPops, snapshot, restore, game, play, atStart, keepPose, resetCallbacks };
+	const api = { THREE, renderer, scene, camera, controls, mixers, effects, frame, backdrops: () => lastBackdrops, subjectView, capture, captureViews, clear, toJSON, contentRoots, fixInstances, onFrame, added, finishPops, snapshot, restore, game, play, atStart, keepPose, resetCallbacks };
+	api.realPeople = makeRealPeople( scene, { camera, adultOnly: () => matureState.on } );
 	return api;
 
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0 (2026-12-27)
+
+A three.js panel release. The other panels are unchanged. Details: [threejs/CHANGELOG.md](threejs/CHANGELOG.md).
+
+- **Realistic people from a few words:** "a tired cook in his fifties" gives a whole dressed person with a new face, real hair and hands, who breathes, blinks,
+  walks, runs, waves and carries things. Made on your own PC in a second or two, also in exported games. With GNM Head by Google and MakeHuman.
+- **They sit, kneel, lie down, hug and stand together,** with twelve moods, long and bright-coloured hair, swimwear, and an anime style on the same body. A camera helper finds a view that shows everybody.
+- **Pools and hot tubs** that people can stand and sit in.
+- **Mature mode (18+), off by default, is now one switch for the whole panel** instead of Character mode only.
+- **Drawn people and creatures from numbers** (0.4.1): anime and cartoon characters without any download.
+
 ## 0.4.0 (2026-12-25)
 
 A three.js panel release. The other panels are unchanged. Details: [threejs/CHANGELOG.md](threejs/CHANGELOG.md).

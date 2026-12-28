@@ -16,6 +16,7 @@ import { ASK, PLAN_ONLY, GO, readQuestions, answersText, isBroad, questionCard }
 import { assetTools, ASSET_RULE } from './assets.js';
 import { placeTool, placeRule } from './place.js';
 import { syncCharacter, characterInstructions, isCharacterRequest, characterRunTags, takePendingPicture, recordPictureBuild, useReference, shrinkPicture } from './character.js';
+import { matureState, refreshMature, setMature, matureConsent, matureNote, matureInstructions, onMature } from './mature.js';
 import { createPicker, setBuiltin } from './picker.js';
 import { createTestPrompts } from './testprompts.js';
 import { createLibrary } from './library.js';
@@ -320,7 +321,7 @@ function refreshChip() {
 // ------------------------------------------------------------------- agent
 
 // The three.js names for the helpers the shared placement rule speaks of (js/placement.js, guide "placement").
-const DECK_RULE = 'Sounds and particles in run_js are ready, never write your own: game.sfx.play("coin"), game.burst("sparks", position), game.trail(object), and bigger ready-made effects with game.vfx("thunder-strike", enemy); guides sfx, vfx-bursts, vfx-effects. A game\'s look and its title, pause, HUD, win and lose screens are ready too: await game.look("golden"), game.shell({title, start}), game.hud({Score}), game.win(), game.lose(), game.running; read the guide finished-game before you write any of them.';
+const DECK_RULE = 'Sounds and particles in run_js are ready, never write your own: game.sfx.play("coin"), game.burst("sparks", position), game.trail(object), and bigger ready-made effects with game.vfx("thunder-strike", enemy); guides sfx, vfx-bursts, vfx-effects. A game\'s look and its title, pause, HUD, win and lose screens are ready too: await game.look("golden"), game.shell({title, start}), game.hud({Score}), game.win(), game.lose(), game.running; read the guide finished-game before you write any of them. A person is one call, never capsules and spheres. Realistic (the normal case): game.realPerson({ name, sex, age, build, clothes, hair, mood, at }), a dressed grown person who breathes, blinks and walks by themselves (p.walk, p.speed, p.attach); read the guide real-person first. Cartoon or anime style: game.sculpt.person({ hair, face, wear, coat, shoes }); read the guide sculpt first.';
 const PLACE_HELPERS = 'Placement helpers in run_js: game.placeOn(obj, [x, z] or surface), game.stack(top, bottom), game.beside(obj, target, { side, gap, on }), game.scatter(make, { count, area, only, avoid }), game.tagSurface(obj, type). Ready-made blocks at real sizes, to use before building your own: game.kit.house / tree / terrace / road / dock / boat / fence / lampPost / bench / well ({ at: [x, z] }), guide: kit; worked examples: guides example-harbour-village, example-campsite, example-market-square. look returns a "placement" list; look with fix_placement: true fixes floating and sunk objects. Guide: placement.';
 
 const undoStack = [];
@@ -329,7 +330,7 @@ let chatMode = null; // game mode of this chat: null = not decided yet; 'scene',
 const agent = new Agent( {
 	tools,
 	settings: () => settings,
-	system: () => buildSystem( skillList, [ coreText?.progress_rule, coreText?.plan_rule, coreText?.place_rule, coreText?.place_rule && PLACE_HELPERS, coreText?.layout_rule, coreText?.split_rule, ASSET_RULE, vp.hasLooks && LOOKS_RULE, DECK_RULE, modeInstructions( chatMode ), characterInstructions( chatMode ), ! [ 'print', 'character' ].includes( chatMode ) && placeRule( vp.request ) ].filter( Boolean ).join( '\n' ) ),
+	system: () => buildSystem( chatMode === 'character' ? skillList : skillList.filter( ( k ) => ! /^(character-|humanoit)/.test( k.name ) ), [ coreText?.progress_rule, coreText?.plan_rule, coreText?.place_rule, coreText?.place_rule && PLACE_HELPERS, coreText?.layout_rule, coreText?.split_rule, ASSET_RULE, vp.hasLooks && LOOKS_RULE, DECK_RULE, modeInstructions( chatMode ), matureInstructions( chatMode ), characterInstructions( chatMode ), ! [ 'print', 'character' ].includes( chatMode ) && placeRule( vp.request ) ].filter( Boolean ).join( '\n' ) ),
 	vp,
 	ui: {
 		user: ( t ) => ( t ? addBubble( 'user', t ) : null ), // empty: the bubble is already there (mode card)
@@ -413,7 +414,7 @@ async function refreshMetaHumans( st = null ) {
 skillsReady.then( () => refreshSculta() ).then( () => refreshAndroid() ).then( () => refreshMaterials() ).then( () => refreshMetaHumans() );
 const inScene = ( mark ) => { let yes = false; vp.scene.traverse( ( o ) => { if ( o.userData[ mark ] ) yes = true; } ); return yes; };
 agent.sceneCaption = () => ( chatMode === 'character' && inScene( 'web_person' ) ? 'Current view of the scene, with a person from a website:' : '' ); // no model for a mature character
-agent.runTags = () => ( { ...( chatMode === 'character' ? characterRunTags() : {} ), ...( personOf( vp.scene ) ? { metahuman: true } : {} ), ...( inScene( 'age_restricted' ) ? { mature: true } : {} ) } ); // mature runs are not shareable; picture builds keep their reference
+agent.runTags = () => ( { ...( chatMode === 'character' ? characterRunTags() : {} ), ...( personOf( vp.scene ) ? { metahuman: true } : {} ), ...( matureState.on || inScene( 'age_restricted' ) ? { mature: true } : {} ) } ); // mature runs are not shareable; picture builds keep their reference
 coreReady.then( () => { agent.coreText = coreText; } );
 
 async function probe() {
@@ -1151,6 +1152,17 @@ function buildSettings( rebuildPresets = false ) {
 
 }
 
+// Mature mode (18+): one switch for the whole panel, behind the consent card (js/mature.js). The server keeps it.
+onMature( ( m ) => {
+
+	$( 'maturePill' ).textContent = m.on ? 'on' : 'off'; $( 'maturePill' ).classList.toggle( 'on', m.on );
+	$( 'matureBtn' ).textContent = m.on ? 'Turn off' : 'Turn on…';
+	$( 'matureNote' ).textContent = matureNote( m );
+	$( 'matureBadge' ).hidden = ! m.on;
+
+} );
+$( 'matureBtn' ).onclick = async () => { if ( matureState.on ) await setMature( false ); else await matureConsent(); };
+refreshMature();
 $( 'thinking' ).onchange = () => { settings.thinking = $( 'thinking' ).checked; persist(); refreshChip(); };
 $( 'rounds' ).onchange = () => { settings.rounds = Math.max( 1, + $( 'rounds' ).value || 30 ); persist(); };
 $( 'vision' ).onchange = () => { settings.vision = $( 'vision' ).checked ? 'auto' : 'off'; persist(); };

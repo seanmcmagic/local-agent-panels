@@ -16,6 +16,7 @@ k.dock({ name: 'Dock_1', at: [0, -5], length: 12 });                 // runs alo
 const boat = k.boat();  game.beside(boat, 'Dock_1', { side: 'x+', gap: 0.4, on: 'water' });
 game.scatter(i => k.tree({ kind: i % 2 ? 'pine' : 'round', h: 5 + i % 3 }),
   { count: 20, area: [-21, -46, 21, -6], only: 'grass', avoid: ['House_*', 'Road_1'], spacing: 3 });
+k.pool({ at: [0, 0], w: 4, d: 3, floor: [9, 8] });                    // sunk into the floor and brings that floor: add no other floor over it
 k.lampPost({ at: [-6, -10] });  k.bench({ at: [6, -10] });  k.well({ at: [-3, -30] });  k.fence({ from: [12, -20], to: [20, -20] });
 ```
 Change a block after making it: recolour (`byName('House_1_roof').material.color.set('#345')`), scale the group, add

@@ -1,5 +1,42 @@
 # Changelog
 
+## 0.5.0 (2026-12-27)
+
+- **Realistic people from a few words.** Ask for "a tired cook in his fifties" and one call, `game.realPerson( { name: 'Cook', sex: 'male', age: 54, clothes: 'cook', mood: 'tired' } )`, makes a whole
+  dressed grown person: a new face, hair made of thousands of single hairs, hands, clothes and shoes. They breathe, blink and look about by themselves. Nothing to download, no account, no AI service: every face
+  is worked out on your own PC in a second or two, and the same name always gives the same person.
+- **Plain settings:** sex, age (18 to 95), build, height, ancestry or a mix of them, hair ("short grey", "blonde bob"), beard, twenty kinds of clothes in any colour, swimwear included, an apron, shoes, twelve moods. A wrong
+  value says what it must be.
+- **They walk and run on feet that stay where they are put:** `p.walk( [ [ 0, 3 ], [ 0, -3 ] ] )`, or set `p.speed` for a player you steer. `p.attach( 'HandR', torch )` puts things in their hands, on their head or back.
+- **Arms do things:** hold a torch, carry a tray, hold a mug upright, point, raise a hand, wave, talk with the hands, hands on hips: `p.arms( 'wave' )`. What the hand holds stays level.
+- **Light enough for a tablet:** hairs you cannot see from where you stand are not drawn. Ten people walk at 58 pictures a second on an Android tablet.
+- **In exported games too,** in one file that works offline, with the credits and licences inside (about 25 MB more).
+- **Long hair and bright colours:** shoulder-length and long hair that lies on the body, and pink, blue, purple, green and other bright colours by name.
+- **Anime people on the same body:** `style: 'anime'` gives a drawn head and hair with the same clothes, poses and walk. Moods show on the drawn face too: eyes, brows, mouth and blush.
+- **They sit, kneel, lie down and lean,** and change smoothly from one to the other: `p.sit( 0.45 )`, `p.kneel()`, `p.lie( 'back', 0.5 )`, `p.stand()`. `p.motion( 'sway' )` repeats a movement.
+- **People together:** `game.realPerson.pair( a, b, 'embrace' )` places two people, poses them and puts their hands on each other: a hug, a kiss, side by side on a bench. `circle` makes a ring
+  of three or more. They find the floor, bed or pool under them. `p.touch( 'right', other, 'shoulder' )` keeps a hand on somebody who moves, and `p.face( other )` turns the head to them.
+- **A camera that finds them:** `game.realPerson.view()` gives a camera place that shows everybody, looks for a side without a wall in the way, and says when somebody is hidden or too far off.
+- **A pool or hot tub:** `game.kit.pool( { at: [ 0, 0 ], w: 4, d: 3 } )` is sunk into the floor and brings the floor round it, so nothing covers the people in it.
+- **Mature mode (18+) is now one switch for the whole panel,** in Settings. It was only in Character mode before. Still off by default and behind the same 18+ confirmation, with an 18+ mark at the top while it is on.
+  It adds underwear, lingerie, undressed adults and intimate poses, movements and moods to `game.realPerson`; with it off, asking for one gives a plain message. While it is on, realistic people are 25 or older and drawn people get an adult face and head size. No likeness of a real person, no sharing
+  to the gallery, chats are not saved, and your own pictures are not sent to the model.
+- The size check no longer calls somebody who sits or lies down too small.
+- Test runs first close test browsers that an earlier, interrupted run left open. Fifteen of them had made a local model about ten times slower.
+- Not there yet: dresses, robes, hats (make one and attach it to the head), heels and jewellery. Bodies can pass through each other when people are close.
+- The checks take a character as one thing and no longer look at its bones, and the guides for the Humanoit editor are only offered in Character mode.
+- Made with [GNM Head](https://github.com/google/GNM) by Google (Apache License 2.0) and the body, skins and clothes of [MakeHuman](http://www.makehumancommunity.org) (CC0; one part from its community is CC-BY, see `vendor/makehuman/NOTICE.md`). Guide: `real-person`.
+
+## 0.4.1 (2026-12-26)
+
+- **The view no longer goes blank** when a script draws more copies of a thing than it made room for. The copies that fit are drawn, and the model is told which are missing and how to fix it.
+- **Drawn people from one call:** `game.sculpt.person( {...} )` makes a whole figure in the style of an animated film: body, face, hair, clothes, coat, boots, and a walk and run whose feet
+  stay where they are put. Older faces (`age`), moustaches and beards too. An apron that hangs over the legs. `p.walk( [ [ 0, 3 ], [ 0, -3 ] ] )` sends the person from place to place, and `game.sculpt.get( name )` finds them again in another script. Strong lamps do not burn the drawn colours out. Speed is in real metres a second at any height. Before this, models built people from tubes and balls. It works in exported games. Guide: `sculpt`.
+- **Its parts for anything smooth:** `game.sculpt.skin`, `tube`, `drape`, `toon` and `ink` make animals, vases, creatures and cloth from a few cross-sections.
+- **Settings that explain themselves:** a wrong value says what it must be, and a setting that does not exist is listed in the answer instead of being passed over in silence.
+- **The portable app can be opened twice.** A second start used to delete the files of the copy that was already running. Each start now unpacks into its own folder.
+- **Test runs close their browser.** The test tool could leave one running unseen, which slowed the PC down.
+
 ## 0.4.0 (2026-12-25)
 
 - **Plan mode: questions first, inside the panel.** Before a big build (a game, a town, a whole place) the model asks what it needs to know, all in one card:

@@ -1,7 +1,7 @@
 {
   "name": "threejs-local-agent-panel",
   "productName": "three.js Local Agent Panel",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Desktop app for the three.js Local Agent Panel: runs the panel server and opens it in its own window.",
   "license": "MIT",
   "author": "seanmcmagic",
@@ -78,7 +78,8 @@
       "icon": "build/icon.ico"
     },
     "portable": {
-      "artifactName": "threejs-local-agent-panel-${version}-portable.exe"
+      "artifactName": "threejs-local-agent-panel-${version}-portable.exe",
+      "unpackDirName": true
     },
     "nsis": {
       "artifactName": "threejs-local-agent-panel-${version}-setup.exe",

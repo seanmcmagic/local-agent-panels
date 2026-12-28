@@ -11,7 +11,7 @@ The panels follow the design of the agent panel in Artokun's
 [comfyui-mcp](https://github.com/artokun/comfyui-mcp) (MIT): a chat column on the left, each tool call a small card,
 the app's own viewport on the right.
 
-**v0.4.0.** v0.1.0 was the first public release and v0.1.1 added a [Windows desktop app](#desktop-app-windows) for
+**v0.5.0.** v0.1.0 was the first public release and v0.1.1 added a [Windows desktop app](#desktop-app-windows) for
 the three.js panel. v0.2.0 adds a first-run setup in every panel, Critique, Share this build and new tools in all four
 panels. v0.2.1 is a three.js panel release: a Plan card, checks that catch floating, sunk, wrong-sized and flickering
 objects, ready-made building blocks, a layout map and saved chats. v0.2.2 moves the three.js panel to three.js r188
@@ -20,7 +20,8 @@ with Sculta and an experimental WebGPU renderer.
 v0.3.0 adds ready-made magic effects, finished-game helpers, better gamepad support, a 3D print mode, optional Android
 apps, and pictures in the message box of all four panels.
 v0.4.0 is a three.js panel release: a real sky with day, night and weather, an Assets tab with about 18,500 free models plus Sketchfab and
-itch.io live, a button that shares a model with your agent, questions before a big build, and people who live in the scene
+itch.io live, a button that shares a model with your agent, questions before a big build, and people who live in the scene.
+v0.5.0 is a three.js panel release: realistic people from a few words, made on your own PC
 ([CHANGELOG.md](CHANGELOG.md)). Young software, tested on one Windows 11 machine. Read
 [docs/KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md) before you rely on it.
 
@@ -103,8 +104,8 @@ Rather have an app than a browser tab? [`threejs-desktop/`](threejs-desktop) is 
 window, with its server built in, so you don't need Node installed.
 
 1. From the [Releases page](https://github.com/seanmcmagic/local-agent-panels/releases), download
-   `threejs-local-agent-panel-0.4.0-setup.exe` (an installer, recommended) or
-   `threejs-local-agent-panel-0.4.0-portable.exe` (a single file you don't install; it unpacks itself on every
+   `threejs-local-agent-panel-0.5.0-setup.exe` (an installer, recommended) or
+   `threejs-local-agent-panel-0.5.0-portable.exe` (a single file you don't install; it unpacks itself on every
    launch, so it takes about 20 seconds to open).
 2. **The exes are not code-signed, so Windows SmartScreen will warn you** ("Windows protected your PC"). Click
    **More info**, then **Run anyway**. The release notes list each file's SHA-256 if you want to check your download.

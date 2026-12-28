@@ -23,6 +23,7 @@
     <div class="header">
       <span class="brand">three.js <b>Local Agent Panel</b></span>
       <span class="spacer"></span>
+      <span class="mature-badge" id="matureBadge" hidden title="Mature mode (18+) is on. Turn it off in Settings.">18+</span>
       <button class="status" id="status" title="Settings"><span class="dot connecting" id="dot"></span><span id="statusText">connecting…</span><i class="pi pi-cog"></i></button>
       <button class="iconbtn" id="aboutBtn" title="About and credits"><i class="pi pi-info-circle"></i></button>
       <button class="iconbtn" id="newChat" title="New chat (clears the scene too)"><i class="pi pi-plus"></i></button>
@@ -51,6 +52,8 @@
         <div class="row"><input type="checkbox" id="effects"><label for="effects" style="display:inline">Watch mode: grow objects in, follow with the camera</label></div>
         <div class="row"><input type="checkbox" id="modelFollowups"><label for="modelFollowups" style="display:inline">Suggest next steps with the model (a second or two after each reply)</label></div>
         <div class="row"><input type="checkbox" id="saveRuns"><label for="saveRuns" style="display:inline" title="The prompt, the plan, each step and what the checks found, as a file per run on this computer. Keys, folder paths and your user name are taken out.">Save each chat to the runs folder</label></div>
+        <div class="row" id="matureRow"><b title="Adult themes and nudity of adult figures, for the whole panel on this computer. Off by default.">Mature mode (18+)</b><span class="mature-pill" id="maturePill">off</span><span class="spacer"></span><button id="matureBtn">Turn on…</button></div>
+        <div class="note" id="matureNote"></div>
         <div class="row"><input type="checkbox" id="webgpu"><label for="webgpu" style="display:inline" title="Draws with three.js's WebGPU renderer. Off by default.">WebGPU renderer (experimental)</label></div>
         <div class="note" id="webgpuNote">Experimental. Materials, the building blocks, pictures, placement, assets and animation work. Post effects, Sky and Water do not draw, and exported games stay WebGL. Reload the panel after changing this. Example scene: <a href="showcase/neon-club.html?renderer=webgpu" target="_blank" rel="noopener">neon underpass</a> (also runs with <a href="showcase/neon-club.html?renderer=webgl" target="_blank" rel="noopener">WebGL</a>).</div>
         <label>Model label shown in the panel (blank = model id)<input type="text" id="label" spellcheck="false"></label>

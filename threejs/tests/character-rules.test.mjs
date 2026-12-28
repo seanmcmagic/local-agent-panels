@@ -127,6 +127,18 @@ try {
 		assert.equal( ( await post( '/humanoit/mature', { on: true } ) ).ok, false );
 
 	} );
+	await aok( 'http: /api/mature is the panel-wide name of the same setting, with the same 18+ gate', async () => {
+
+		assert.equal( ( await fetch( U + '/api/mature' ).then( ( r ) => r.json() ) ).on, false );
+		assert.equal( ( await post( '/api/mature', { on: true } ) ).ok, false );
+		assert.equal( ( await post( '/api/mature', { on: true, confirm18: 'yes' } ) ).ok, false ); // only a real true counts
+		assert.equal( ( await post( '/api/mature', { on: true, confirm18: true } ) ).ok, true );
+		assert.equal( ( await fetch( U + '/humanoit/mature' ).then( ( r ) => r.json() ) ).on, true );
+		assert.equal( ( await post( '/api/share', { runs: [] } ) ).status, 403 ); // a scene build is not shareable either
+		assert.equal( ( await post( '/api/mature', { on: false } ) ).on, false );
+		assert.equal( ( await fetch( U + '/humanoit/mature' ).then( ( r ) => r.json() ) ).on, false );
+
+	} );
 	await aok( 'http: picture reference saved, then mature refused for that character', async () => {
 
 		const r = await post( '/humanoit/reference', { image: PIC } );

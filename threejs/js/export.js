@@ -8,8 +8,13 @@ import { PAD_SRC, INPUT_SRC } from './gamepad.js';
 import { vfxUsed, vfxPath } from './vfx.js';
 import { wholeTurn } from './placement.js';
 import { castData, atRest, castWords } from './cast.js';
+import { CREDIT, FILES, clothesFiles } from './real-people.js';
+import { loadBodies } from './real-person.js';
+import { matureState } from './mature.js';
+import { fetched } from './real-face.js';
 import { rewriteImports, addonSpecs, relativeImports, joinPath, RAPIER_URL } from './addons.js';
 
+const REAL_PEOPLE = /\bgame\s*\.\s*realPerson\b/;
 const REAL_LOOK = /\bgame\s*\.\s*look\s*\([^)]*?['"`]real['"`]/, REAL_FILES = [ 'real-look.js', 'real-light.js', 'real-sky.js', 'real-weather.js' ]; // game.look( 'real' )
 const LOOK_ADDONS = [ 'EffectComposer', 'RenderPass', 'UnrealBloomPass', 'OutputPass', 'ShaderPass' ].map( ( n ) => `postprocessing/${ n }.js` ); // game.look (js/starter.js) loads these
 const BASE_ADDONS = [ 'controls/OrbitControls.js', 'environments/RoomEnvironment.js' ];
@@ -60,14 +65,13 @@ export async function collectAddons( scripts ) {
 }
 
 // Numbers of meshes and HDR skies as base64 instead of decimal text: a third of the size or less, and exactly the same values.
+function base64( buffer ) { const b = new Uint8Array( buffer ), out = []; for ( let i = 0; i < b.length; i += 24576 ) out.push( btoa( String.fromCharCode( ...b.subarray( i, i + 24576 ) ) ) ); return out.join( '' ); } // (24576 divides by 3: the pieces join without padding)
 const PACK_FROM = 2000; // shorter lists stay readable
 function pack( list, type, from = PACK_FROM ) {
 
 	const T = globalThis[ type ];
 	if ( ! Array.isArray( list ) || list.length < from || ! /^(Uint8|Uint8Clamped|Int8|Uint16|Int16|Uint32|Int32|Float32)Array$/.test( type || '' ) || ! T ) return list;
-	const b = new Uint8Array( T.from( list ).buffer ), out = [];
-	for ( let i = 0; i < b.length; i += 24576 ) out.push( btoa( String.fromCharCode( ...b.subarray( i, i + 24576 ) ) ) ); // (24576 divides by 3: the pieces join without padding)
-	return { b64: out.join( '' ), type };
+	return { b64: base64( T.from( list ).buffer ), type };
 
 }
 const lists = ( json, f ) => {
@@ -131,7 +135,7 @@ async function soundOf( line ) {
 /** Who made what is in this game: one line per work or library, and the licence texts that must travel with it. */
 export function creditsOf( vp ) {
 
-	const lines = new Set( vp.credits || [] );
+	const lines = new Set( vp.credits || [] ); if ( [ ...( vp.game?.scripts?.values() || [] ) ].some( ( c ) => REAL_PEOPLE.test( c ) ) ) lines.add( CREDIT );
 	vp.scene.traverse( ( o ) => { if ( typeof o.userData?.credit === 'string' ) lines.add( o.userData.credit ); } );
 	return { lines: [ ...lines ], notices: [ ...( vp.notices || [] ) ] };
 
@@ -200,8 +204,11 @@ export async function buildStandaloneHTML( vp, { title = 'three.js game' } = {} 
 	const helpers = [ await text( 'js/addons.js' ), need.physics ? await text( 'js/physics.js' ) : '', await text( 'js/placement.js' ), await text( 'js/kit.js' ), await text( 'js/deck.js' ), await text( 'vendor/zzfx/ZzFX.js' ), await text( 'js/starter.js' ) ];
 	if ( cast ) for ( const f of [ 'cast.js', 'metahuman.js', 'metahuman-tuck.js', ...( cast.roles.length ? [ 'people.js', 'walkable.js' ] : [] ) ] ) need.files.set( 'panel/' + f, await text( 'js/' + f ) );
 	if ( scripts.some( ( s ) => REAL_LOOK.test( s.code ) ) ) for ( const f of REAL_FILES ) need.files.set( 'panel/' + f, await text( 'js/' + f ) );
-	for ( const [ word, f ] of [ [ /\bgame\s*\.\s*ocean\b/, 'sea.js' ], [ /\bgame\s*\.\s*breakApart\b/, 'breaking.js' ], [ /\bgame\s*\.\s*(traffic|rides)\b/, 'traffic.js' ], [ /\bgame\s*\.\s*(traffic|rides)\b/, 'rides.js' ], [ /\bgame\s*\.\s*(traffic|rides)\b/, 'metro.js' ], [ /\bgame\s*\.\s*traffic\b/, 'traffic-sim.js' ] ] ) if ( scripts.some( ( s ) => word.test( s.code ) ) ) need.files.set( 'panel/' + f, await text( 'js/' + f ) );
+	for ( const [ word, f ] of [ [ /\bgame\s*\.\s*ocean\b/, 'sea.js' ], [ /\bgame\s*\.\s*breakApart\b/, 'breaking.js' ], [ /\bgame\s*\.\s*sculpt\b/, 'sculpt.js' ], [ /\bgame\s*\.\s*(traffic|rides)\b/, 'traffic.js' ], [ /\bgame\s*\.\s*(traffic|rides)\b/, 'rides.js' ], [ /\bgame\s*\.\s*(traffic|rides)\b/, 'metro.js' ], [ /\bgame\s*\.\s*traffic\b/, 'traffic-sim.js' ] ] ) if ( scripts.some( ( s ) => word.test( s.code ) ) ) need.files.set( 'panel/' + f, await text( 'js/' + f ) );
 	if ( vp.scene.children.some( ( o ) => o.userData.map ) ) for ( const f of [ 'place.js', 'traffic-sim.js', 'horizon.js', 'street-detail.js' ] ) need.files.set( 'panel/' + f, await text( 'js/' + f ) ); // a real place travels as map data
+	let folk = scripts.some( ( s ) => REAL_PEOPLE.test( s.code ) ); vp.scene.traverse( ( o ) => { if ( o.userData.realPerson ) folk = true; } ); const folkFiles = []; // realistic people: their data travels whole, a game may make new ones while it runs
+	if ( folk ) { for ( const f of [ 'real-people.js', 'real-person.js', 'real-face.js' ] ) need.files.set( 'panel/' + f, await text( 'js/' + f ) ); const { meta } = await loadBodies(); for ( const [ dir, names ] of [ [ 'gnm', FILES.gnm ], [ 'makehuman', [ ...FILES.makehuman, ...clothesFiles( meta ) ] ] ] ) for ( const n of names ) folkFiles.push( fetched( `vendor/${ dir }/` )( n ).then( ( b ) => [ `${ dir }/${ n }`, base64( b ) ] ) ); }
+	const folkData = await Promise.all( folkFiles ), folkLicence = folk ? await text( 'vendor/gnm/NOTICE.md' ) + '\n\n' + await text( 'vendor/gnm/LICENSE' ) + '\n\n' + await text( 'vendor/makehuman/NOTICE.md' ) : '';
 	const vfx = [ ...need.files.keys() ].some( ( p ) => p.startsWith( 'vfx00/' ) ) ? await text( 'js/vfx.js' ) : '';
 	const rapier = need.rapier ? await text( 'vendor/rapier/rapier.js' ) : '';
 	const fonts = await Promise.all( [ ...need.fonts ].map( async ( f ) => [ f, await text( `vendor/three/fonts/${ f }.typeface.json` ) ] ) );
@@ -231,11 +238,12 @@ ${ vfx ? `<script type="text/plain" id="helper-vfx">${ embed( vfx ) }</script>` 
 ${ need.physics ? `<script type="text/plain" id="helper-physics">${ embed( helpers[ 1 ] ) }</script>` : '' }
 ${ need.rapier ? `<script type="text/plain" id="rapier">${ embed( rapier ) }</script>` : '' }
 ${ fonts.map( ( [ f, t ] ) => `<script type="application/json" data-font="${ attr( f ) }">${ embed( t ) }</script>` ).join( '\n' ) }
+${ folk ? `<script type="text/plain" id="people-licences">${ embed( folkLicence ) }</script>\n${ folkData.map( ( [ n, b ] ) => `<script type="text/plain" data-people="${ n }">${ b }</script>` ).join( '\n' ) }` : '' }
 <script type="application/json" id="scene">${ embed( sceneText ) }</script>
 ${ soundText ? `<script type="application/json" id="recorded">${ embed( soundText ) }</script>` : '' }
 ${ cast ? `<script type="application/json" id="cast">${ embed( castText ) }</script>` : '' }
 ${ credited ? `<script type="application/json" id="credits">${ embed( JSON.stringify( credits ) ) }</script>` : '' }
-<script type="application/json" id="game">${ embed( JSON.stringify( { cam, scripts, env, mode: vp.game.mode || null, zones: vp.layout?.zones || [] } ) ) }</script>
+<script type="application/json" id="game">${ embed( JSON.stringify( { cam, scripts, env, mode: vp.game.mode || null, zones: vp.layout?.zones || [], mature: matureState.on === true, sculpt: scripts.some( ( s ) => /\bgame\s*\.\s*sculpt\b/.test( s.code ) ) } ) ) }</script>
 <script type="module">
 const src = ( id ) => document.getElementById( id ).textContent;
 const blob = ( s ) => URL.createObjectURL( new Blob( [ s ], { type: 'text/javascript' } ) );
@@ -300,6 +308,12 @@ attachAddonApi( game, { THREE, renderer, state, createPhysics, importAddon,
 	fontJSON: async ( f ) => { const el = document.querySelector( 'script[data-font="' + f + '"]' ); if ( ! el ) throw new Error( 'font not in this export: ' + f ); return JSON.parse( el.textContent ); } } );
 Object.assign( game, ( await import( blob( src( 'helper-placement' ) ) ) ).placementHelpers( THREE, scene ) ); // game.placeOn, stack, beside, scatter
 game.kit = ( await import( blob( src( 'helper-kit' ) ) ) ).makeKit( THREE, scene, game ); // game.kit.house(...)
+if ( data.sculpt ) game.sculpt = ( await importAddon( 'panel/sculpt.js' ) ).makeSculpt( THREE, scene, { adultOnly: () => data.mature === true } ); // game.sculpt.person({...}); mature: made with mature mode on, so the same rules hold in the game
+if ( 'panel/real-people.js' in addonText ) { // game.realPerson({...})
+	const wait = document.createElement( 'div' ); wait.id = 'peopleWait'; wait.style.cssText = 'position:fixed;inset:0;display:grid;place-items:center;color:#ddd;font:16px system-ui,sans-serif;pointer-events:none'; wait.textContent = 'Getting everybody ready ...'; document.body.append( wait );
+	const read = ( dir ) => async ( n ) => { const el = document.querySelector( 'script[data-people="' + dir + '/' + n + '"]' ); if ( ! el ) throw new Error( 'not in this game: ' + n ); const s = atob( el.textContent ), b = new Uint8Array( s.length ); for ( let i = 0; i < s.length; i ++ ) b[ i ] = s.charCodeAt( i ); el.remove(); return b.buffer; };
+	game.realPerson = ( await importAddon( 'panel/real-people.js' ) ).makeRealPeople( scene, { camera, adultOnly: () => data.mature === true, files: { faces: read( 'gnm' ), bodies: read( 'makehuman' ) }, quality: () => ( game.quality?.() === 'low' ? 0.4 : 1 ) } ); game.realPerson.refill();
+}
 const recorded = document.getElementById( 'recorded' ) ? ( ${ playRecorded } )( JSON.parse( src( 'recorded' ) ), THREE, scene, camera, () => game.sfx ) : null; window.__game.recorded = recorded;
 { const z = await import( blob( src( 'helper-zzfx' ) ) ).catch( () => ( {} ) ); Object.assign( game, ( await import( blob( src( 'helper-deck' ) ) ) ).makeDeck( THREE, scene, game, { zzfx: z.zzfx, ZZFX: z.ZZFX, recorded } ) ); } // game.sfx, game.burst, game.trail
 if ( document.getElementById( 'helper-vfx' ) ) Object.assign( game, ( await import( blob( src( 'helper-vfx' ) ) ) ).makeVfx( THREE, scene, { load: importAddon } ) ); // game.vfx
@@ -317,7 +331,8 @@ for ( const s of data.scripts ) {
 	catch ( e ) { console.error( 'script ' + s.name + ': ' + e.message ); }
 	once();
 }
-loading = false;
+if ( game.realPerson ) { await game.realPerson.done().catch( ( e ) => console.error( e.message ) ); document.getElementById( 'peopleWait' )?.remove(); }
+loading = false; game.sculpt?.lamps();
 controls.enabled = ! data.scripts.length; // a game with scripts drives its own camera
 if ( document.getElementById( 'credits' ) ) ( ${ creditsButton } )( JSON.parse( src( 'credits' ) ), () => /^(off|play)$/.test( game.shell?.state ?? 'off' ) );
 for ( const f of playFns ) { try { f(); } catch ( e ) { console.error( e ); } }
@@ -328,6 +343,7 @@ renderer.setAnimationLoop( ( t ) => {
 	if ( state.phys ) { try { state.phys.step( dt ); } catch ( e ) { console.error( 'physics step failed: ' + e.message ); } }
 	try { padFn.tick( frameNo, document.body ); } catch ( e ) { console.error( 'gamepad: ' + e.message ); } // the pad drives the game's menus
 	for ( const h of hooks ) { try { h( now, dt ); } catch ( e ) { hooks.delete( h ); console.error( e ); } }
+	if ( game.realPerson ) try { game.realPerson.tick( dt ); game.realPerson.near( renderer.domElement.height ); } catch ( e ) { console.error( 'people: ' + e.message ); }
 	if ( controls.enabled ) controls.update(); // update() re-aims at controls.target and would undo the game's camera script
 	if ( state.composer ) { try { state.composer.render( dt ); } catch ( e ) { console.error( 'post-processing off: ' + e.message ); state.composer = null; } }
 	else renderer.render( scene, camera );

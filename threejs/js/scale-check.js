@@ -73,7 +73,7 @@ export function findScale( THREE, { roots = [], sizes = null, intended = '' } = 
 	const meant = ( n ) => !! n && new RegExp( '(^|[^\\w])' + String( n ).replace( /[.*+?^${}()|[\]\\]/g, '\\$&' ) + '([^\\w]|$)' ).test( intended );
 	const visit = ( o, depth ) => {
 
-		if ( o.visible === false || o.isLight || o.isCamera || o.userData?.helper || o.userData?.place || o.isInstancedMesh ) return; // a real place (js/place.js) has its true size already
+		if ( o.visible === false || o.isLight || o.isCamera || o.userData?.helper || o.userData?.place || o.userData?.realPerson || o.isInstancedMesh ) return; // game.realPerson makes people their true size: one who sits or lies is not a short person, // a real place (js/place.js) has its true size already
 		const row = o.name && sizes ? rowFor( sizes, o ) : null;
 		if ( row && ! meant( o.name ) ) {
 

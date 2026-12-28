@@ -29,7 +29,7 @@ import { createKeyStore, cloudPresetFor, adaptBody } from './cloud-keys.mjs';
 import { refHtml, thumbBytes, loadTests, testItem, dataset, datasetQuery, readResults, addResult, thumbPath, resultFile, DATASET, DATA } from './testlib.mjs';
 
 const ROOT = path.dirname( fileURLToPath( import.meta.url ) );
-const VERSION = '0.4.0'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
+const VERSION = '0.5.0'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
 let DOCS = null; // official three.js r188 docs, loaded on first use
 const AGENT_CORE = path.join( ROOT, '..', 'shared', 'agent-core' );
 const EXPORTS = path.resolve( process.env.THREEJS_PANEL_EXPORTS || path.join( ROOT, 'exports' ) );
@@ -265,6 +265,15 @@ export function createServer() {
 		const p = url.pathname;
 		try {
 
+			// Mature mode (18+) for the whole panel: one consent setting per install, off by default (js/mature.js).
+			// /humanoit/mature is the same setting under its first name.
+			if ( p === '/api/mature' ) {
+
+				if ( req.method !== 'POST' ) return send( res, 200, MATURE.state() );
+				const b = JSON.parse( String( await readBody( req, 64 * 1024 ) ) || '{}' );
+				return send( res, 200, MATURE.set( b.on === true, b.confirm18 ) );
+
+			}
 			if ( p.startsWith( '/humanoit/' ) ) return await handleHumanoit( HUMANOIT, req, res, url, { send, readBody, serveFile, exportsDir: EXPORTS, modelsDir: MODELS, mature: MATURE } );
 			// "Try it without a model": a scripted OpenAI-compatible model (shared/agent-core/demo-scripts.json).
 			if ( p.startsWith( '/demo/' ) ) {

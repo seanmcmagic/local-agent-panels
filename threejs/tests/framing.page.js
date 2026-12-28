@@ -149,3 +149,25 @@ export async function testGridUnderGround() {
 	return out;
 
 }
+
+/**
+ * More copies than an InstancedMesh has room for, or a mesh with a missing number, once put the camera at NaN and
+ * blanked the view for good (a Qwen 4 run, 2026-12-26: 194 floor seams in a mesh made for 96).
+ */
+export async function testTooManyCopies() {
+
+	const vp = window.__vp, run = buildTools( vp, {} ).find( ( t ) => t.name === 'run_js' ), why = [];
+	const fine = () => [ ...vp.camera.position.toArray(), ...vp.controls.target.toArray(), vp.camera.near, vp.camera.far ].every( Number.isFinite );
+	vp.clear();
+	const code = "const a = new THREE.Mesh( new THREE.BoxGeometry( 1, 2, 1 ), new THREE.MeshStandardMaterial( { color: '#c43' } ) ); a.name = 'Box'; a.position.y = 1; scene.add( a );";
+	const r = await run.run( { code: code + "const s = new THREE.InstancedMesh( new THREE.BoxGeometry( 1, 0.02, 0.05 ), new THREE.MeshStandardMaterial(), 96 ), m = new THREE.Matrix4(); s.name = 'seams'; for ( let i = 0; i < 194; i ++ ) s.setMatrixAt( i, m.makeTranslation( i % 12 - 6, 0, i / 20 - 5 ) ); s.count = 194; scene.add( s );" } );
+	const said = JSON.parse( r.text ).copies_missing || [];
+	vp.frame(); if ( ! fine() ) why.push( 'the camera is not a number after 194 copies in a mesh for 96' );
+	if ( ! /seams.*194.*96/.test( said[ 0 ] || '' ) ) why.push( 'the model was not told' );
+	vp.clear(); vp.camera.position.set( 4, 3, 5 ); vp.controls.target.set( 0, 1, 0 );
+	await run.run( { code: code + "const b = new THREE.Mesh( new THREE.BoxGeometry(), new THREE.MeshStandardMaterial() ); b.name = 'Lost'; b.position.x = NaN; scene.add( b );" } );
+	vp.frame(); if ( ! fine() ) why.push( 'the camera is not a number beside an object at NaN' );
+	if ( vp.camera.position.length() > 30 ) why.push( 'the healthy box was not framed' );
+	return { ok: ! why.length, why, said };
+
+}

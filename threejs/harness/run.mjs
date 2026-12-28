@@ -105,6 +105,31 @@ async function cdpConnect( userDir, timeoutMs = 20000 ) {
 
 }
 
+/** Close the whole browser of this run through its own DevTools address, whatever process it lives in now. */
+async function closeBrowser( userDir ) {
+
+	try {
+
+		const [ port, where ] = fs.readFileSync( path.join( userDir, 'DevToolsActivePort' ), 'utf8' ).trim().split( /\r?\n/ );
+		const ws = new WebSocket( `ws://127.0.0.1:${ port }${ where }` );
+		await Promise.race( [ sleep( 5000 ), new Promise( ( done ) => { ws.onopen = () => ws.send( JSON.stringify( { id: 1, method: 'Browser.close' } ) ); ws.onclose = ws.onerror = done; } ) ] );
+
+	} catch { /* it never started */ }
+
+}
+
+/** A run that is stopped from outside (a test's time limit, a closed terminal) cannot close its own browser: on Windows it gets no warning. So every run first closes test browsers whose run is gone, and removes their folders. One evening left 15 of them drawing on the graphics card, and the local model ran ten times slower. */
+function sweep() {
+
+	try {
+
+		if ( process.platform === 'win32' ) { const out = execFileSync( 'powershell', [ '-NoProfile', '-Command', "Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | Where-Object { $_.CommandLine -notmatch '--type=' -and $_.CommandLine -match 'threejs-(panel|firstrun)-chrome-' } | ForEach-Object { if ( -not ( Get-Process -Id $_.ParentProcessId -ErrorAction SilentlyContinue ) ) { $_.ProcessId } }" ], { encoding: 'utf8', timeout: 20000, stdio: [ 'ignore', 'pipe', 'ignore' ] } ); for ( const pid of out.split( /\s+/ ).filter( Boolean ) ) killTree( + pid ); }
+		for ( const d of fs.readdirSync( os.tmpdir() ) ) if ( /^threejs-(panel|firstrun)-chrome-/.test( d ) ) { const p = path.join( os.tmpdir(), d ); try { if ( Date.now() - fs.statSync( p ).mtimeMs > 6 * 3600e3 ) fs.rmSync( p, { recursive: true, force: true } ); } catch { /* in use */ } }
+
+	} catch { /* a sweep that fails must not stop the run */ }
+
+}
+
 function killTree( pid ) {
 
 	try {
@@ -112,7 +137,7 @@ function killTree( pid ) {
 		if ( process.platform === 'win32' ) execFileSync( 'taskkill', [ '/T', '/F', '/PID', String( pid ) ], { stdio: 'ignore' } );
 		else process.kill( - pid, 'SIGKILL' );
 
-	} catch { /* already gone */ }
+	} catch ( e ) { try { process.kill( pid, 0 ); console.error( `could not close the test browser ${ pid }: ${ e.message }` ); } catch { /* already gone */ } }
 
 }
 
@@ -161,6 +186,7 @@ async function main() {
 	const showPath = typeof o.path === 'string' ? `http://127.0.0.1:${ port }${ o.path }` : null; // --path /showcase/x.html with --eval: open that page of this server instead of the panel
 
 	const [ w, h ] = String( o.size || '1400x860' ).split( 'x' ).map( Number );
+	sweep();
 	const userDir = fs.mkdtempSync( path.join( os.tmpdir(), 'threejs-panel-chrome-' ) );
 	const chromeArgs = [
 		...( o.headful ? [ '--window-position=40,40' ] : [ '--headless=new' ] ), `--user-data-dir=${ userDir }`, '--remote-debugging-port=0', `--window-size=${ w },${ h }`,
@@ -304,6 +330,7 @@ async function main() {
 
 	} finally {
 
+		await closeBrowser( userDir ); // ask first: Chrome may have moved to another process, and one left behind draws on in the dark and eats every core
 		killTree( chrome.pid );
 		server.close();
 		await sleep( 300 );

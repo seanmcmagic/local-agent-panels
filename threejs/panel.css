@@ -310,3 +310,11 @@ a.setup-btn { text-decoration: none; }
 .setup-btn:disabled { opacity: .6; cursor: default; }
 .setup-status { margin-top: 8px; color: var(--warn); min-height: 1em; }
 .setup-found { margin-top: 8px; color: var(--ok); }
+
+/* Mature mode (18+): the switch in Settings and the badge in the header (js/mature.js) */
+.mature-pill { font-size: 11px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); color: var(--muted); }
+.mature-pill.on, .mature-badge { border-color: #d29922; color: #d29922; }
+.mature-badge { font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 10px; border: 1px solid #d29922; margin-right: 4px; flex: none; }
+.mature-badge[hidden] { display: none; }
+#matureBtn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 3px 10px; cursor: pointer; font: inherit; }
+#matureBtn:hover { background: var(--hover); }

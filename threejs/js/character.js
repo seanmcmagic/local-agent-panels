@@ -12,6 +12,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { slimGLB, countTris } from './character-slim.js';
 import { drawnFrames } from './frames.js';
 import { loadClip, retarget, bakeWalk } from './character-walk.js';
+import { refreshMature as fetchMature, setMature, matureConsent, matureNote, onMature } from './mature.js';
 
 export const CHARACTER_MODE = { id: 'character', name: 'Character (Humanoit)', icon: 'pi-user-edit', line: 'Shape a realistic adult character in the Humanoit editor, then bring it into the scene.' };
 const WORDS = /\b(humanoit|metahuman|character (creator|editor|builder)|(create|make|build|design|sculpt) (me )?(a|an|one|my) ([\w-]+ ){0,3}(character|person|human|woman|man|hero|heroine|npc)\b)/i;
@@ -22,6 +23,7 @@ export const EDITOR_URL = 'https://humanoit.dev/editor'; // Humanoit 1.2: the ho
 
 // Build from my picture / mature mode, as the server reports them (the server enforces both; this only shows them).
 export const charState = { mature: false, reference: null, referenceUrl: null, pending: null };
+onMature( ( m ) => { charState.mature = m.on; } ); // the switch is panel-wide (js/mature.js): Settings and this pane change the same one
 /** Tags for the run record: mature runs are never shareable; a picture build keeps its reference for Compare. */
 export const characterRunTags = () => charState.mature ? { mature: true } : charState.referenceUrl ? { reference: charState.referenceUrl } : {};
 /** Register a reference picture with the server (refused in mature mode) and queue it for the next request. */
@@ -262,7 +264,7 @@ function makePane( settings = () => ( {} ) ) {
 	const matSec = el( 'div', 'ch-sec' );
 	const matPill = el( 'span', 'ch-pill', 'off' ), matBtn = el( 'button', null, 'Turn on…' );
 	const matHead = el( 'div', 'ch-row' ); matHead.append( el( 'b', null, 'Mature mode (18+)' ), matPill, el( 'span', 'spacer' ), matBtn ); matHead.querySelector( '.spacer' ).style.flex = '1';
-	const matNote = el( 'div', 'ch-note', 'Off by default. Lets the model shape adult bodies and take clothes off, from a text description only.' );
+	const matNote = el( 'div', 'ch-note', matureNote( { on: false } ) );
 	const newRow = el( 'div', 'ch-row' ); newRow.append( newChar, el( 'span', 'ch-note', 'after starting a new project in Humanoit' ) );
 	matSec.append( matHead, matNote, newRow );
 	const body = el( 'div', 'ch-body' ); body.append( img, cap, pair, proj, picSec, matSec, legal );
@@ -311,51 +313,19 @@ function makePane( settings = () => ( {} ) ) {
 		dirNote.textContent = r.ok ? `Exports will be read from ${ r.projects }.` : r.error;
 
 	};
-	async function refreshMature() {
+	function paintMature( m ) {
 
-		const m = await fetch( '/humanoit/mature' ).then( ( r ) => r.json() ).catch( () => ( {} ) );
 		charState.mature = !! m.on;
 		matPill.textContent = m.on ? 'on' : 'off'; matPill.classList.toggle( 'on', !! m.on );
 		matBtn.textContent = m.on ? 'Turn off' : 'Turn on…';
 		buildPic.disabled = !! m.on;
-		matNote.textContent = m.on ? `On since ${ new Date( m.confirmed_at ).toLocaleString() }. Pictures are not used, builds can't be shared to the gallery, and exports are marked "mature-".`
-			: m.picture_used ? 'Off. This character was built from a picture, so mature mode stays off until you start a new character (New project in Humanoit, then New character here).'
-				: 'Off by default. Lets the model shape adult bodies and take clothes off, from a text description only.';
-		return m;
+		matNote.textContent = matureNote( m );
 
 	}
-	function consent() {
-
-		const wrap = el( 'div', 'ch-modal' ); wrap.id = 'matureConsent';
-		const box = el( 'div', 'box' );
-		const list = el( 'ul' );
-		for ( const t of [
-			'Only for adults: you must be 18 or older, and every character stays an adult. Height, head and eye size are held to adult values, and the anime look is off.',
-			'Mature characters come from your text description only. Your own pictures are refused while this is on (the model still sees its own scene, and objects from the Assets tab), and a character built from a picture can\'t be switched to mature.',
-			'Never the likeness of a real, identifiable person.',
-			'The model may shape breasts and glutes and take clothes off. Humanoit\'s body has no explicit anatomy: undressed, it shows Humanoit\'s base layer.',
-			'The Assets tab also shows what Sketchfab marks as 18+. Anything that looks young or like a real person is left out.',
-			'Mature builds are never shared to the gallery, and exports are marked "mature-". Turn it off here at any time.',
-		] ) list.append( el( 'li', null, t ) );
-		const lab = el( 'label' ); const box18 = el( 'input' ); box18.type = 'checkbox'; box18.id = 'matureConfirm';
-		lab.append( box18, el( 'span', null, 'I am 18 or older, and I want mature content in Character mode on this computer.' ) );
-		const cancel = el( 'button', null, 'Cancel' ), ok = el( 'button', 'primary', 'Turn on mature mode' ); ok.disabled = true; ok.id = 'matureOn';
-		box18.onchange = () => { ok.disabled = ! box18.checked; };
-		const msg = el( 'div', 'ch-note' );
-		const row = el( 'div', 'row' ); row.append( cancel, ok );
-		box.append( el( 'h3', null, 'Turn on mature mode?' ), list, lab, msg, row );
-		wrap.append( box ); document.body.append( wrap );
-		cancel.onclick = () => wrap.remove();
-		ok.onclick = async () => {
-
-			const r = await post( '/humanoit/mature', { on: true, confirm18: box18.checked } );
-			if ( ! r.ok ) { msg.textContent = r.error; return; }
-			wrap.remove(); await refreshMature();
-
-		};
-
-	}
-	matBtn.onclick = async () => { if ( charState.mature ) { await post( '/humanoit/mature', { on: false } ); await refreshMature(); } else consent(); };
+	onMature( paintMature ); // also when it is switched in Settings
+	const refreshMature = () => fetchMature();
+	const consent = () => matureConsent(); // the panel-wide card
+	matBtn.onclick = async () => { if ( charState.mature ) await setMature( false ); else await consent(); };
 	newChar.onclick = async () => { await post( '/humanoit/new-character', {} ); charState.reference = charState.referenceUrl = charState.pending = null; thumb.hidden = true; await refreshMature(); };
 	buildPic.onclick = async () => {
 

@@ -18,6 +18,7 @@ const KIT_DOC = {
 	boat: '{ length: 4.5, color, at, rotY } floats: waterline at its origin',
 	fence: '{ from: [ x, z ], to: [ x, z ], h: 1.1 }', lampPost: '{ h: 4, light: true, at }', bench: '{ w: 1.6, at, rotY }',
 	crate: '{ s: 0.8, at }', barrel: '{ h: 0.9, at }', well: '{ at }',
+	pool: '{ w: 4, d: 3, depth: 0.9, bench: 0.45, floor: [ 10, 9 ], at, color, deck, water } a pool or hot tub sunk into the floor, WITH the floor round it (floor: its size; the hole is in it). Do not add another floor over it. Its floor is at y = -depth, the bench top at y = -depth + bench, the water at y = -0.12',
 };
 
 export function makeKit( THREE, scene, place = null ) {
@@ -162,6 +163,21 @@ export function makeKit( THREE, scene, place = null ) {
 			for ( const s of [ - 1, 1 ] ) mesh( g, `${ n }_post_${ s < 0 ? 1 : 2 }`, new THREE.BoxGeometry( 0.1, 1.6, 0.1 ), '#6b4a2b', s * 0.75, 1.5, 0 );
 			mesh( g, n + '_roof', gable( 2.1, 1.4, 0.6 ), '#9a3b2e', 0, 2.302, 0 );
 			return finish( g, o );
+
+		},
+		/** A pool or tub sunk into the floor. It brings the floor round it, because a floor laid over it would hide the pool and everyone in it. */
+		pool( o = {} ) {
+
+			const { w = 4, d = 3, depth = 0.9, bench = 0.45, floor = [ Math.max( 10, w + 6 ), Math.max( 9, d + 6 ) ], color = '#8f8a80', deck = '#6f6a62', water = '#7fb7c4' } = o, g = start( 'Pool', o ), n = g.name, [ W, D ] = floor, t = 0.2, sw = ( W - w ) / 2, sd = ( D - d ) / 2;
+			if ( sw > 0.01 ) for ( const s of [ - 1, 1 ] ) mesh( g, `${ n }_floor_${ s < 0 ? 'left' : 'right' }`, new THREE.BoxGeometry( sw, t, D ), deck, s * ( w / 2 + sw / 2 ), - t / 2, 0 );
+			if ( sd > 0.01 ) for ( const s of [ - 1, 1 ] ) mesh( g, `${ n }_floor_${ s < 0 ? 'back' : 'front' }`, new THREE.BoxGeometry( w, t, sd ), deck, 0, - t / 2, s * ( d / 2 + sd / 2 ) );
+			mesh( g, n + '_bottom', new THREE.BoxGeometry( w + 0.3, 0.15, d + 0.3 ), color, 0, - depth - 0.075, 0 );
+			for ( const s of [ - 1, 1 ] ) { mesh( g, `${ n }_wall_x${ s < 0 ? 1 : 2 }`, new THREE.BoxGeometry( 0.15, depth, d + 0.3 ), color, s * ( w / 2 + 0.075 ), - depth / 2, 0 ); mesh( g, `${ n }_wall_z${ s < 0 ? 1 : 2 }`, new THREE.BoxGeometry( w, depth, 0.15 ), color, 0, - depth / 2, s * ( d / 2 + 0.075 ) ); }
+			if ( bench > 0 ) for ( const s of [ - 1, 1 ] ) { mesh( g, `${ n }_bench_x${ s < 0 ? 1 : 2 }`, new THREE.BoxGeometry( 0.45, bench, d ), color, s * ( w / 2 - 0.225 ), - depth + bench / 2, 0 ); mesh( g, `${ n }_bench_z${ s < 0 ? 1 : 2 }`, new THREE.BoxGeometry( w - 0.9, bench, 0.45 ), color, 0, - depth + bench / 2, s * ( d / 2 - 0.225 ) ); }
+			for ( const s of [ - 1, 1 ] ) { mesh( g, `${ n }_rim_x${ s < 0 ? 1 : 2 }`, new THREE.BoxGeometry( 0.25, 0.06, d + 0.5 ), color, s * ( w / 2 + 0.125 ), 0.03, 0 ); mesh( g, `${ n }_rim_z${ s < 0 ? 1 : 2 }`, new THREE.BoxGeometry( w, 0.06, 0.25 ), color, 0, 0.03, s * ( d / 2 + 0.125 ) ); }
+			const wm = new THREE.Mesh( new THREE.PlaneGeometry( w, d ), new THREE.MeshPhysicalMaterial( { color: water, transparent: true, opacity: 0.5, roughness: 0.08, depthWrite: false } ) ); wm.name = n + '_water'; wm.rotation.x = - Math.PI / 2; wm.position.y = - 0.12; wm.renderOrder = 2; g.add( wm );
+			g.userData.pool = { w, d, depth, bench, floorY: - depth, seat: bench };
+			if ( o.rotY ) g.rotation.y = THREE.MathUtils.degToRad( o.rotY ); if ( o.at ) g.position.set( o.at[ 0 ], 0, o.at[ o.at.length - 1 ] ); scene.add( g ); g.updateMatrixWorld( true ); return g; // (it stays at y = 0: it is the floor)
 
 		},
 		/** What there is and the options each takes. */

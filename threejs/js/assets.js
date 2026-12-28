@@ -22,7 +22,7 @@ const r2 = ( v ) => Math.round( v * 100 ) / 100;
 const post = ( url, body ) => fetch( url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify( body ) } ).then( ( r ) => r.json() );
 const human = ( n ) => String( n || '' ).replace( /^[a-z0-9]+:/i, '' ).replace( /\.\w+$/, '' ).replace( /[_-]+/g, ' ' ).trim();
 const BUILDING = /house|\bhome\b|villa|cottage|building|apartment|shop|store|cabin|\bhut\b|church|\bhall\b|garage|barn|hotel|school|hospital|warehouse|office|cafe|bakery/i;
-const WORDS = { mixamo: 'Mixamo skeleton', mannequin: 'Unreal-mannequin skeleton (the motion-capture sets)', biped: 'Biped skeleton', metahuman: 'MetaHuman skeleton', other: 'its own skeleton', none: 'no skeleton' };
+const WORDS = { mixamo: 'Mixamo skeleton', mannequin: 'Unreal-mannequin skeleton (the motion-capture sets)', biped: 'Biped skeleton', metahuman: 'MetaHuman skeleton', other: 'its own skeleton', none: 'no skeleton', real: 'a body of game.realPerson, which walks by itself: p.walk, p.speed, guide real-person' };
 const ROOT_BONE = /^(root|pelvis|hips|.*hips|bip0?1|bip0?1[ _]pelvis)$/i;
 
 /** A glTF loader that also opens meshopt-compressed files (the motion-capture sets are stored that way). */
@@ -90,6 +90,7 @@ export function familyOf( root ) {
 
 	const names = [];
 	root.traverse( ( o ) => { if ( o.isBone ) names.push( o.name ); } );
+	if ( root.userData?.realPerson ) return 'real';
 	if ( ! names.length ) return 'none';
 	if ( personOf( root ) ) return 'metahuman';
 	if ( names.some( ( n ) => /^FACIAL_[CLR]_/.test( n ) ) ) return 'other'; // a MetaHuman straight from Unreal, not packed
@@ -470,7 +471,7 @@ export function assetTools( vp, opts = {} ) {
 
 				}
 
-				if ( a.kind === 'model' ) Object.assign( r, readyRide( a.query ) );
+				if ( a.kind === 'model' ) Object.assign( r, readyRide( a.query ) ); Object.assign( r, readyPerson( a, vp ) );
 				if ( r.in_other_looks ) r.tip_looks = 'in_other_looks has more matches. Add one only if it is the same kind of look (or for people): asset_looks({ use: [ ... ] }) with all the looks you want.';
 				if ( sorted && ! vp.looks?.length && r.results.some( ( x ) => x.look ) ) r.tip_looks = 'No look is chosen, so these come from different looks and will not fit together. Choose with asset_looks({ use: [ ... ] }).';
 				if ( who ) r.for = `${ who } (${ WORDS[ family ] })`; if ( who && a.kind === 'motion' && r.results.length ) r.ready = `Every clip listed plays on ${ who } as it is, and on others with the same kind of body: pass its id to play_animation. No further search for this movement is needed.`;
@@ -800,4 +801,13 @@ export function assetTools( vp, opts = {} ) {
 }
 
 // What the model is told about these tools in every chat (short: the tool descriptions carry the detail).
+/** Somebody looks for a person (or for a walk while nobody is there yet): one call makes the very one the user described. */
+export function readyPerson( { kind, query = '', from }, vp ) {
+
+	if ( from || /low.?poly|cartoon|toon\b|anime|blocky|voxel|styli[sz]ed|zombie|robot|monster|alien|knight|skeleton/i.test( `${ vp.request || '' } ${ query }` ) || ( vp.looks || [] ).some( ( l ) => ! /^real_/.test( l ) ) ) return {};
+	const who = /\b(person|people|man|men|woman|women|human|character|pedestrian|crowd|runner|jogger|athlete|nurse|doctor|cook|chef|waiter|guard|farmer|mechanic|worker|grandmother|grandfather|businessm[ae]n|businesswom[ae]n|boss|teacher|shopkeeper|bartender)\b/i.test( query ), move = kind === 'motion' && /\b(walk|run|jog|stand|idle|talk|wave)/i.test( query ) && ! vp.scene?.children.some( ( o ) => { let s = false; o.traverse( ( x ) => { if ( x.isSkinnedMesh ) s = true; } ); return s; } );
+	return ( kind === 'model' && who ) || move ? { or_make_exactly_who_you_need: 'run_js: const p = game.realPerson( { name: "Runner", sex: "female", age: 28, build: "athletic", clothes: "sport" } ); p.walk( points, { speed: 2.8 } ). A realistic person as described, who walks, runs, stands and talks without any clip. Guide real-person. A library person is for dances, fights and other movements that need a clip.' } : {};
+
+}
+
 export const ASSET_RULE = 'If a clip does not fit a character\'s skeleton, say so and offer what fits; never convert it by hand. ' + 'Ready-made assets: search_assets finds models, characters, motion clips, sounds and textures in the user\'s folders and free online libraries (look at the picture it answers with); add_asset places one; play_animation plays clips on a character; play_sound plays a sound. Use them before building a person, furniture, a car, a tree or an animation by hand, and never write your own loader or AnimationMixer code in run_js. Guides: assets-characters, assets-models, assets-sounds.';

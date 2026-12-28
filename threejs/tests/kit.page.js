@@ -35,6 +35,7 @@ export async function testKit() {
 
 		if ( ! inScene || ! name ) fail( n + ' not added or not named' );
 		const base = n === 'dock' ? - 1.28 : n === 'boat' ? - 0.2 : 0; // piles and hulls reach under the water line
+		if ( n === 'pool' ) { if ( minY > - 0.8 || minY < - 1.3 ) fail( 'the pool must go about a metre into the floor', minY ); continue; } // (sunk on purpose: its top is the floor)
 		if ( Math.abs( minY - base ) > 0.3 ) fail( n + ' does not stand on its base', minY );
 
 	}
