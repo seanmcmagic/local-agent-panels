@@ -318,3 +318,16 @@ a.setup-btn { text-decoration: none; }
 .mature-badge[hidden] { display: none; }
 #matureBtn { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 3px 10px; cursor: pointer; font: inherit; }
 #matureBtn:hover { background: var(--hover); }
+/* The consent card. Here and not in character.js, which only loads its styles in Character mode: Settings opens the card too */
+.ch-modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 50; }
+.ch-modal .box { width: min(520px, 92vw); background: var(--base); color: var(--ink2); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; line-height: 1.5; max-height: 92vh; overflow: auto; box-sizing: border-box; }
+.ch-modal h3 { margin: 0; color: var(--ink); font-size: 16px; }
+.ch-modal ul { margin: 0; padding-left: 18px; }
+.ch-modal label { display: flex; gap: 8px; align-items: flex-start; color: var(--ink); }
+.ch-modal .row { display: flex; gap: 8px; justify-content: flex-end; }
+.ch-modal button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 6px 14px; cursor: pointer; font: inherit; }
+.ch-modal button.primary { border-color: #d29922; color: #d29922; }
+.ch-modal button:disabled { opacity: .45; cursor: default; }
+.ch-modal p { margin: 0; }
+.ch-modal .ch-note { color: #d29922; }
+.ch-modal .ch-note:empty { display: none; }

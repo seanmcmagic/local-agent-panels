@@ -3,13 +3,13 @@
 // caller: no user photos to the model, no share to the gallery, exports marked "mature-", age-restricted assets only
 // when on. This file is the page's side: the state, the consent card, and the lines the model reads.
 //   refreshMature() -> state          setMature( on, confirm18 ) -> { ok, error? }
-//   matureConsent() -> Promise<bool>  onMature( fn ) -> off()      matureInstructions( chatMode ) -> text
+//   matureConsent( again ) -> Promise<bool>  onMature( fn ) -> off()      matureInstructions( chatMode ) -> text
 
-export const matureState = { on: false, confirmed_at: null, picture_used: false };
+export const matureState = { on: false, ask: false, confirmed_at: null, picture_used: false };
 const subs = new Set();
 /** fn( state ) after every change or refresh. Returns a function that stops it. */
 export const onMature = ( fn ) => { subs.add( fn ); return () => subs.delete( fn ); };
-const tell = ( m ) => { Object.assign( matureState, { on: m.on === true, confirmed_at: m.confirmed_at || null, picture_used: m.picture_used === true } ); for ( const fn of subs ) { try { fn( matureState ); } catch ( e ) { console.warn( e ); } } return matureState; };
+const tell = ( m ) => { Object.assign( matureState, { on: m.on === true, ask: m.ask === true, confirmed_at: m.confirmed_at || null, picture_used: m.picture_used === true } ); for ( const fn of subs ) { try { fn( matureState ); } catch ( e ) { console.warn( e ); } } return matureState; };
 
 /** What the server says now. A server that cannot be reached counts as off. */
 export async function refreshMature() {
@@ -36,8 +36,8 @@ export const LIMITS = [
 
 const el = ( tag, cls, text ) => { const e = document.createElement( tag ); if ( cls ) e.className = cls; if ( text != null ) e.textContent = text; return e; };
 
-/** The consent card. Resolves true when mature mode was turned on, false when the user cancelled. */
-export function matureConsent() {
+/** The consent card. Resolves true when mature mode was turned on, false when the user cancelled. again: they turned it on when it was for Character mode only; it is off until they say yes here, and No is remembered. */
+export function matureConsent( again = false ) {
 
 	document.getElementById( 'matureConsent' )?.remove();
 	return new Promise( ( done ) => {
@@ -55,12 +55,12 @@ export function matureConsent() {
 		] ) list.append( el( 'li', null, t ) );
 		const lab = el( 'label' ), box18 = el( 'input' ); box18.type = 'checkbox'; box18.id = 'matureConfirm';
 		lab.append( box18, el( 'span', null, 'I am 18 or older, adult content is legal where I live, and I want mature content in this panel on this computer.' ) );
-		const cancel = el( 'button', null, 'Cancel' ), ok = el( 'button', 'primary', 'Turn on mature mode' ); ok.disabled = true; ok.id = 'matureOn';
+		const cancel = el( 'button', null, again ? 'Keep it off' : 'Cancel' ), ok = el( 'button', 'primary', 'Turn on mature mode' ); ok.disabled = true; ok.id = 'matureOn';
 		box18.onchange = () => { ok.disabled = ! box18.checked; };
 		const msg = el( 'div', 'ch-note' ), row = el( 'div', 'row' ); row.append( cancel, ok );
-		box.append( el( 'h3', null, 'Turn on mature mode?' ), list, lab, msg, row );
+		box.append( el( 'h3', null, again ? 'Mature mode now covers the whole panel' : 'Turn on mature mode?' ), ...( again ? [ el( 'p', null, 'You turned it on earlier, when it was only for Character mode. It is off until you choose again.' ) ] : [] ), list, lab, msg, row );
 		wrap.append( box ); document.body.append( wrap );
-		cancel.onclick = () => { wrap.remove(); done( false ); };
+		cancel.onclick = async () => { if ( again ) await setMature( false ); wrap.remove(); done( false ); };
 		ok.onclick = async () => {
 
 			const r = await setMature( true, box18.checked );

@@ -10,7 +10,7 @@ No window opens, and WebGL runs in software, so the browser takes no GPU memory 
 
 - three.js **r188** (0.188.0) by mrdoob and contributors (MIT), vendored in `vendor/three/`. No build step.
 - Zero npm dependencies. Node 22+ (it uses the built-in `fetch` and `WebSocket`).
-- Version 0.5.0, see [CHANGELOG.md](CHANGELOG.md).
+- Version 0.5.1, see [CHANGELOG.md](CHANGELOG.md).
 
 ![The lighthouse demo: a local model built this island from one sentence](shots/release-demos/lighthouse_qwen4.png)
 

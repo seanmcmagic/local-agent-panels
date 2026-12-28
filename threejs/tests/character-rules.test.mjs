@@ -37,6 +37,16 @@ ok( 'mature mode: breasts/glutes open, limits STRICTER (160 cm, head 1.0, eyes 1
 
 // ---- consent gate + picture lock
 const tmp = fs.mkdtempSync( path.join( os.tmpdir(), 'charrules-' ) );
+ok( 'gate: a yes from before 0.5.0 (Character mode only) counts as off and asks again; the answer is kept', () => {
+
+	const file = path.join( tmp, 'old.json' ), old = () => fs.writeFileSync( file, JSON.stringify( { on: true, confirmed_at: '2026-12-24T21:20:07.182Z', picture_used: false } ) );
+	old(); let m = createMatureStore( file ); assert.equal( m.on, false ); assert.equal( m.state().on, false ); assert.equal( m.state().ask, true );
+	assert.equal( m.set( true ).ok, false ); assert.equal( m.state().ask, true ); // no tick: nothing changes
+	assert.equal( m.set( true, true ).ok, true ); m = createMatureStore( file ); assert.equal( m.on, true ); assert.equal( m.state().ask, false );
+	old(); m.set( false ); m = createMatureStore( file ); assert.equal( m.on, false ); assert.equal( m.state().ask, false ); // No is remembered
+	assert.equal( createMatureStore( path.join( tmp, 'none.json' ) ).state().ask, false ); // somebody new is not asked
+
+} );
 ok( 'gate: off by default, needs confirm18, a picture locks it off until New character', () => {
 
 	const m = createMatureStore( path.join( tmp, 'm1.json' ) );

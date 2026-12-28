@@ -196,15 +196,6 @@ const CSS = `
 .charpane.embed .ch-body { scrollbar-width: thin; scrollbar-color: var(--border) transparent; }
 .charpane.embed.peek { bottom: auto; }
 .charpane.embed.peek .ch-main { display: none; }
-.ch-modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 50; }
-.ch-modal .box { width: min(520px, 92vw); background: var(--base); color: var(--ink2); border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 12px; font-size: 13px; line-height: 1.5; }
-.ch-modal h3 { margin: 0; color: var(--ink); font-size: 16px; }
-.ch-modal ul { margin: 0; padding-left: 18px; }
-.ch-modal label { display: flex; gap: 8px; align-items: flex-start; color: var(--ink); }
-.ch-modal .row { display: flex; gap: 8px; justify-content: flex-end; }
-.ch-modal button { border: 1px solid var(--line); background: var(--surface); color: var(--ink); border-radius: 8px; padding: 6px 14px; cursor: pointer; font: inherit; }
-.ch-modal button.primary { border-color: #d29922; color: #d29922; }
-.ch-modal button:disabled { opacity: .45; cursor: default; }
 `;
 
 function el( tag, cls, text ) {

@@ -29,7 +29,7 @@ import { createKeyStore, cloudPresetFor, adaptBody } from './cloud-keys.mjs';
 import { refHtml, thumbBytes, loadTests, testItem, dataset, datasetQuery, readResults, addResult, thumbPath, resultFile, DATASET, DATA } from './testlib.mjs';
 
 const ROOT = path.dirname( fileURLToPath( import.meta.url ) );
-const VERSION = '0.5.0'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
+const VERSION = '0.5.1'; // the one copy: /api/health, share cards, release.mjs and the viewport status line read it
 let DOCS = null; // official three.js r188 docs, loaded on first use
 const AGENT_CORE = path.join( ROOT, '..', 'shared', 'agent-core' );
 const EXPORTS = path.resolve( process.env.THREEJS_PANEL_EXPORTS || path.join( ROOT, 'exports' ) );

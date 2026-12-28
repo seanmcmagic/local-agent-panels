@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1 (2026-12-28)
+
+- **Mature mode asks again after an update.** Until 0.4 you could turn it on for Character mode only. 0.5.0 made it one switch for the whole panel and took over that earlier yes without asking.
+  Now such a setting counts as off, and a card asks once whether you want it for the whole panel. "Keep it off" is remembered. If you never turned it on, nothing changes.
+  If you already said yes in 0.5.0, you are asked once more too.
+- **The mature mode card is readable when you open it from Settings.** In 0.5.0 it had no styling unless Character mode had been opened first.
+
 ## 0.5.0 (2026-12-27)
 
 - **Realistic people from a few words.** Ask for "a tired cook in his fifties" and one call, `game.realPerson( { name: 'Cook', sex: 'male', age: 54, clothes: 'cook', mood: 'tired' } )`, makes a whole

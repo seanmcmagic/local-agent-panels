@@ -134,22 +134,25 @@ export const ACCESSORY_TYPES = new Set( [ 'glasses', 'beanie', 'choker', 'velvet
  * Mature mode: one small JSON file per install (data/character-mature.local.json, never committed). on needs an
  * explicit 18+ confirmation. picture_used: a reference picture was used for the character in Humanoit; mature mode
  * cannot be turned on until the user starts a new character (and mature mode refuses reference pictures).
+ * scope 'panel': the user agreed to it for the whole panel. Before 0.5.0 they agreed for Character mode only, and that
+ * was saved without a scope: it counts as off, and ask is true until they answer the card again (0.5.1).
  */
 export function createMatureStore( file ) {
 
 	const FORCED_OFF = /^(off|0|false|no)$/i.test( process.env.THREEJS_PANEL_MATURE || '' );
 	const read = () => { try { return JSON.parse( fs.readFileSync( file, 'utf8' ) ); } catch { return {}; } };
 	const write = ( v ) => { fs.mkdirSync( path.dirname( file ), { recursive: true } ); fs.writeFileSync( file, JSON.stringify( v, null, 1 ) ); return v; };
+	const agreed = ( v ) => ! FORCED_OFF && v.on === true && v.scope === 'panel';
 	return {
-		get on() { return ! FORCED_OFF && read().on === true; }, // THREEJS_PANEL_MATURE=off: off for this one server, whatever is saved
-		state() { const v = read(); return { on: ! FORCED_OFF && v.on === true, confirmed_at: v.confirmed_at || null, picture_used: v.picture_used === true }; },
+		get on() { return agreed( read() ); }, // THREEJS_PANEL_MATURE=off: off for this one server, whatever is saved
+		state() { const v = read(); return { on: agreed( v ), ask: ! FORCED_OFF && v.on === true && v.scope !== 'panel', confirmed_at: v.confirmed_at || null, picture_used: v.picture_used === true }; },
 		set( on, confirm18 ) {
 
 			const v = read();
 			if ( ! on ) { write( { ...v, on: false } ); return { ok: true, ...this.state() }; }
 			if ( confirm18 !== true ) return { ok: false, error: 'Mature mode needs the 18+ confirmation.' };
 			if ( v.picture_used ) return { ok: false, error: 'This character was built from a picture, so mature mode stays off. Start a new character in Humanoit first (New character in the pane).' };
-			write( { ...v, on: true, confirmed_at: new Date().toISOString() } );
+			write( { ...v, on: true, scope: 'panel', confirmed_at: new Date().toISOString() } );
 			return { ok: true, ...this.state() };
 
 		},

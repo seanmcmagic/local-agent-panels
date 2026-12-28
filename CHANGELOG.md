@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 (2026-12-28)
+
+A small three.js panel fix. If you turned on mature mode (18+) when it was for Character mode only, it is now off until you agree to it for the whole panel. A card asks once.
+
 ## 0.5.0 (2026-12-27)
 
 A three.js panel release. The other panels are unchanged. Details: [threejs/CHANGELOG.md](threejs/CHANGELOG.md).

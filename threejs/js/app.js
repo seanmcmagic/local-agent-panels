@@ -1162,7 +1162,7 @@ onMature( ( m ) => {
 
 } );
 $( 'matureBtn' ).onclick = async () => { if ( matureState.on ) await setMature( false ); else await matureConsent(); };
-refreshMature();
+refreshMature().then( ( m ) => { if ( m.ask ) matureConsent( true ); } ); // agreed to for Character mode only, before 0.5.0: ask once more
 $( 'thinking' ).onchange = () => { settings.thinking = $( 'thinking' ).checked; persist(); refreshChip(); };
 $( 'rounds' ).onchange = () => { settings.rounds = Math.max( 1, + $( 'rounds' ).value || 30 ); persist(); };
 $( 'vision' ).onchange = () => { settings.vision = $( 'vision' ).checked ? 'auto' : 'off'; persist(); };

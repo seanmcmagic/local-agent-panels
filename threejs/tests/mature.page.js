@@ -42,6 +42,8 @@ export async function testMature() {
 		$( 'matureBtn' ).click(); await sleep( 50 );
 		const card = $( 'matureConsent' ); if ( ! card ) fail( 'no consent card' );
 		out.card_lines = card.querySelectorAll( 'li' ).length;
+		{ const s = getComputedStyle( card ), h = card.querySelector( 'h3' ).getBoundingClientRect(), at = document.elementFromPoint( h.left + 5, h.top + h.height / 2 ); // styled and on top without Character mode ever opened
+			if ( s.position !== 'fixed' || ! card.contains( at ) ) fail( 'the card is not laid over the page: its heading is covered', [ s.position, at?.className ] ); }
 		if ( ! LIMITS.every( ( t ) => card.textContent.includes( t ) ) ) fail( 'the card does not state the three limits' );
 		if ( ! $( 'matureOn' ).disabled ) fail( 'Turn on is enabled before the tick' );
 		[ ...card.querySelectorAll( 'button' ) ].find( ( b ) => b.textContent === 'Cancel' ).click(); await sleep( 50 );
@@ -73,6 +75,14 @@ export async function testMature() {
 		// 5. off again, from Settings
 		$( 'matureBtn' ).click(); await sleep( 100 );
 		if ( st.on || matureState.on || ! $( 'matureBadge' ).hidden || ! /safe for work/.test( agent.system() ) ) fail( 'not off again' );
+
+		// 6. a yes from before 0.5.0, for Character mode only: the card says what changed; Keep it off is saved; yes needs the tick
+		const { matureConsent } = await import( '/js/mature.js' ); let saved = null; const stub = window.fetch;
+		window.fetch = ( url, o ) => { if ( o?.method === 'POST' && /\/api\/mature$/.test( String( url ) ) ) saved = JSON.parse( o.body ); return stub( url, o ); };
+		const answer = matureConsent( true ); await sleep( 50 ); const c2 = $( 'matureConsent' );
+		if ( ! /now covers the whole panel/.test( c2.textContent ) || ! /only for Character mode/.test( c2.textContent ) || ! $( 'matureOn' ).disabled ) fail( 'asking again: the card does not say what changed' );
+		[ ...c2.querySelectorAll( 'button' ) ].find( ( b ) => b.textContent === 'Keep it off' ).click();
+		if ( await answer !== false || saved?.on !== false || $( 'matureConsent' ) || matureState.on ) fail( 'asking again: Keep it off was not saved', saved );
 		return { ok: true, ...out };
 
 	} finally { window.fetch = realFetch; vp.clear(); await refreshMature(); }
